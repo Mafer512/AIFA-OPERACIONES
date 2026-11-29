@@ -16,12 +16,17 @@
         editingId: null,  // UUID del registro en edición
         uploadFile: null, // File object pendiente de subir (foto)
         resguardoFile: null, // File object pendiente de subir (PDF de resguardo)
+        docs: [],         // vehiculo_documentos: mantenimientos realizados, verificación, programados
+        docsError: null,  // texto si no se pudieron leer (p. ej. falta el SQL)
+        docsVehId: null,  // vehículo y rubro abiertos en el historial
+        docsTipo: null,
         previewRequest: null, // token de la última solicitud de vista previa (evita respuestas fuera de orden)
         mantVehiculoId: null, // vehículo activo al registrar un mantenimiento
         // Visor de PDF embebido (modal)
         viewerRequest: 0,
         viewerPdf: null,
         viewerVehId: null,
+        viewerNombre: null,
         viewerPage: 1,
         viewerPages: null,
         viewerScale: 1,
@@ -223,6 +228,9 @@
           <td id="veh-cell-responsable_nombre-${v.id}" onclick="event.stopPropagation()">${editableCellHTML(v, 'responsable_nombre')}</td>
           <td id="veh-cell-numero_resguardo-${v.id}" onclick="event.stopPropagation()">${editableCellHTML(v, 'numero_resguardo')}</td>
           <td id="veh-cell-vigencia_seguro-${v.id}" onclick="event.stopPropagation()">${editableCellHTML(v, 'vigencia_seguro')}</td>
+          <td id="veh-cell-mant_realizado-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'mant_realizado')}</td>
+          <td id="veh-cell-verificacion-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'verificacion')}</td>
+          <td id="veh-cell-mant_programado-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'mant_programado')}</td>
           <td>
             <button class="btn btn-sm btn-outline-primary rounded-pill"
                     onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')"
@@ -406,6 +414,299 @@
         }
     }
 
+
+    // ── Mantenimientos realizados · Verificación vehicular · Mantenimientos programados ──
+    // Historial de PDF + fecha por rubro (db/vehiculo_documentos.sql). La tabla
+    // muestra el más reciente (en programados, el próximo) y abre el historial.
+    const DOC_TIPOS = {
+        mant_realizado:  { label: 'Mantenimientos realizados', corto: 'Mant. realizado',  icon: 'fa-screwdriver-wrench', pdfObligatorio: true,  fechaFutura: false },
+        verificacion:    { label: 'Verificación vehicular',    corto: 'Verificación',     icon: 'fa-clipboard-check',    pdfObligatorio: true,  fechaFutura: false },
+        mant_programado: { label: 'Mantenimientos programados', corto: 'Mant. programado', icon: 'fa-calendar-check',    pdfObligatorio: false, fechaFutura: true  }
+    };
+    const DOC_MAX_BYTES = 10 * 1024 * 1024; // límite del bucket vehiculos-resguardos
+
+    function hoyISO() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function docsDe(vehId, tipo) {
+        return state.docs
+            .filter(d => d.vehiculo_id === vehId && d.tipo === tipo)
+            .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+    }
+
+    /** El registro que se muestra en la celda: el más reciente o, en programados, el próximo. */
+    function docPrincipal(vehId, tipo) {
+        const lista = docsDe(vehId, tipo);
+        if (tipo !== 'mant_programado') return lista[0] || null;
+        const hoy = hoyISO();
+        const futuros = lista.filter(d => d.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha));
+        return futuros[0] || lista[0] || null;
+    }
+
+    function fechaDocHTML(doc, tipo) {
+        if (tipo !== 'mant_programado') return `<span class="small fw-semibold">${formatDate(doc.fecha)}</span>`;
+        const dias = daysUntil(doc.fecha);
+        if (dias === 0) return `<span class="badge bg-warning text-dark"><i class="fas fa-calendar-day me-1"></i>Hoy</span>`;
+        if (dias > 0)   return `<span class="badge ${dias <= 15 ? 'bg-warning text-dark' : 'bg-info text-dark'}" title="${formatDate(doc.fecha)}"><i class="fas fa-calendar me-1"></i>${formatDate(doc.fecha)} · en ${dias}d</span>`;
+        return `<span class="badge bg-secondary" title="Fecha ya pasada"><i class="fas fa-calendar me-1"></i>${formatDate(doc.fecha)}</span>`;
+    }
+
+    function docCellHTML(v, tipo) {
+        const cfg = DOC_TIPOS[tipo];
+        const lista = docsDe(v.id, tipo);
+        const doc = docPrincipal(v.id, tipo);
+        const abrir = `window.vehiculosModule.openDocsModal('${v.id}','${tipo}')`;
+        if (!doc) {
+            return `
+              <span class="d-inline-flex align-items-center gap-1">
+                <span class="text-muted small">—</span>
+                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-link p-0 text-primary" style="font-size:.78rem;"
+                        onclick="${abrir}" title="Agregar ${cfg.corto.toLowerCase()}"><i class="fas fa-plus-circle"></i></button>` : ''}
+              </span>`;
+        }
+        const pdf = doc.pdf_path
+            ? `<button type="button" class="btn btn-sm btn-link p-0 text-danger" style="font-size:.8rem;"
+                       onclick="window.vehiculosModule.viewDocPdf('${doc.id}')" title="Ver PDF: ${escapeHtml(doc.pdf_nombre || 'documento.pdf')}">
+                 <i class="fas fa-file-pdf"></i>
+               </button>`
+            : '';
+        return `
+          <span class="d-inline-flex align-items-center gap-1 flex-wrap">
+            ${fechaDocHTML(doc, tipo)}
+            ${pdf}
+            <button type="button" class="btn btn-sm btn-light border rounded-pill py-0 px-2" style="font-size:.68rem;"
+                    onclick="${abrir}" title="Ver historial${state.isAdmin ? ' y agregar' : ''}">
+              <i class="fas fa-folder-open me-1"></i>${lista.length}
+            </button>
+          </span>`;
+    }
+
+    function refreshDocCell(vehId, tipo) {
+        const cell = document.getElementById(`veh-cell-${tipo}-${vehId}`);
+        const v = state.all.find(x => x.id === vehId);
+        if (cell && v) cell.innerHTML = docCellHTML(v, tipo);
+    }
+
+    function ensureDocsModal() {
+        if (document.getElementById('veh-docs-modal')) return;
+        document.body.insertAdjacentHTML('beforeend', `
+          <div class="modal fade" id="veh-docs-modal" tabindex="-1" aria-labelledby="veh-docs-title">
+            <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+              <div class="modal-content rounded-4 border-0">
+                <div class="modal-header text-white" style="background:linear-gradient(135deg,#0a1f44,#1a3a6e);">
+                  <div class="min-w-0">
+                    <h6 id="veh-docs-title" class="modal-title mb-0"></h6>
+                    <small id="veh-docs-sub" class="text-white-50 d-block text-truncate"></small>
+                  </div>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                  <div id="veh-docs-form-wrap"></div>
+                  <div id="veh-docs-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>`);
+    }
+
+    function docsListHTML(vehId, tipo) {
+        if (state.docsError) {
+            return `<div class="alert alert-warning small mb-0"><i class="fas fa-database me-2"></i>${escapeHtml(state.docsError)}</div>`;
+        }
+        const lista = docsDe(vehId, tipo);
+        if (!lista.length) {
+            return `<div class="text-center text-muted py-4"><i class="fas ${DOC_TIPOS[tipo].icon} fa-2x mb-2 opacity-50"></i><div class="small">Aún no hay registros.</div></div>`;
+        }
+        return `
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light"><tr>
+                <th style="width:150px;">Fecha</th><th>Documento</th><th>Notas</th><th style="width:90px;"></th>
+              </tr></thead>
+              <tbody>${lista.map(d => `
+                <tr>
+                  <td>${fechaDocHTML(d, tipo)}</td>
+                  <td>${d.pdf_path
+                        ? `<button type="button" class="btn btn-link btn-sm p-0 text-start text-decoration-none" onclick="window.vehiculosModule.viewDocPdf('${d.id}')">
+                             <i class="fas fa-file-pdf text-danger me-1"></i>${escapeHtml(d.pdf_nombre || 'documento.pdf')}</button>`
+                        : '<span class="text-muted small">Sin PDF</span>'}
+                      ${d.creado_por ? `<div class="text-muted" style="font-size:.7rem;">Subió: ${escapeHtml(d.creado_por)}</div>` : ''}</td>
+                  <td class="small text-muted">${escapeHtml(d.notas || '')}</td>
+                  <td class="text-end text-nowrap">
+                    ${d.pdf_path ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" onclick="window.vehiculosModule.viewDocPdf('${d.id}')" title="Ver PDF"><i class="fas fa-eye"></i></button>` : ''}
+                    ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-outline-danger rounded-pill py-0 px-2" onclick="window.vehiculosModule.deleteDoc('${d.id}')" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+    }
+
+    function docsFormHTML(vehId, tipo) {
+        if (!state.isAdmin || state.docsError) return '';
+        const cfg = DOC_TIPOS[tipo];
+        const hoy = hoyISO();
+        return `
+          <form id="veh-docs-form" class="border rounded-3 p-3 mb-3 bg-light" novalidate>
+            <div class="fw-semibold small mb-2"><i class="fas fa-plus-circle me-1 text-primary"></i>Agregar ${cfg.corto.toLowerCase()}</div>
+            <div class="row g-2 align-items-end">
+              <div class="col-sm-4">
+                <label class="form-label small mb-1" for="veh-doc-fecha">${tipo === 'mant_programado' ? 'Fecha programada' : 'Fecha en que se realizó'} *</label>
+                <input type="date" class="form-control form-control-sm" id="veh-doc-fecha" required
+                       value="${tipo === 'mant_programado' ? '' : hoy}" ${cfg.fechaFutura ? '' : `max="${hoy}"`}>
+              </div>
+              <div class="col-sm-8">
+                <label class="form-label small mb-1" for="veh-doc-pdf">PDF ${cfg.pdfObligatorio ? '*' : '(opcional)'} · máx. 10 MB</label>
+                <input type="file" class="form-control form-control-sm" id="veh-doc-pdf" accept="application/pdf,.pdf">
+              </div>
+              <div class="col-12">
+                <input type="text" class="form-control form-control-sm" id="veh-doc-notas" maxlength="300"
+                       placeholder="Notas (opcional): taller, kilometraje, folio de verificación…">
+              </div>
+              <div class="col-12 d-flex align-items-center gap-2">
+                <span id="veh-doc-error" class="small text-danger flex-grow-1"></span>
+                <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3" id="veh-doc-guardar">
+                  <i class="fas fa-save me-1"></i>Guardar
+                </button>
+              </div>
+            </div>
+          </form>`;
+    }
+
+    function openDocsModal(vehId, tipo) {
+        const v = state.all.find(x => x.id === vehId);
+        const cfg = DOC_TIPOS[tipo];
+        if (!v || !cfg) return;
+        ensureDocsModal();
+        state.docsVehId = vehId;
+        state.docsTipo = tipo;
+        document.getElementById('veh-docs-title').innerHTML = `<i class="fas ${cfg.icon} me-2"></i>${cfg.label}`;
+        document.getElementById('veh-docs-sub').textContent =
+            [v.codigo_aifa, [v.marca, v.submarca].filter(Boolean).join(' '), v.placas].filter(Boolean).join(' · ');
+        document.getElementById('veh-docs-form-wrap').innerHTML = docsFormHTML(vehId, tipo);
+        document.getElementById('veh-docs-list').innerHTML = docsListHTML(vehId, tipo);
+        const form = document.getElementById('veh-docs-form');
+        if (form) form.addEventListener('submit', e => { e.preventDefault(); saveDoc(); });
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('veh-docs-modal')).show();
+    }
+
+    async function esPdf(file) {
+        const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+        return String.fromCharCode(...head) === '%PDF-';
+    }
+
+    async function saveDoc() {
+        const vehId = state.docsVehId;
+        const tipo = state.docsTipo;
+        const cfg = DOC_TIPOS[tipo];
+        const errEl = document.getElementById('veh-doc-error');
+        const btn = document.getElementById('veh-doc-guardar');
+        const fecha = document.getElementById('veh-doc-fecha')?.value || '';
+        const file = document.getElementById('veh-doc-pdf')?.files?.[0] || null;
+        const notas = (document.getElementById('veh-doc-notas')?.value || '').trim().slice(0, 300);
+        const fallar = msg => { if (errEl) errEl.textContent = msg; };
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return fallar('Indica la fecha.');
+        if (!cfg.fechaFutura && fecha > hoyISO()) return fallar('La fecha no puede ser futura.');
+        if (cfg.pdfObligatorio && !file) return fallar('Adjunta el PDF.');
+        if (file) {
+            if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) return fallar('Solo se permiten archivos PDF.');
+            if (file.size > DOC_MAX_BYTES) return fallar('El PDF no debe superar 10 MB.');
+            if (!(await esPdf(file))) return fallar('El archivo no es un PDF válido.');
+        }
+        fallar('');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Guardando…'; }
+
+        let path = null;
+        try {
+            const supabase = await window.ensureSupabaseClient();
+            if (file) {
+                const safeName = file.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'documento';
+                path = `documentos/${vehId}/${tipo}/${Date.now()}-${safeName}.pdf`;
+                const { error: upErr } = await supabase.storage
+                    .from('vehiculos-resguardos')
+                    .upload(path, file, { upsert: false, contentType: 'application/pdf' });
+                if (upErr) throw upErr;
+            }
+            const payload = {
+                vehiculo_id: vehId,
+                tipo,
+                fecha,
+                pdf_path: path,
+                pdf_nombre: file ? file.name.slice(0, 200) : null,
+                notas: notas || null,
+                creado_por: (sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || '').slice(0, 120) || null
+            };
+            const { data, error } = await supabase.from('vehiculo_documentos').insert(payload).select('*').single();
+            if (error) {
+                if (path) supabase.storage.from('vehiculos-resguardos').remove([path]).catch(() => {});
+                throw error;
+            }
+            state.docs.push(data);
+            refreshDocCell(vehId, tipo);
+            openDocsModal(vehId, tipo);
+            showToast(`${cfg.corto} guardado ✓`, 'success');
+        } catch (err) {
+            console.error('[vehiculos] saveDoc error:', err);
+            fallar('No se pudo guardar: ' + (err.message || err));
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save me-1"></i>Guardar'; }
+        }
+    }
+
+    async function deleteDoc(docId) {
+        const d = state.docs.find(x => x.id === docId);
+        if (!d) return;
+        const cfg = DOC_TIPOS[d.tipo];
+        if (!confirm(`¿Eliminar el registro de ${cfg.corto.toLowerCase()} del ${formatDate(d.fecha)}${d.pdf_nombre ? ` y su PDF "${d.pdf_nombre}"` : ''}?\nEsta acción no se puede deshacer.`)) return;
+        try {
+            const supabase = await window.ensureSupabaseClient();
+            const { error } = await supabase.from('vehiculo_documentos').delete().eq('id', docId);
+            if (error) throw error;
+            if (d.pdf_path) await supabase.storage.from('vehiculos-resguardos').remove([d.pdf_path]).catch(() => {});
+            state.docs = state.docs.filter(x => x.id !== docId);
+            refreshDocCell(d.vehiculo_id, d.tipo);
+            if (state.docsVehId === d.vehiculo_id && state.docsTipo === d.tipo) {
+                document.getElementById('veh-docs-list').innerHTML = docsListHTML(d.vehiculo_id, d.tipo);
+            }
+            showToast('Registro eliminado', 'success');
+        } catch (err) {
+            console.error('[vehiculos] deleteDoc error:', err);
+            showToast('No se pudo eliminar: ' + (err.message || err), 'danger');
+        }
+    }
+
+    function viewDocPdf(docId) {
+        const d = state.docs.find(x => x.id === docId);
+        if (!d?.pdf_path) return;
+        const v = state.all.find(x => x.id === d.vehiculo_id);
+        // El visor queda encima del historial; al cerrarlo, el historial sigue abierto.
+        return openPdfViewer({
+            vehId: d.vehiculo_id,
+            path: d.pdf_path,
+            nombre: d.pdf_nombre || 'documento.pdf',
+            meta: `${v?.codigo_aifa || ''} · ${DOC_TIPOS[d.tipo].corto} · ${formatDate(d.fecha)}`
+        });
+    }
+
+    async function loadDocs(supabase) {
+        state.docsError = null;
+        const { data, error } = await supabase
+            .from('vehiculo_documentos')
+            .select('id,vehiculo_id,tipo,fecha,pdf_path,pdf_nombre,notas,creado_por,created_at')
+            .order('fecha', { ascending: false });
+        if (error) {
+            console.warn('[vehiculos] vehiculo_documentos:', error.message || error);
+            state.docs = [];
+            state.docsError = /does not exist|could not find|schema cache/i.test(error.message || '')
+                ? 'Falta crear la tabla de documentos: corre db/vehiculo_documentos.sql en Supabase.'
+                : 'No se pudieron cargar los documentos de mantenimiento y verificación.';
+            return;
+        }
+        state.docs = data || [];
+    }
+
     // ── Visor de PDF embebido (modal, sin abrir pestaña nueva) ──
     function ensureViewerUI() {
         if (document.getElementById('veh-pdf-modal')) return;
@@ -450,6 +751,8 @@
             </div>
           </div>`);
         document.head.insertAdjacentHTML('beforeend', `<style id="veh-pdf-styles">
+          #veh-pdf-modal{z-index:1070}
+          .modal-backdrop.show ~ .modal-backdrop.show{z-index:1065}
           #veh-pdf-modal .modal-dialog{width:min(1500px,96vw);max-width:none;height:96vh;margin:2vh auto}
           #veh-pdf-modal .modal-content{height:100%;overflow:hidden}
           #veh-pdf-modal .modal-header{flex:0 0 auto}
@@ -513,9 +816,20 @@
     }
 
     // ── Ver PDF de resguardo (visor embebido, URL firmada) ─────
-    async function viewResguardoPdf(id) {
+    function viewResguardoPdf(id) {
         const v = state.all.find(x => x.id === id);
         if (!v?.resguardo_pdf_path) return;
+        return openPdfViewer({
+            vehId: id,
+            path: v.resguardo_pdf_path,
+            nombre: v.resguardo_pdf_nombre || 'resguardo.pdf',
+            meta: `${v.codigo_aifa} · Núm. de resguardo: ${v.numero_resguardo || '—'}`
+        });
+    }
+
+    // Visor de cualquier PDF del bucket privado vehiculos-resguardos.
+    async function openPdfViewer({ vehId, path, nombre, meta }) {
+        const id = vehId;
         ensureViewerUI();
 
         const request = (state.viewerRequest = (state.viewerRequest || 0) + 1);
@@ -524,7 +838,7 @@
             const supabase = await window.ensureSupabaseClient();
             const { data, error } = await supabase.storage
                 .from('vehiculos-resguardos')
-                .createSignedUrl(v.resguardo_pdf_path, 300);
+                .createSignedUrl(path, 300);
             if (error) throw error;
             if (!window.pdfjsLib?.getDocument) throw new Error('El visor PDF no está disponible en este momento.');
 
@@ -540,11 +854,12 @@
             state.viewerScale     = 1;
             state.viewerFitMode   = 'page';
             state.viewerSignedUrl = data.signedUrl;
+            state.viewerNombre    = nombre;
 
             const titleEl = document.getElementById('veh-pdf-title');
             const metaEl  = document.getElementById('veh-pdf-meta');
-            if (titleEl) titleEl.textContent = v.resguardo_pdf_nombre || 'Documento PDF';
-            if (metaEl)  metaEl.textContent  = `${v.codigo_aifa} · Núm. de resguardo: ${v.numero_resguardo || '—'}`;
+            if (titleEl) titleEl.textContent = nombre || 'Documento PDF';
+            if (metaEl)  metaEl.textContent  = meta || '';
             document.getElementById('veh-pdf-fallback')?.classList.add('d-none');
             document.getElementById('veh-pdf-loading')?.classList.remove('d-none');
             updateViewerStatus();
@@ -553,7 +868,7 @@
             if (request !== state.viewerRequest) return;
             await applyViewerChange(true);
         } catch (err) {
-            console.error('[vehiculos] viewResguardoPdf error:', err);
+            console.error('[vehiculos] openPdfViewer error:', err);
             if (request === state.viewerRequest) {
                 if (state.viewerVehId) {
                     showActiveViewerError(err);
@@ -674,10 +989,9 @@
 
     function viewerDownload() {
         if (!state.viewerVehId || !state.viewerSignedUrl) return;
-        const v = state.all.find(x => x.id === state.viewerVehId);
         const a = document.createElement('a');
         a.href = state.viewerSignedUrl;
-        a.download = v?.resguardo_pdf_nombre || 'resguardo.pdf';
+        a.download = state.viewerNombre || 'documento.pdf';
         a.rel = 'noopener';
         a.click();
     }
@@ -1418,6 +1732,7 @@
 
             state.all    = data || [];
             state.loaded = true;
+            await loadDocs(supabase);
 
             // Detectar rol admin
             const role = sessionStorage.getItem('user_role') || '';
@@ -1485,6 +1800,9 @@
         handleResguardoFileChange,
         viewResguardoPdf,
         removeResguardoPdf,
+        openDocsModal,
+        viewDocPdf,
+        deleteDoc,
         showResguardoPreview,
         hideResguardoPreview,
         viewerPage,
