@@ -16,7 +16,8 @@
         editingId: null,  // UUID del registro en edición
         uploadFile: null, // File object pendiente de subir (foto)
         resguardoFile: null, // File object pendiente de subir (PDF de resguardo)
-        docs: [],         // vehiculo_documentos: mantenimientos realizados, verificación, programados
+        docs: [],         // vehiculo_documentos: verificación y mantenimientos programados
+        mants: [],        // vehiculo_mantenimientos: mantenimientos realizados (con PDF)
         docsError: null,  // texto si no se pudieron leer (p. ej. falta el SQL)
         docsVehId: null,  // vehículo y rubro abiertos en el historial
         docsTipo: null,
@@ -182,6 +183,9 @@
                 </span>
                 ${v.color ? `<span class="badge rounded-pill bg-light text-dark" style="font-size:.72rem;"><i class="fas fa-palette me-1"></i>${v.color}</span>` : ''}
               </div>
+
+              <!-- Verificación y mantenimiento -->
+              ${docsChipsHTML(v)}
 
               <!-- Placas -->
               <div class="d-flex align-items-center gap-2 mb-2 p-2 rounded-3" style="background:#f8f9fa;">
@@ -416,80 +420,186 @@
 
 
     // ── Mantenimientos realizados · Verificación vehicular · Mantenimientos programados ──
-    // Historial de PDF + fecha por rubro (db/vehiculo_documentos.sql). La tabla
-    // muestra el más reciente (en programados, el próximo) y abre el historial.
+    // Tres rubros con PDF + fecha e historial:
+    //   · Mantenimientos realizados → public.vehiculo_mantenimientos (el mismo
+    //     historial de la ficha y del botón "Mantenimientos"; ahora con PDF,
+    //     db/vehiculo_mantenimientos_pdf.sql).
+    //   · Verificación vehicular y mantenimientos programados →
+    //     public.vehiculo_documentos (db/vehiculo_documentos.sql).
+    // La tabla muestra lo más reciente (en programados, lo próximo), la ficha
+    // del vehículo muestra los tres historiales y las tarjetas su estado.
     const DOC_TIPOS = {
-        mant_realizado:  { label: 'Mantenimientos realizados', corto: 'Mant. realizado',  icon: 'fa-screwdriver-wrench', pdfObligatorio: true,  fechaFutura: false },
-        verificacion:    { label: 'Verificación vehicular',    corto: 'Verificación',     icon: 'fa-clipboard-check',    pdfObligatorio: true,  fechaFutura: false },
+        mant_realizado:  { label: 'Mantenimientos realizados',  corto: 'Mant. realizado',  icon: 'fa-screwdriver-wrench', pdfObligatorio: true,  fechaFutura: false },
+        verificacion:    { label: 'Verificación vehicular',     corto: 'Verificación',     icon: 'fa-clipboard-check',    pdfObligatorio: true,  fechaFutura: false },
         mant_programado: { label: 'Mantenimientos programados', corto: 'Mant. programado', icon: 'fa-calendar-check',    pdfObligatorio: false, fechaFutura: true  }
     };
     const DOC_MAX_BYTES = 10 * 1024 * 1024; // límite del bucket vehiculos-resguardos
+    // La verificación vehicular es semestral: a los 6 meses se marca como vencida.
+    const VERIF_MESES = 6;
 
     function hoyISO() {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
-    function docsDe(vehId, tipo) {
-        return state.docs
-            .filter(d => d.vehiculo_id === vehId && d.tipo === tipo)
-            .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+    function fechaCorta(iso) {
+        if (!iso) return '—';
+        const [y, m, d] = String(iso).slice(0, 10).split('-');
+        return `${d}/${m}/${y.slice(2)}`;
     }
 
-    /** El registro que se muestra en la celda: el más reciente o, en programados, el próximo. */
-    function docPrincipal(vehId, tipo) {
-        const lista = docsDe(vehId, tipo);
+    function sumarMeses(iso, meses) {
+        const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+        d.setMonth(d.getMonth() + meses);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    const porFechaDesc = (a, b) => (b.fecha || '').localeCompare(a.fecha || '') || (b.created_at || '').localeCompare(a.created_at || '');
+
+    function docsDe(vehId, tipo) {
+        return state.docs.filter(d => d.vehiculo_id === vehId && d.tipo === tipo).sort(porFechaDesc);
+    }
+
+    /** Mantenimientos realizados: el historial de siempre (+ los subidos como documento antes del SQL). */
+    function realizadosDe(vehId) {
+        const mants = state.mants.filter(m => m.vehiculo_id === vehId).map(m => ({ ...m, origen: 'mant' }));
+        const legado = docsDe(vehId, 'mant_realizado')
+            .filter(d => !mants.some(m => m.pdf_path && m.pdf_path === d.pdf_path))
+            .map(d => ({ ...d, tipo: 'Con PDF', descripcion: d.notas || 'Mantenimiento (ver PDF adjunto)', origen: 'doc' }));
+        return [...mants, ...legado].sort(porFechaDesc);
+    }
+
+    /** Programados: los registrados aquí y el "próximo mantenimiento" sugerido en cada servicio. */
+    function programadosDe(vehId) {
+        const sugeridos = state.mants
+            .filter(m => m.vehiculo_id === vehId && m.proximo_mantenimiento)
+            .map(m => ({
+                id: `sug-${m.id}`, vehiculo_id: vehId, tipo: 'mant_programado', fecha: String(m.proximo_mantenimiento).slice(0, 10),
+                notas: `Sugerido en el mantenimiento del ${formatDate(String(m.fecha).slice(0, 10))}`, origen: 'sugerido', created_at: m.created_at
+            }));
+        return [...docsDe(vehId, 'mant_programado').map(d => ({ ...d, origen: 'doc' })), ...sugeridos].sort(porFechaDesc);
+    }
+
+    function listaDe(vehId, tipo) {
+        if (tipo === 'mant_realizado') return realizadosDe(vehId);
+        if (tipo === 'mant_programado') return programadosDe(vehId);
+        return docsDe(vehId, tipo);
+    }
+
+    /** Lo que se muestra en la celda: lo más reciente o, en programados, lo próximo. */
+    function principalDe(vehId, tipo) {
+        const lista = listaDe(vehId, tipo);
         if (tipo !== 'mant_programado') return lista[0] || null;
         const hoy = hoyISO();
         const futuros = lista.filter(d => d.fecha >= hoy).sort((a, b) => a.fecha.localeCompare(b.fecha));
         return futuros[0] || lista[0] || null;
     }
 
-    function fechaDocHTML(doc, tipo) {
-        if (tipo !== 'mant_programado') return `<span class="small fw-semibold">${formatDate(doc.fecha)}</span>`;
-        const dias = daysUntil(doc.fecha);
-        if (dias === 0) return `<span class="badge bg-warning text-dark"><i class="fas fa-calendar-day me-1"></i>Hoy</span>`;
-        if (dias > 0)   return `<span class="badge ${dias <= 15 ? 'bg-warning text-dark' : 'bg-info text-dark'}" title="${formatDate(doc.fecha)}"><i class="fas fa-calendar me-1"></i>${formatDate(doc.fecha)} · en ${dias}d</span>`;
-        return `<span class="badge bg-secondary" title="Fecha ya pasada"><i class="fas fa-calendar me-1"></i>${formatDate(doc.fecha)}</span>`;
+    /** Estado de la verificación: vigente los 6 meses siguientes a la última. */
+    function estadoVerificacion(doc) {
+        if (!doc) return null;
+        const vence = sumarMeses(doc.fecha, VERIF_MESES);
+        const dias = daysUntil(vence);
+        return { vence, dias, vencida: dias < 0, porVencer: dias >= 0 && dias <= 30 };
     }
+
+    function fechaDocHTML(doc, tipo, corta) {
+        const f = corta ? fechaCorta(doc.fecha) : formatDate(doc.fecha);
+        if (tipo === 'verificacion') {
+            const e = estadoVerificacion(doc);
+            const cls = e.vencida ? 'bg-danger' : e.porVencer ? 'bg-warning text-dark' : 'bg-success';
+            const txt = e.vencida ? 'Vencida' : e.porVencer ? `Vence en ${e.dias}d` : 'Vigente';
+            return `<span class="badge ${cls}" title="Verificada el ${formatDate(doc.fecha)} · vigente hasta ${formatDate(e.vence)} (semestral)">${f} · ${txt}</span>`;
+        }
+        if (tipo !== 'mant_programado') return `<span class="fw-semibold" title="${formatDate(doc.fecha)}">${f}</span>`;
+        const dias = daysUntil(doc.fecha);
+        if (dias === 0) return `<span class="badge bg-warning text-dark" title="${formatDate(doc.fecha)}">Hoy</span>`;
+        if (dias > 0)   return `<span class="badge ${dias <= 15 ? 'bg-warning text-dark' : 'bg-info text-dark'}" title="${formatDate(doc.fecha)}">${f} · en ${dias}d</span>`;
+        return `<span class="badge bg-secondary" title="${formatDate(doc.fecha)} · ya pasó">${f}</span>`;
+    }
+
+    function pdfBtnHTML(doc) {
+        if (!doc?.pdf_path) return '';
+        const fn = doc.origen === 'mant' ? 'viewMantPdf' : 'viewDocPdf';
+        return `<button type="button" class="btn btn-sm btn-link p-0 text-danger" style="font-size:.82rem;"
+                        onclick="window.vehiculosModule.${fn}('${doc.id}')" title="Ver PDF: ${escapeHtml(doc.pdf_nombre || 'documento.pdf')}">
+                  <i class="fas fa-file-pdf"></i></button>`;
+    }
+
+    // Abrir el historial de cada rubro y agregar uno nuevo.
+    const abrirRubro = (vehId, tipo) => tipo === 'mant_realizado'
+        ? `window.vehiculosModule.openDetail('${vehId}','mant_realizado')`
+        : `window.vehiculosModule.openDocsModal('${vehId}','${tipo}')`;
+    const agregarRubro = (vehId, tipo) => tipo === 'mant_realizado'
+        ? `window.vehiculosModule.openMantModal('${vehId}')`
+        : `window.vehiculosModule.openDocsModal('${vehId}','${tipo}')`;
 
     function docCellHTML(v, tipo) {
         const cfg = DOC_TIPOS[tipo];
-        const lista = docsDe(v.id, tipo);
-        const doc = docPrincipal(v.id, tipo);
-        const abrir = `window.vehiculosModule.openDocsModal('${v.id}','${tipo}')`;
+        const lista = listaDe(v.id, tipo);
+        const doc = principalDe(v.id, tipo);
         if (!doc) {
             return `
-              <span class="d-inline-flex align-items-center gap-1">
-                <span class="text-muted small">—</span>
-                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-link p-0 text-primary" style="font-size:.78rem;"
-                        onclick="${abrir}" title="Agregar ${cfg.corto.toLowerCase()}"><i class="fas fa-plus-circle"></i></button>` : ''}
+              <span class="veh-doc-cell d-inline-flex align-items-center gap-1">
+                <span class="text-muted">—</span>
+                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-link p-0 text-primary" style="font-size:.82rem;"
+                        onclick="${agregarRubro(v.id, tipo)}" title="Agregar ${cfg.corto.toLowerCase()}"><i class="fas fa-plus-circle"></i></button>` : ''}
               </span>`;
         }
-        const pdf = doc.pdf_path
-            ? `<button type="button" class="btn btn-sm btn-link p-0 text-danger" style="font-size:.8rem;"
-                       onclick="window.vehiculosModule.viewDocPdf('${doc.id}')" title="Ver PDF: ${escapeHtml(doc.pdf_nombre || 'documento.pdf')}">
-                 <i class="fas fa-file-pdf"></i>
-               </button>`
-            : '';
         return `
-          <span class="d-inline-flex align-items-center gap-1 flex-wrap">
-            ${fechaDocHTML(doc, tipo)}
-            ${pdf}
-            <button type="button" class="btn btn-sm btn-light border rounded-pill py-0 px-2" style="font-size:.68rem;"
-                    onclick="${abrir}" title="Ver historial${state.isAdmin ? ' y agregar' : ''}">
+          <span class="veh-doc-cell d-inline-flex align-items-center gap-1 flex-wrap">
+            ${fechaDocHTML(doc, tipo, true)}
+            ${pdfBtnHTML(doc)}
+            <button type="button" class="btn btn-sm btn-light border rounded-pill py-0 px-1" style="font-size:.66rem;"
+                    onclick="${abrirRubro(v.id, tipo)}" title="Ver historial (${lista.length})${state.isAdmin ? ' y agregar' : ''}">
               <i class="fas fa-folder-open me-1"></i>${lista.length}
             </button>
           </span>`;
+    }
+
+    /** Resumen para las tarjetas (vista de cuadrícula). */
+    function docsChipsHTML(v) {
+        const verif = principalDe(v.id, 'verificacion');
+        const e = estadoVerificacion(verif);
+        const prox = principalDe(v.id, 'mant_programado');
+        const real = principalDe(v.id, 'mant_realizado');
+        const chip = (cls, icon, txt, title) => `<span class="badge rounded-pill ${cls}" style="font-size:.7rem;" title="${title}"><i class="fas ${icon} me-1"></i>${txt}</span>`;
+        return `<div class="d-flex flex-wrap gap-1 mb-2">
+          ${verif ? chip(e.vencida ? 'bg-danger' : e.porVencer ? 'bg-warning text-dark' : 'bg-success', 'fa-clipboard-check', `Verif. ${fechaCorta(verif.fecha)}`, `Verificación vehicular · vigente hasta ${formatDate(e.vence)}`)
+                  : chip('bg-light text-muted border', 'fa-clipboard-check', 'Sin verificación', 'Sin verificación vehicular registrada')}
+          ${real ? chip('bg-light text-dark border', 'fa-screwdriver-wrench', `Mant. ${fechaCorta(real.fecha)}`, 'Último mantenimiento realizado') : ''}
+          ${prox && prox.fecha >= hoyISO() ? chip('bg-info text-dark', 'fa-calendar-check', `Próx. ${fechaCorta(prox.fecha)}`, 'Próximo mantenimiento programado') : ''}
+        </div>`;
     }
 
     function refreshDocCell(vehId, tipo) {
         const cell = document.getElementById(`veh-cell-${tipo}-${vehId}`);
         const v = state.all.find(x => x.id === vehId);
         if (cell && v) cell.innerHTML = docCellHTML(v, tipo);
+        if (state.view === 'grid') render();
+        refreshDetailDocs(vehId);
+    }
+
+    function ensureDocsStyles() {
+        if (document.getElementById('veh-docs-styles')) return;
+        document.head.insertAdjacentHTML('beforeend', `<style id="veh-docs-styles">
+          #veh-list-wrapper table{font-size:.82rem}
+          #veh-list-wrapper thead th{white-space:normal;vertical-align:bottom;font-size:.76rem;line-height:1.15;padding:.55rem .45rem}
+          #veh-list-wrapper tbody td{padding:.45rem .45rem}
+          #veh-list-wrapper .veh-doc-cell{min-width:92px;font-size:.78rem}
+          #veh-list-wrapper .veh-doc-cell .badge{font-size:.68rem;font-weight:600}
+          #veh-list-wrapper th.veh-th-doc{min-width:100px;background:#12305f!important}
+          #veh-docs-modal{z-index:1060}
+          #veh-pdf-modal{z-index:1070}
+          .modal-backdrop.show ~ .modal-backdrop.show{z-index:1057}
+          .modal-backdrop.show ~ .modal-backdrop.show ~ .modal-backdrop.show{z-index:1065}
+          .veh-rubro{border:1px solid #e9ecef;border-radius:12px;padding:12px 14px;background:#fff}
+          .veh-rubro + .veh-rubro{margin-top:12px}
+        </style>`);
     }
 
     function ensureDocsModal() {
+        ensureDocsStyles();
         if (document.getElementById('veh-docs-modal')) return;
         document.body.insertAdjacentHTML('beforeend', `
           <div class="modal fade" id="veh-docs-modal" tabindex="-1" aria-labelledby="veh-docs-title">
@@ -509,13 +619,17 @@
               </div>
             </div>
           </div>`);
+        // Si la ficha del vehículo sigue abierta debajo, que siga sin desplazar la página.
+        document.getElementById('veh-docs-modal').addEventListener('hidden.bs.modal', () => {
+            if (document.querySelector('.modal.show')) document.body.classList.add('modal-open');
+        });
     }
 
     function docsListHTML(vehId, tipo) {
         if (state.docsError) {
             return `<div class="alert alert-warning small mb-0"><i class="fas fa-database me-2"></i>${escapeHtml(state.docsError)}</div>`;
         }
-        const lista = docsDe(vehId, tipo);
+        const lista = listaDe(vehId, tipo);
         if (!lista.length) {
             return `<div class="text-center text-muted py-4"><i class="fas ${DOC_TIPOS[tipo].icon} fa-2x mb-2 opacity-50"></i><div class="small">Aún no hay registros.</div></div>`;
         }
@@ -523,20 +637,20 @@
           <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
               <thead class="table-light"><tr>
-                <th style="width:150px;">Fecha</th><th>Documento</th><th>Notas</th><th style="width:90px;"></th>
+                <th style="width:190px;">Fecha</th><th>Documento</th><th>Notas</th><th style="width:90px;"></th>
               </tr></thead>
               <tbody>${lista.map(d => `
                 <tr>
-                  <td>${fechaDocHTML(d, tipo)}</td>
+                  <td>${fechaDocHTML(d, tipo, false)}</td>
                   <td>${d.pdf_path
-                        ? `<button type="button" class="btn btn-link btn-sm p-0 text-start text-decoration-none" onclick="window.vehiculosModule.viewDocPdf('${d.id}')">
+                        ? `<button type="button" class="btn btn-link btn-sm p-0 text-start text-decoration-none" onclick="window.vehiculosModule.${d.origen === 'mant' ? 'viewMantPdf' : 'viewDocPdf'}('${d.id}')">
                              <i class="fas fa-file-pdf text-danger me-1"></i>${escapeHtml(d.pdf_nombre || 'documento.pdf')}</button>`
-                        : '<span class="text-muted small">Sin PDF</span>'}
+                        : `<span class="text-muted small">${d.origen === 'sugerido' ? 'Del historial de mantenimientos' : 'Sin PDF'}</span>`}
                       ${d.creado_por ? `<div class="text-muted" style="font-size:.7rem;">Subió: ${escapeHtml(d.creado_por)}</div>` : ''}</td>
-                  <td class="small text-muted">${escapeHtml(d.notas || '')}</td>
+                  <td class="small text-muted">${escapeHtml(d.notas || d.descripcion || '')}</td>
                   <td class="text-end text-nowrap">
-                    ${d.pdf_path ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" onclick="window.vehiculosModule.viewDocPdf('${d.id}')" title="Ver PDF"><i class="fas fa-eye"></i></button>` : ''}
-                    ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-outline-danger rounded-pill py-0 px-2" onclick="window.vehiculosModule.deleteDoc('${d.id}')" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
+                    ${d.pdf_path ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" onclick="window.vehiculosModule.${d.origen === 'mant' ? 'viewMantPdf' : 'viewDocPdf'}('${d.id}')" title="Ver PDF"><i class="fas fa-eye"></i></button>` : ''}
+                    ${state.isAdmin && d.origen === 'doc' ? `<button type="button" class="btn btn-sm btn-outline-danger rounded-pill py-0 px-2" onclick="window.vehiculosModule.deleteDoc('${d.id}')" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
                   </td>
                 </tr>`).join('')}
               </tbody>
@@ -548,9 +662,15 @@
         if (!state.isAdmin || state.docsError) return '';
         const cfg = DOC_TIPOS[tipo];
         const hoy = hoyISO();
+        const ultima = tipo === 'verificacion' ? principalDe(vehId, 'verificacion') : null;
+        const aviso = ultima ? (() => {
+            const e = estadoVerificacion(ultima);
+            return `<div class="small mb-2 ${e.vencida ? 'text-danger' : 'text-muted'}"><i class="fas fa-info-circle me-1"></i>Última verificación: ${formatDate(ultima.fecha)} · ${e.vencida ? 'vencida desde' : 'vigente hasta'} ${formatDate(e.vence)} (semestral).</div>`;
+        })() : '';
         return `
           <form id="veh-docs-form" class="border rounded-3 p-3 mb-3 bg-light" novalidate>
-            <div class="fw-semibold small mb-2"><i class="fas fa-plus-circle me-1 text-primary"></i>Agregar ${cfg.corto.toLowerCase()}</div>
+            <div class="fw-semibold small mb-2"><i class="fas fa-plus-circle me-1 text-primary"></i>${tipo === 'verificacion' ? 'Registrar verificación' : 'Programar mantenimiento'}</div>
+            ${aviso}
             <div class="row g-2 align-items-end">
               <div class="col-sm-4">
                 <label class="form-label small mb-1" for="veh-doc-fecha">${tipo === 'mant_programado' ? 'Fecha programada' : 'Fecha en que se realizó'} *</label>
@@ -558,12 +678,12 @@
                        value="${tipo === 'mant_programado' ? '' : hoy}" ${cfg.fechaFutura ? '' : `max="${hoy}"`}>
               </div>
               <div class="col-sm-8">
-                <label class="form-label small mb-1" for="veh-doc-pdf">PDF ${cfg.pdfObligatorio ? '*' : '(opcional)'} · máx. 10 MB</label>
+                <label class="form-label small mb-1" for="veh-doc-pdf">${tipo === 'verificacion' ? 'PDF del certificado de verificación' : 'PDF'} ${cfg.pdfObligatorio ? '*' : '(opcional)'} · máx. 10 MB</label>
                 <input type="file" class="form-control form-control-sm" id="veh-doc-pdf" accept="application/pdf,.pdf">
               </div>
               <div class="col-12">
                 <input type="text" class="form-control form-control-sm" id="veh-doc-notas" maxlength="300"
-                       placeholder="Notas (opcional): taller, kilometraje, folio de verificación…">
+                       placeholder="${tipo === 'verificacion' ? 'Notas (opcional): holograma, folio, verificentro…' : 'Notas (opcional): servicio, taller, kilometraje…'}">
               </div>
               <div class="col-12 d-flex align-items-center gap-2">
                 <span id="veh-doc-error" class="small text-danger flex-grow-1"></span>
@@ -576,6 +696,7 @@
     }
 
     function openDocsModal(vehId, tipo) {
+        if (tipo === 'mant_realizado') return openMantModal(vehId); // vive en el historial de mantenimientos
         const v = state.all.find(x => x.id === vehId);
         const cfg = DOC_TIPOS[tipo];
         if (!v || !cfg) return;
@@ -597,6 +718,26 @@
         return String.fromCharCode(...head) === '%PDF-';
     }
 
+    /** Revisa el PDF elegido. Devuelve el texto del problema o '' si está bien. */
+    async function problemaPdf(file) {
+        if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) return 'Solo se permiten archivos PDF.';
+        if (file.size > DOC_MAX_BYTES) return 'El PDF no debe superar 10 MB.';
+        if (!(await esPdf(file))) return 'El archivo no es un PDF válido.';
+        return '';
+    }
+
+    async function subirPdf(supabase, vehId, tipo, file) {
+        const safeName = file.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'documento';
+        const path = `documentos/${vehId}/${tipo}/${Date.now()}-${safeName}.pdf`;
+        const { error } = await supabase.storage
+            .from('vehiculos-resguardos')
+            .upload(path, file, { upsert: false, contentType: 'application/pdf' });
+        if (error) throw error;
+        return path;
+    }
+
+    const quienSoy = () => (sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || '').slice(0, 120) || null;
+
     async function saveDoc() {
         const vehId = state.docsVehId;
         const tipo = state.docsTipo;
@@ -612,9 +753,8 @@
         if (!cfg.fechaFutura && fecha > hoyISO()) return fallar('La fecha no puede ser futura.');
         if (cfg.pdfObligatorio && !file) return fallar('Adjunta el PDF.');
         if (file) {
-            if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) return fallar('Solo se permiten archivos PDF.');
-            if (file.size > DOC_MAX_BYTES) return fallar('El PDF no debe superar 10 MB.');
-            if (!(await esPdf(file))) return fallar('El archivo no es un PDF válido.');
+            const p = await problemaPdf(file);
+            if (p) return fallar(p);
         }
         fallar('');
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Guardando…'; }
@@ -622,14 +762,7 @@
         let path = null;
         try {
             const supabase = await window.ensureSupabaseClient();
-            if (file) {
-                const safeName = file.name.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'documento';
-                path = `documentos/${vehId}/${tipo}/${Date.now()}-${safeName}.pdf`;
-                const { error: upErr } = await supabase.storage
-                    .from('vehiculos-resguardos')
-                    .upload(path, file, { upsert: false, contentType: 'application/pdf' });
-                if (upErr) throw upErr;
-            }
+            if (file) path = await subirPdf(supabase, vehId, tipo, file);
             const payload = {
                 vehiculo_id: vehId,
                 tipo,
@@ -637,7 +770,7 @@
                 pdf_path: path,
                 pdf_nombre: file ? file.name.slice(0, 200) : null,
                 notas: notas || null,
-                creado_por: (sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || '').slice(0, 120) || null
+                creado_por: quienSoy()
             };
             const { data, error } = await supabase.from('vehiculo_documentos').insert(payload).select('*').single();
             if (error) {
@@ -667,7 +800,7 @@
             if (d.pdf_path) await supabase.storage.from('vehiculos-resguardos').remove([d.pdf_path]).catch(() => {});
             state.docs = state.docs.filter(x => x.id !== docId);
             refreshDocCell(d.vehiculo_id, d.tipo);
-            if (state.docsVehId === d.vehiculo_id && state.docsTipo === d.tipo) {
+            if (state.docsVehId === d.vehiculo_id && state.docsTipo === d.tipo && document.getElementById('veh-docs-list')) {
                 document.getElementById('veh-docs-list').innerHTML = docsListHTML(d.vehiculo_id, d.tipo);
             }
             showToast('Registro eliminado', 'success');
@@ -681,13 +814,56 @@
         const d = state.docs.find(x => x.id === docId);
         if (!d?.pdf_path) return;
         const v = state.all.find(x => x.id === d.vehiculo_id);
-        // El visor queda encima del historial; al cerrarlo, el historial sigue abierto.
         return openPdfViewer({
             vehId: d.vehiculo_id,
             path: d.pdf_path,
             nombre: d.pdf_nombre || 'documento.pdf',
             meta: `${v?.codigo_aifa || ''} · ${DOC_TIPOS[d.tipo].corto} · ${formatDate(d.fecha)}`
         });
+    }
+
+    function viewMantPdf(mantId) {
+        const m = state.mants.find(x => x.id === mantId);
+        if (!m?.pdf_path) return;
+        const v = state.all.find(x => x.id === m.vehiculo_id);
+        return openPdfViewer({
+            vehId: m.vehiculo_id,
+            path: m.pdf_path,
+            nombre: m.pdf_nombre || 'mantenimiento.pdf',
+            meta: `${v?.codigo_aifa || ''} · Mantenimiento ${String(m.tipo || '').toLowerCase()} · ${formatDate(String(m.fecha).slice(0, 10))}`
+        });
+    }
+
+    // ── Ficha del vehículo: verificación y programados ─────────
+    function rubroFichaHTML(vehId, tipo) {
+        const cfg = DOC_TIPOS[tipo];
+        const lista = listaDe(vehId, tipo);
+        const principal = principalDe(vehId, tipo);
+        const resumen = !principal ? '<span class="text-muted small">Sin registros</span>'
+            : `${fechaDocHTML(principal, tipo, false)} ${pdfBtnHTML(principal)}`;
+        return `
+          <div class="veh-rubro">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <div class="min-w-0">
+                <div class="fw-bold small text-uppercase text-muted"><i class="fas ${cfg.icon} me-1"></i>${cfg.label}</div>
+                <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">${resumen}
+                  ${lista.length > 1 ? `<span class="text-muted small">· ${lista.length} registros</span>` : ''}</div>
+              </div>
+              <div class="d-flex gap-2">
+                ${lista.length ? `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="window.vehiculosModule.openDocsModal('${vehId}','${tipo}')"><i class="fas fa-folder-open me-1"></i>Historial</button>` : ''}
+                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="window.vehiculosModule.openDocsModal('${vehId}','${tipo}')"><i class="fas fa-plus me-1"></i>${tipo === 'verificacion' ? 'Registrar verificación' : 'Programar'}</button>` : ''}
+              </div>
+            </div>
+          </div>`;
+    }
+
+    function refreshDetailDocs(vehId) {
+        const box = document.getElementById('veh-ficha-rubros');
+        if (box && box.dataset.veh === vehId) {
+            box.innerHTML = rubroFichaHTML(vehId, 'verificacion') + rubroFichaHTML(vehId, 'mant_programado');
+        }
+        const lista = document.getElementById('veh-mant-list');
+        if (lista && lista.dataset.veh === vehId) lista.innerHTML = mantenimientosListHTML(realizadosDe(vehId));
     }
 
     async function loadDocs(supabase) {
@@ -705,6 +881,19 @@
             return;
         }
         state.docs = data || [];
+    }
+
+    async function loadMants(supabase) {
+        const { data, error } = await supabase
+            .from('vehiculo_mantenimientos')
+            .select('*')
+            .order('fecha', { ascending: false });
+        if (error) {
+            console.warn('[vehiculos] vehiculo_mantenimientos:', error.message || error);
+            state.mants = [];
+            return;
+        }
+        state.mants = data || [];
     }
 
     // ── Visor de PDF embebido (modal, sin abrir pestaña nueva) ──
@@ -1200,7 +1389,7 @@
     }
 
     // ── Modal: ficha de detalle ───────────────────────────────
-    function openDetail(id) {
+    function openDetail(id, foco) {
         const v = state.all.find(x => x.id === id);
         if (!v) return;
 
@@ -1301,8 +1490,19 @@
               <p class="small text-muted mb-0 ps-2">${v.notas}</p>
             </div>` : ''}
 
-            <!-- Mantenimientos realizados -->
+            <!-- Verificación vehicular y mantenimientos programados -->
             <div class="col-12">
+              <hr class="my-2">
+              <h6 class="fw-bold text-uppercase small text-muted mb-2">
+                <i class="fas fa-clipboard-check me-1"></i>Verificación y mantenimiento
+              </h6>
+              <div id="veh-ficha-rubros" data-veh="${v.id}">
+                ${rubroFichaHTML(v.id, 'verificacion')}${rubroFichaHTML(v.id, 'mant_programado')}
+              </div>
+            </div>
+
+            <!-- Mantenimientos realizados -->
+            <div class="col-12" id="veh-ficha-mant">
               <hr class="my-2">
               <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
                 <h6 class="fw-bold text-uppercase small text-muted mb-0">
@@ -1313,7 +1513,7 @@
                   <i class="fas fa-plus me-1"></i>Registrar mantenimiento
                 </button>` : ''}
               </div>
-              <div id="veh-mant-list">
+              <div id="veh-mant-list" data-veh="${v.id}">
                 <p class="small text-muted text-center py-3 mb-0">
                   <span class="spinner-border spinner-border-sm me-2"></span>Cargando historial…
                 </p>
@@ -1330,7 +1530,13 @@
             editBtn.onclick = () => { closeDetailModal(); openFormModal(v.id); };
         }
 
-        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('veh-detail-modal'));
+        const detailEl = document.getElementById('veh-detail-modal');
+        const modal = bootstrap.Modal.getOrCreateInstance(detailEl);
+        if (foco === 'mant_realizado') {
+            detailEl.addEventListener('shown.bs.modal', () => {
+                document.getElementById('veh-ficha-mant')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, { once: true });
+        }
         modal.show();
         loadMantenimientos(v.id);
     }
@@ -1348,6 +1554,13 @@
         return '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    function mantPdfHTML(m) {
+        if (!m.pdf_path) return '<span class="text-muted small">—</span>';
+        const fn = m.origen === 'doc' ? 'viewDocPdf' : 'viewMantPdf';
+        return `<button type="button" class="btn btn-sm btn-link p-0 text-danger" onclick="window.vehiculosModule.${fn}('${m.id}')"
+                        title="Ver PDF: ${escapeHtml(m.pdf_nombre || 'mantenimiento.pdf')}"><i class="fas fa-file-pdf"></i></button>`;
+    }
+
     function mantenimientosListHTML(rows) {
         if (!rows.length) {
             return `<p class="small text-muted text-center py-3 mb-0">Sin mantenimientos registrados.</p>`;
@@ -1357,7 +1570,7 @@
             <table class="table table-sm table-hover align-middle mb-0">
               <thead>
                 <tr class="small text-muted text-uppercase">
-                  <th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Km</th>
+                  <th>Fecha</th><th>PDF</th><th>Tipo</th><th>Descripción</th><th>Km</th>
                   <th>Costo</th><th>Taller</th><th>Responsable</th><th>Próximo</th>
                   ${state.isAdmin ? '<th></th>' : ''}
                 </tr>
@@ -1365,7 +1578,8 @@
               <tbody>
                 ${rows.map(m => `
                   <tr>
-                    <td class="small text-nowrap">${formatDate(m.fecha)}</td>
+                    <td class="small text-nowrap">${formatDate(String(m.fecha).slice(0, 10))}</td>
+                    <td>${mantPdfHTML(m)}</td>
                     <td>${mantTypeBadge(m.tipo)}</td>
                     <td class="small">${escapeHtml(m.descripcion)}</td>
                     <td class="small text-nowrap">${m.kilometraje != null ? Number(m.kilometraje).toLocaleString('es-MX') + ' km' : '—'}</td>
@@ -1374,11 +1588,13 @@
                     <td class="small">${m.responsable ? escapeHtml(m.responsable) : '—'}</td>
                     <td class="small text-nowrap">${m.proximo_mantenimiento ? formatDate(m.proximo_mantenimiento) : '—'}</td>
                     ${state.isAdmin ? `<td class="text-center">
-                      <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                      ${m.origen === 'doc'
+                        ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="window.vehiculosModule.deleteDoc('${m.id}')" title="Eliminar registro"><i class="fas fa-trash-alt"></i></button>`
+                        : `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
                               onclick="window.vehiculosModule.deleteMantenimiento('${m.id}','${m.vehiculo_id}')"
                               title="Eliminar registro">
                         <i class="fas fa-trash-alt"></i>
-                      </button>
+                      </button>`}
                     </td>` : ''}
                   </tr>`).join('')}
               </tbody>
@@ -1397,7 +1613,10 @@
                 .eq('vehiculo_id', vehiculoId)
                 .order('fecha', { ascending: false });
             if (error) throw error;
-            container.innerHTML = mantenimientosListHTML(data || []);
+            state.mants = [...state.mants.filter(m => m.vehiculo_id !== vehiculoId), ...(data || [])];
+            container.innerHTML = mantenimientosListHTML(realizadosDe(vehiculoId));
+            refreshDocCell(vehiculoId, 'mant_realizado');
+            refreshDocCell(vehiculoId, 'mant_programado');
         } catch (err) {
             console.error('[vehiculos] loadMantenimientos error:', err);
             container.innerHTML = '';
@@ -1414,7 +1633,9 @@
         const tipoEl = document.getElementById('vm-tipo');
         if (tipoEl) tipoEl.value = 'Preventivo';
         const fechaEl = document.getElementById('vm-fecha');
-        if (fechaEl) fechaEl.value = new Date().toISOString().slice(0, 10);
+        if (fechaEl) { fechaEl.value = hoyISO(); fechaEl.max = hoyISO(); }
+        const pdfEl = document.getElementById('vm-pdf');
+        if (pdfEl) pdfEl.value = '';
         const msgEl = document.getElementById('veh-mant-msg');
         if (msgEl) msgEl.innerHTML = '';
 
@@ -1443,6 +1664,12 @@
         if (!fecha)       { setMsg('La fecha es obligatoria.', 'warning'); return; }
         if (!tipo)        { setMsg('El tipo de mantenimiento es obligatorio.', 'warning'); return; }
         if (!descripcion) { setMsg('La descripción del trabajo realizado es obligatoria.', 'warning'); return; }
+        if (fecha > hoyISO()) { setMsg('La fecha del mantenimiento realizado no puede ser futura.', 'warning'); return; }
+        const pdfFile = document.getElementById('vm-pdf')?.files?.[0] || null;
+        if (pdfFile) {
+            const p = await problemaPdf(pdfFile);
+            if (p) { setMsg(p, 'warning'); return; }
+        }
 
         const payload = {
             vehiculo_id: vehiculoId,
@@ -1457,17 +1684,31 @@
         };
 
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Guardando…'; }
+        let path = null;
         try {
             const supabase = await window.ensureSupabaseClient();
-            const { error } = await supabase.from('vehiculo_mantenimientos').insert(payload);
-            if (error) throw error;
+            if (pdfFile) {
+                path = await subirPdf(supabase, vehiculoId, 'mant_realizado', pdfFile);
+                payload.pdf_path = path;
+                payload.pdf_nombre = pdfFile.name.slice(0, 200);
+            }
+            const { data, error } = await supabase.from('vehiculo_mantenimientos').insert(payload).select('*').single();
+            if (error) {
+                if (path) supabase.storage.from('vehiculos-resguardos').remove([path]).catch(() => {});
+                throw error;
+            }
+            if (data) state.mants.push(data);
 
             bootstrap.Modal.getInstance(document.getElementById('veh-mant-modal'))?.hide();
-            await loadMantenimientos(vehiculoId);
+            refreshDocCell(vehiculoId, 'mant_realizado');
+            refreshDocCell(vehiculoId, 'mant_programado');
+            if (document.getElementById('veh-mant-list')?.dataset.veh === vehiculoId) await loadMantenimientos(vehiculoId);
+            if (document.getElementById('veh-mant-all-modal')?.classList.contains('show')) await loadMantAll();
             showToast('Mantenimiento registrado ✓', 'success');
         } catch (err) {
             console.error('[vehiculos] saveMantenimiento error:', err);
-            setMsg(escapeHtml(err.message || String(err)), 'danger');
+            const falta = /pdf_path|pdf_nombre/i.test(err.message || '') && /column|schema/i.test(err.message || '');
+            setMsg(falta ? 'Para adjuntar el PDF falta correr db/vehiculo_mantenimientos_pdf.sql en Supabase.' : escapeHtml(err.message || String(err)), 'danger');
         } finally {
             if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-save me-1"></i>Guardar'; }
         }
@@ -1483,7 +1724,7 @@
             <table class="table table-sm table-hover align-middle mb-0">
               <thead>
                 <tr class="small text-muted text-uppercase">
-                  <th>Vehículo</th><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Km</th>
+                  <th>Vehículo</th><th>Fecha</th><th>PDF</th><th>Tipo</th><th>Descripción</th><th>Km</th>
                   <th>Costo</th><th>Taller</th><th>Responsable</th><th>Próximo</th>
                   ${state.isAdmin ? '<th></th>' : ''}
                 </tr>
@@ -1498,7 +1739,8 @@
                           <span class="badge rounded-pill fw-bold px-2 py-1 me-1" style="background:#E8770A;color:#fff;font-size:.7rem;">${veh ? escapeHtml(veh.codigo_aifa) : '—'}</span>
                           ${escapeHtml(vehLabel)}
                         </td>
-                        <td class="small text-nowrap">${formatDate(m.fecha)}</td>
+                        <td class="small text-nowrap">${formatDate(String(m.fecha).slice(0, 10))}</td>
+                        <td>${mantPdfHTML(m)}</td>
                         <td>${mantTypeBadge(m.tipo)}</td>
                         <td class="small">${escapeHtml(m.descripcion)}</td>
                         <td class="small text-nowrap">${m.kilometraje != null ? Number(m.kilometraje).toLocaleString('es-MX') + ' km' : '—'}</td>
@@ -1531,6 +1773,7 @@
                 .select('*, catalogo_vehiculos(codigo_aifa, marca, submarca)')
                 .order('fecha', { ascending: false });
             if (error) throw error;
+            (data || []).forEach(m => { if (!state.mants.some(x => x.id === m.id)) state.mants.push(m); });
             container.innerHTML = mantenimientosAllListHTML(data || []);
         } catch (err) {
             console.error('[vehiculos] loadMantAll error:', err);
@@ -1549,8 +1792,12 @@
         if (!confirm('¿Eliminar este registro de mantenimiento?\nEsta acción no se puede deshacer.')) return;
         try {
             const supabase = await window.ensureSupabaseClient();
+            const borrado = state.mants.find(m => m.id === id);
             const { error } = await supabase.from('vehiculo_mantenimientos').delete().eq('id', id);
             if (error) throw error;
+            if (borrado?.pdf_path) await supabase.storage.from('vehiculos-resguardos').remove([borrado.pdf_path]).catch(() => {});
+            state.mants = state.mants.filter(m => m.id !== id);
+            if (vehiculoId) { refreshDocCell(vehiculoId, 'mant_realizado'); refreshDocCell(vehiculoId, 'mant_programado'); }
 
             if (vehiculoId && document.getElementById('veh-mant-list')) await loadMantenimientos(vehiculoId);
             if (document.getElementById('veh-mant-all-body')) await loadMantAll();
@@ -1732,7 +1979,8 @@
 
             state.all    = data || [];
             state.loaded = true;
-            await loadDocs(supabase);
+            ensureDocsStyles();
+            await Promise.all([loadDocs(supabase), loadMants(supabase)]);
 
             // Detectar rol admin
             const role = sessionStorage.getItem('user_role') || '';
@@ -1802,6 +2050,7 @@
         removeResguardoPdf,
         openDocsModal,
         viewDocPdf,
+        viewMantPdf,
         deleteDoc,
         showResguardoPreview,
         hideResguardoPreview,

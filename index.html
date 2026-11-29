@@ -38517,9 +38517,9 @@ FF
                               <th scope="col">Responsable</th>
                               <th scope="col">Número de Resguardo</th>
                               <th scope="col">Póliza</th>
-                              <th scope="col" class="text-nowrap">Mant. realizados</th>
-                              <th scope="col" class="text-nowrap">Verificación vehicular</th>
-                              <th scope="col" class="text-nowrap">Mant. programados</th>
+                              <th scope="col" class="veh-th-doc">Mant. realizados</th>
+                              <th scope="col" class="veh-th-doc">Verificación vehicular</th>
+                              <th scope="col" class="veh-th-doc">Mant. programados</th>
                               <th scope="col" style="width:60px;"></th>
                             </tr>
                           </thead>
@@ -38614,6 +38614,10 @@ FF
                           <div class="col-md-6">
                             <label class="form-label small fw-semibold">Próximo mantenimiento sugerido</label>
                             <input type="date" id="vm-proximo" class="form-control form-control-sm rounded-3">
+                          </div>
+                          <div class="col-md-6">
+                            <label class="form-label small fw-semibold">PDF del mantenimiento <span class="text-muted fw-normal">(orden de servicio, factura… · máx. 10 MB)</span></label>
+                            <input type="file" id="vm-pdf" class="form-control form-control-sm rounded-3" accept="application/pdf,.pdf">
                           </div>
                         </div>
                       </div>
@@ -41906,7 +41910,7 @@ FF
     <script src="js/gtrans-preventivos.js?v=2"></script>
     <link rel="stylesheet" href="js/combustibles/combustibles.css?v=1">
     <script src="js/combustibles/combustibles.js?v=1"></script>
-    <script src="js/vehiculos.js?v=3"></script>
+    <script src="js/vehiculos.js?v=4"></script>
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=20">
