@@ -9,38 +9,111 @@
     let _mechAerolineasAll = [];
     let _mechAerolineasFilter = 'all';
 
-    // --- GENERIC TABLE RENDERER ---
-    function renderGenericTable(data, container) {
-        if (!data || !data.length) return;
+    // --- UTILIDADES DE INTERFAZ ---
+    function esc(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    const sinAcentos = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-        const headers = Object.keys(data[0]);
-        
-        let headerHtml = headers.map(h => `<th class="bg-light fw-bold text-uppercase" style="font-size: 0.75rem;">${h}</th>`).join('');
-        
-        let rowsHtml = data.map(row => {
-            let cells = headers.map(h => {
-                let val = row[h];
-                if (val === null || val === undefined) val = '';
-                if (typeof val === 'object') val = JSON.stringify(val);
-                return `<td class="text-nowrap">${val}</td>`;
+    // Conteos del resumen del catálogo (se llenan al cargar cada catálogo).
+    const conteos = { aerocares: null, operadores: null, tiaVencidas: 0, tiaPorVencer: 0, posiciones: null, aeropuertos: null, aerolineas: null };
+    const KPIS = [
+        { clave: 'aerocares',   tab: 'tab-mech-cat-aerocares',   label: 'Aerocares',           icono: 'fa-bus',          color: '#2462af' },
+        { clave: 'operadores',  tab: 'tab-mech-cat-operadores',  label: 'Operadores activos',  icono: 'fa-id-card',      color: '#15803d' },
+        { clave: 'posiciones',  tab: 'tab-mech-cat-posiciones',  label: 'Posiciones',          icono: 'fa-map-pin',      color: '#7c3aed' },
+        { clave: 'aeropuertos', tab: 'tab-mech-cat-aeropuertos', label: 'Aeropuertos',         icono: 'fa-plane-arrival', color: '#0891b2' },
+        { clave: 'aerolineas',  tab: 'tab-mech-cat-aerolineas',  label: 'Aerolíneas',          icono: 'fa-plane',        color: '#ea580c' }
+    ];
+
+    function pintarResumen() {
+        const box = document.getElementById('mech-cat-resumen');
+        if (box) {
+            const activa = document.querySelector('#mechCatalogsTabs .nav-link.active')?.id;
+            box.innerHTML = KPIS.map(k => {
+                const n = conteos[k.clave];
+                let extra = '';
+                if (k.clave === 'operadores' && n != null) {
+                    extra = conteos.tiaVencidas
+                        ? `<div class="mc-kpi__extra bad"><i class="fas fa-exclamation-triangle me-1"></i>${conteos.tiaVencidas} TIA vencida${conteos.tiaVencidas === 1 ? '' : 's'}</div>`
+                        : conteos.tiaPorVencer
+                        ? `<div class="mc-kpi__extra warn"><i class="fas fa-clock me-1"></i>${conteos.tiaPorVencer} TIA por vencer</div>`
+                        : '<div class="mc-kpi__extra ok"><i class="fas fa-check me-1"></i>TIA vigentes</div>';
+                }
+                return `<button type="button" class="mc-kpi ${activa === k.tab ? 'is-activo' : ''}" data-mc-tab="${k.tab}">
+                    <span class="mc-kpi__ico" style="--c:${k.color}"><i class="fas ${k.icono}"></i></span>
+                    <span><div class="mc-kpi__n">${n == null ? '—' : n}</div><div class="mc-kpi__l">${k.label}</div>${extra}</span>
+                </button>`;
             }).join('');
-            return `<tr>${cells}</tr>`;
-        }).join('');
+        }
+        KPIS.forEach(k => {
+            const el = document.querySelector(`.mc-tab-n[data-n="${k.clave}"]`);
+            if (el) el.textContent = conteos[k.clave] == null ? '' : conteos[k.clave];
+        });
+    }
 
-        let tableHtml = `
-            <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
-                <table class="table table-hover table-bordered table-sm fs-7 mb-0">
-                    <thead class="sticky-top" style="z-index: 1;">
-                        <tr>${headerHtml}</tr>
-                    </thead>
-                    <tbody class="bg-white">
-                        ${rowsHtml}
-                    </tbody>
-                </table>
-                <div class="p-2 bg-light border-top small text-muted">Total: ${data.length} registros</div>
+    function setConteo(clave, n) {
+        conteos[clave] = n;
+        pintarResumen();
+    }
+
+    // Columnas técnicas que no le dicen nada a quien consulta el catálogo.
+    const COLUMNAS_OCULTAS = /^(id|uuid|created_at|updated_at|inserted_at|createdat|updatedat|actualizado_en|creado_en)$/i;
+    const ESTADO_COL = /estado|estatus|status|activo|situaci/i;
+
+    function tituloColumna(h) {
+        const t = String(h).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+        return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+
+    function valorCelda(h, val) {
+        if (val === null || val === undefined || val === '') return '<span class="text-muted">—</span>';
+        if (typeof val === 'boolean') return val ? '<span class="mc-pill ok">Sí</span>' : '<span class="mc-pill neutral">No</span>';
+        if (typeof val === 'object') return esc(JSON.stringify(val));
+        if (ESTADO_COL.test(h)) {
+            const v = sinAcentos(val);
+            const cls = /(^|\b)(activo|operativo|disponible|vigente|en servicio|ok|si)\b/.test(v) ? 'ok'
+                : /(mantenimiento|taller|revision|pendiente)/.test(v) ? 'warn'
+                : /(baja|fuera|inactivo|averiado|danad|no disponible)/.test(v) ? 'bad' : 'neutral';
+            return `<span class="mc-pill ${cls}">${esc(val)}</span>`;
+        }
+        return esc(val);
+    }
+
+    // --- TABLA GENÉRICA (con búsqueda) ---
+    function renderGenericTable(data, container, opciones = {}) {
+        if (!data || !data.length) return;
+        const todas = Object.keys(data[0]);
+        const headers = todas.filter(h => !COLUMNAS_OCULTAS.test(h));
+        const cols = headers.length ? headers : todas;
+        const nombre = opciones.nombre || 'registros';
+
+        container.innerHTML = `
+            <div class="mc-herr mb-2">
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Buscar en ${esc(nombre)}…" data-mc-buscar></div>
             </div>
-        `;
-        container.innerHTML = tableHtml;
+            <div class="mc-tabla-wrap">
+                <div class="mc-tabla-scroll">
+                    <table class="table mc-tabla mb-0">
+                        <thead><tr>${cols.map(h => `<th>${esc(tituloColumna(h))}</th>`).join('')}</tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="mc-pie"><span data-mc-total></span></div>
+            </div>`;
+
+        const tbody = container.querySelector('tbody');
+        const total = container.querySelector('[data-mc-total]');
+        const filas = data.map(row => ({ row, texto: sinAcentos(cols.map(h => row[h]).join(' ')) }));
+        const pintar = (q) => {
+            const vis = q ? filas.filter(f => f.texto.includes(q)) : filas;
+            tbody.innerHTML = vis.length
+                ? vis.map(f => `<tr>${cols.map(h => `<td class="text-nowrap">${valorCelda(h, f.row[h])}</td>`).join('')}</tr>`).join('')
+                : `<tr><td colspan="${cols.length}"><div class="mc-vacio"><i class="fas fa-search"></i>Nada coincide con la búsqueda.</div></td></tr>`;
+            total.textContent = q ? `${vis.length} de ${data.length} ${nombre}` : `Total: ${data.length} ${nombre}`;
+        };
+        container.querySelector('[data-mc-buscar]').addEventListener('input', e => pintar(sinAcentos(e.target.value.trim())));
+        pintar('');
     }
 
     // --- AEROCARES ---
@@ -69,8 +142,9 @@
                 return;
             }
 
-            renderGenericTable(data, container);
+            renderGenericTable(data, container, { nombre: 'aerocares' });
             hasLoadedAerocares = true;
+            setConteo('aerocares', data.length);
 
             // Expose globally so other modules (e.g. abordadores-registro) can use it
             window._aerocaresCatalogData = data;
@@ -83,48 +157,135 @@
     }
 
     // --- OPERADORES AEROCARES ---
+    // public.aerocares_operadores (db/aerocares_operadores.sql): la lista vigente
+    // queda activa (verde) y la anterior se conserva como inactiva. Si esa tabla
+    // aún no existe, se muestra la tabla anterior "Operadores Aerocares".
+    let _operadores = [];
+    let _opFiltro = 'activos';
+
+    function diasA(fecha) {
+        if (!fecha) return null;
+        const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+        return Math.round((new Date(String(fecha).slice(0, 10) + 'T00:00:00') - hoy) / 86400000);
+    }
+
+    function tiaBadge(fecha) {
+        const dias = diasA(fecha);
+        if (dias === null) return '<span class="mc-pill neutral">Sin dato</span>';
+        const txt = new Date(String(fecha).slice(0, 10) + 'T00:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        if (dias < 0)   return `<span class="mc-pill bad" title="Venció hace ${-dias} días">${txt} · Vencida</span>`;
+        if (dias <= 60) return `<span class="mc-pill warn" title="Vence en ${dias} días">${txt} · Vence en ${dias}d</span>`;
+        return `<span class="mc-pill ok" title="Vence en ${dias} días">${txt} · Vigente</span>`;
+    }
+
+    function iniciales(nombre) {
+        const p = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+        return ((p[0]?.[0] || '') + (p.length > 2 ? p[p.length - 2][0] : (p[1]?.[0] || ''))).toUpperCase();
+    }
+
+    function tarjetaOperador(r) {
+        const activo = r.activo !== false;
+        return `
+            <article class="op-card ${activo ? 'is-activo' : 'is-inactivo'}">
+                <div class="op-avatar" aria-hidden="true">${esc(iniciales(r.nombre))}</div>
+                <div class="op-info">
+                    <div class="op-nombre">${esc(r.nombre)}</div>
+                    <div class="op-meta"><span class="op-num">${esc(r.no_empleado)}</span> · ${esc(r.puesto || 'Operador')}</div>
+                    ${activo ? `<div class="op-tia"><i class="fas fa-id-card"></i>TIA ${tiaBadge(r.vigencia_tia)}</div>` : ''}
+                </div>
+                <span class="op-estado">${activo ? '<span class="mc-pill ok"><i class="fas fa-circle me-1" style="font-size:.5rem;vertical-align:middle"></i>Activo</span>' : '<span class="mc-pill neutral">Inactivo</span>'}</span>
+            </article>`;
+    }
+
+    function pintarOperadores() {
+        const container = document.getElementById('table-operadores-aerocares-container');
+        if (!container) return;
+        const activos = _operadores.filter(r => r.activo !== false);
+        const inactivos = _operadores.filter(r => r.activo === false);
+        const q = sinAcentos(container.querySelector('[data-op-buscar]')?.value.trim() || '');
+        const coincide = r => !q || sinAcentos(`${r.nombre} ${r.no_empleado} ${r.puesto}`).includes(q);
+        const ver = (lista) => lista.filter(coincide);
+
+        let cuerpo = '';
+        if (_opFiltro !== 'inactivos') {
+            const a = ver(activos);
+            cuerpo += `<div class="op-sec">Activos · ${a.length}</div>` +
+                (a.length ? `<div class="op-grid">${a.map(tarjetaOperador).join('')}</div>` : '<div class="mc-vacio"><i class="fas fa-user-slash"></i>Ningún operador activo coincide.</div>');
+        }
+        if (_opFiltro !== 'activos') {
+            const i = ver(inactivos);
+            cuerpo += `<div class="op-sec">Inactivos · lista anterior · ${i.length}</div>` +
+                (i.length ? `<div class="op-grid">${i.map(tarjetaOperador).join('')}</div>` : '<div class="mc-vacio"><i class="fas fa-user-slash"></i>Sin operadores inactivos.</div>');
+        }
+        const zona = container.querySelector('[data-op-cuerpo]');
+        if (zona) zona.innerHTML = cuerpo;
+        container.querySelectorAll('[data-op-filtro]').forEach(b => b.classList.toggle('is-on', b.dataset.opFiltro === _opFiltro));
+    }
+
+    function renderOperadoresAerocares(rows, container) {
+        _operadores = rows;
+        const activos = rows.filter(r => r.activo !== false);
+        const inactivos = rows.length - activos.length;
+        conteos.tiaVencidas = activos.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d < 0; }).length;
+        conteos.tiaPorVencer = activos.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d >= 0 && d <= 60; }).length;
+        setConteo('operadores', activos.length);
+        container.innerHTML = `
+            <div class="mc-herr mb-1">
+                <div class="mc-seg" role="group" aria-label="Mostrar">
+                    <button type="button" data-op-filtro="activos">Activos (${activos.length})</button>
+                    <button type="button" data-op-filtro="inactivos">Inactivos (${inactivos})</button>
+                    <button type="button" data-op-filtro="todos">Todos</button>
+                </div>
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Nombre o no. de empleado…" data-op-buscar></div>
+            </div>
+            <div data-op-cuerpo></div>`;
+        container.querySelectorAll('[data-op-filtro]').forEach(b => b.addEventListener('click', () => { _opFiltro = b.dataset.opFiltro; pintarOperadores(); }));
+        container.querySelector('[data-op-buscar]').addEventListener('input', pintarOperadores);
+        pintarOperadores();
+    }
+
     async function loadOperadoresAerocaresData() {
         const container = document.getElementById('table-operadores-aerocares-container');
         if (!container) return;
-        
+
         container.innerHTML = '<div class="text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Operadores...</div>';
 
         try {
             const supabase = await window.ensureSupabaseClient();
-            
-            // Try 'Operadores Aerocares' first (quoted identifier if needed not strictly supported by JS client directly like this usually requires exact match, 
-            // but standard postgrest handles it. If space, usually needs quotes in SQL, but client handles it as string)
-            // Let's try 'Operadores Aerocares'
-            let { data, error } = await supabase.from('Operadores Aerocares').select('*');
 
-            if (error) {
-                 // Try snake_case callbacks
-                 console.warn("Table 'Operadores Aerocares' error, trying alternatives...", error.message);
-                 let attempts = ['operadores_aerocares', 'Operadores_Aerocares', 'OperadoresAerocares'];
-                 
-                 for (const tableName of attempts) {
-                    const res = await supabase.from(tableName).select('*');
-                    if (!res.error) {
-                        data = res.data;
-                        error = null;
-                        break;
-                    }
-                 }
+            const nueva = await supabase
+                .from('aerocares_operadores')
+                .select('no_empleado,nombre,puesto,vigencia_tia,activo,orden')
+                .order('activo', { ascending: false })
+                .order('orden', { ascending: true })
+                .order('nombre', { ascending: true });
+
+            if (!nueva.error) {
+                if (!nueva.data || nueva.data.length === 0) {
+                    container.innerHTML = '<div class="mc-vacio"><i class="fas fa-users"></i>No hay operadores de aerocares registrados.</div>';
+                    return;
+                }
+                renderOperadoresAerocares(nueva.data, container);
+                hasLoadedOperadores = true;
+                return;
             }
+            console.warn('[aerocares] aerocares_operadores no disponible (¿falta db/aerocares_operadores.sql?):', nueva.error.message);
 
+            // Tabla anterior, tal como se mostraba.
+            let { data, error } = await supabase.from('Operadores Aerocares').select('*');
             if (error) throw error;
-
             if (!data || data.length === 0) {
                 container.innerHTML = '<div class="alert alert-info text-center m-3">No hay registros de Operadores en la base de datos.</div>';
                 return;
             }
-
-            renderGenericTable(data, container);
+            renderGenericTable(data, container, { nombre: 'operadores' });
             hasLoadedOperadores = true;
+            setConteo('operadores', data.length);
 
         } catch (err) {
             console.error('Error loading Operadores Aerocares:', err);
-            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${err.message}</div>`;
+            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${esc(err.message)}</div>`;
         }
     }
 
@@ -163,8 +324,9 @@
                 return;
             }
 
-            renderGenericTable(data, container);
+            renderGenericTable(data, container, { nombre: 'posiciones' });
             hasLoadedPosiciones = true;
+            setConteo('posiciones', data.length);
 
         } catch (err) {
             console.error('Error loading Posiciones Aerocares:', err);
@@ -181,17 +343,16 @@
             container.innerHTML = '<div class="alert alert-info m-3">No hay registros.</div>';
             return;
         }
-        const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        const thStyle = 'background:#f1f5f9;font-size:.72rem;text-transform:uppercase;position:sticky;top:0;z-index:2;';
         container.innerHTML = `
-            <table class="table table-sm table-hover mb-0">
+          <div class="mc-tabla-wrap"><div class="mc-tabla-scroll">
+            <table class="table mc-tabla mb-0">
                 <thead><tr>
-                    <th style="${thStyle}">IATA</th>
-                    <th style="${thStyle}">ICAO</th>
-                    <th style="${thStyle}">Nombre</th>
-                    <th style="${thStyle}">País</th>
-                    <th style="${thStyle}">Ciudad</th>
-                    <th style="${thStyle}">Tipo</th>
+                    <th>IATA</th>
+                    <th>ICAO</th>
+                    <th>Nombre</th>
+                    <th>País</th>
+                    <th>Ciudad</th>
+                    <th>Tipo</th>
                 </tr></thead>
                 <tbody>
                     ${rows.map(r => `<tr>
@@ -203,8 +364,9 @@
                         <td>${r.tipo ? `<span class="badge ${r.tipo==='Domestic'?'bg-info text-dark':'bg-primary'}">${esc(r.tipo)}</span>` : ''}</td>
                     </tr>`).join('')}
                 </tbody>
-            </table>
-            <div class="p-2 bg-light border-top small text-muted">Total: ${rows.length} aeropuertos</div>
+            </table></div>
+            <div class="mc-pie"><span>Total: ${rows.length} aeropuertos</span></div>
+          </div>
         `;
     }
 
@@ -218,6 +380,7 @@
             if (error) throw error;
             _aeropuertosAll = data || [];
             hasLoadedAeropuertos = true;
+            setConteo('aeropuertos', _aeropuertosAll.length);
             renderAeropuertosTable(_aeropuertosAll);
         } catch (err) {
             console.error('Error loading Aeropuertos:', err);
@@ -233,8 +396,47 @@
         ));
     };
 
+    // Conteos del resumen sin esperar a abrir cada catálogo.
+    async function precargarConteos() {
+        try {
+            const sb = await window.ensureSupabaseClient();
+            const contar = async (tabla, filtro) => {
+                let q = sb.from(tabla).select('*', { count: 'exact', head: true });
+                if (filtro) q = filtro(q);
+                const { count, error } = await q;
+                return error ? null : count;
+            };
+            const [aerocares, posiciones, aeropuertos] = await Promise.all([
+                contar('Aerocares'), contar('Posiciones Aerocares'), contar('aeropuertos')
+            ]);
+            if (conteos.aerocares == null && aerocares != null) conteos.aerocares = aerocares;
+            if (conteos.posiciones == null && posiciones != null) conteos.posiciones = posiciones;
+            if (conteos.aeropuertos == null && aeropuertos != null) conteos.aeropuertos = aeropuertos;
+            const ops = await sb.from('aerocares_operadores').select('vigencia_tia,activo').eq('activo', true);
+            if (!ops.error && conteos.operadores == null) {
+                const filas = ops.data || [];
+                conteos.tiaVencidas = filas.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d < 0; }).length;
+                conteos.tiaPorVencer = filas.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d >= 0 && d <= 60; }).length;
+                conteos.operadores = filas.length;
+            }
+            if (!hasLoadedMechAerolineas) loadMechAerolineasData();
+            pintarResumen();
+        } catch (err) {
+            console.warn('[aerocares] conteos del catálogo:', err?.message || err);
+        }
+    }
+
     // Initialize listeners
     function init() {
+        pintarResumen();
+        document.getElementById('mech-cat-resumen')?.addEventListener('click', e => {
+            const b = e.target.closest('[data-mc-tab]');
+            const tab = b && document.getElementById(b.dataset.mcTab);
+            if (tab && window.bootstrap?.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        });
+        document.getElementById('mechCatalogsTabs')?.addEventListener('shown.bs.tab', pintarResumen);
+        precargarConteos();
+
         // Pre-load aerocares catalog silently on startup so datalist autocomplete is ready
         // even if the user never visits the Catálogo tab.
         loadAerocaresDataSilent();
@@ -292,23 +494,21 @@
     function renderMechAerolineas(rows) {
         const container = document.getElementById('table-mech-cat-aerolineas-container');
         if (!container) return;
-        const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         if (!rows.length) {
-            container.innerHTML = '<div class="alert alert-info m-3">No hay registros.</div>';
+            container.innerHTML = '<div class="mc-vacio"><i class="fas fa-plane"></i>No hay aerolíneas que coincidan.</div>';
             return;
         }
         const GURL = iata => `https://www.gstatic.com/flights/airline_logos/70px/${iata}.png`;
         const typeColor = { nacional: '#16a34a', internacional: '#1d4ed8' };
-        const thStyle = 'background:#f1f5f9;font-size:.72rem;text-transform:uppercase;position:sticky;top:0;z-index:2;padding:8px 10px';
-
         container.innerHTML = `
-            <table class="table table-sm table-hover mb-0">
+          <div class="mc-tabla-wrap"><div class="mc-tabla-scroll">
+            <table class="table mc-tabla mb-0">
                 <thead><tr>
-                    <th style="${thStyle};width:60px">Logo</th>
-                    <th style="${thStyle}">Aerolínea</th>
-                    <th style="${thStyle};width:60px">IATA</th>
-                    <th style="${thStyle};width:60px">ICAO</th>
-                    <th style="${thStyle}">Tipo</th>
+                    <th style="width:70px">Logo</th>
+                    <th>Aerolínea</th>
+                    <th style="width:70px">IATA</th>
+                    <th style="width:70px">ICAO</th>
+                    <th>Tipo</th>
                 </tr></thead>
                 <tbody>
                 ${rows.map(a => {
@@ -329,8 +529,9 @@
                     </tr>`;
                 }).join('')}
                 </tbody>
-            </table>
-            <div class="p-2 bg-light border-top small text-muted">Total: ${rows.length} aerolíneas</div>
+            </table></div>
+            <div class="mc-pie"><span>Total: ${rows.length} aerolíneas</span></div>
+          </div>
         `;
     }
 
@@ -350,6 +551,7 @@
                 (a.types || []).some(t => t === 'nacional' || t === 'internacional')
             );
             hasLoadedMechAerolineas = true;
+            setConteo('aerolineas', _mechAerolineasAll.length);
             mechCatAerolineasApply();
         } catch (err) {
             console.error('Error loading Aerolíneas:', err);

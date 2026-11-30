@@ -1,0 +1,141 @@
+/* ============================================================
+   Abordadores Mecánicos · Aerocares — interfaz del catálogo
+   (js/aerocares.js). Todo vive dentro de #abordadores-mecanicos-section.
+   ============================================================ */
+#abordadores-mecanicos-section {
+  --mc-azul: #1a3a6b;
+  --mc-azul-2: #2462af;
+  --mc-verde: #15803d;
+  --mc-verde-suave: #dcfce7;
+  --mc-ambar: #b45309;
+  --mc-ambar-suave: #fef3c7;
+  --mc-rojo: #b91c1c;
+  --mc-rojo-suave: #fee2e2;
+  --mc-gris: #64748b;
+  --mc-borde: #e2e8f0;
+  --mc-fondo: #ffffff;
+  --mc-fondo-2: #f8fafc;
+  --mc-texto: #0f172a;
+}
+
+/* ── Pestañas principales ─────────────────────────────────── */
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link {
+  display: inline-flex; align-items: center; gap: .45rem; color: var(--mc-gris);
+  font-weight: 600; border-radius: 10px 10px 0 0; padding: .6rem 1.1rem;
+}
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link:hover { color: var(--mc-azul); }
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link.active {
+  color: var(--mc-azul) !important; font-weight: 800; border-bottom: 3px solid var(--mc-azul-2);
+}
+
+/* ── Resumen del catálogo ─────────────────────────────────── */
+.mc-resumen { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.mc-kpi {
+  display: flex; align-items: center; gap: 12px; text-align: left; width: 100%;
+  background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-radius: 14px;
+  padding: 12px 14px; cursor: pointer; transition: transform .12s, box-shadow .12s, border-color .12s;
+}
+.mc-kpi:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, .08); border-color: #cbd5e1; }
+.mc-kpi.is-activo { border-color: var(--mc-azul-2); box-shadow: 0 0 0 3px rgba(36, 98, 175, .12); }
+.mc-kpi__ico {
+  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  color: #fff; font-size: 1.05rem; background: var(--c, var(--mc-azul-2));
+}
+.mc-kpi__n { font-size: 1.45rem; font-weight: 800; line-height: 1; color: var(--mc-texto); }
+.mc-kpi__l { font-size: .74rem; font-weight: 600; color: var(--mc-gris); margin-top: 3px; }
+.mc-kpi__extra { font-size: .68rem; font-weight: 700; margin-top: 2px; }
+.mc-kpi__extra.ok { color: var(--mc-verde); }
+.mc-kpi__extra.warn { color: var(--mc-ambar); }
+.mc-kpi__extra.bad { color: var(--mc-rojo); }
+
+/* ── Sub-pestañas del catálogo ────────────────────────────── */
+#mechCatalogsTabs { gap: 6px; border-bottom: 0; flex-wrap: wrap; }
+#mechCatalogsTabs .nav-link {
+  border: 1px solid var(--mc-borde) !important; border-radius: 999px !important;
+  padding: .42rem .95rem; font-weight: 600; font-size: .86rem; color: #475569;
+  background: var(--mc-fondo); display: inline-flex; align-items: center; gap: .4rem;
+}
+#mechCatalogsTabs .nav-link:hover { background: var(--mc-fondo-2); }
+#mechCatalogsTabs .nav-link.active { background: var(--mc-azul); border-color: var(--mc-azul) !important; color: #fff; }
+.mc-tab-n {
+  display: inline-block; min-width: 22px; padding: 0 7px; border-radius: 999px; font-size: .7rem; line-height: 18px;
+  background: #e2e8f0; color: #334155; text-align: center;
+}
+#mechCatalogsTabs .nav-link.active .mc-tab-n { background: rgba(255, 255, 255, .22); color: #fff; }
+.mc-tab-n:empty { display: none; }
+
+/* ── Encabezado de cada catálogo ──────────────────────────── */
+.mc-cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.mc-cab h5 { margin: 0; font-weight: 800; color: var(--mc-texto); }
+.mc-cab small { color: var(--mc-gris); }
+.mc-herr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mc-buscar { position: relative; }
+.mc-buscar i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: .8rem; }
+.mc-buscar input { padding-left: 30px; width: 240px; border-radius: 999px; font-size: .85rem; }
+.mc-seg { display: inline-flex; background: #f1f5f9; border-radius: 999px; padding: 3px; gap: 2px; }
+.mc-seg button {
+  border: 0; background: transparent; border-radius: 999px; padding: .3rem .8rem; font-size: .8rem; font-weight: 600; color: #475569;
+}
+.mc-seg button.is-on { background: #fff; color: var(--mc-azul); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+/* ── Tablas del catálogo ──────────────────────────────────── */
+.mc-tabla-wrap { border: 1px solid var(--mc-borde); border-radius: 14px; overflow: hidden; background: var(--mc-fondo); }
+.mc-tabla-scroll { max-height: 560px; overflow: auto; }
+.mc-tabla { width: 100%; margin: 0; font-size: .86rem; }
+.mc-tabla thead th {
+  position: sticky; top: 0; z-index: 1; background: #f1f5f9; color: #475569; font-size: .7rem; font-weight: 800;
+  letter-spacing: .05em; text-transform: uppercase; padding: .6rem .75rem; border-bottom: 1px solid var(--mc-borde); white-space: nowrap;
+}
+.mc-tabla tbody td { padding: .55rem .75rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; color: var(--mc-texto); }
+.mc-tabla tbody tr:hover td { background: #f8fbff; }
+.mc-pie { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: .55rem .85rem; font-size: .78rem; color: var(--mc-gris); background: var(--mc-fondo-2); border-top: 1px solid var(--mc-borde); }
+.mc-vacio { padding: 2.2rem 1rem; text-align: center; color: var(--mc-gris); }
+.mc-vacio i { font-size: 1.8rem; opacity: .45; display: block; margin-bottom: .5rem; }
+.mc-pill { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.mc-pill.ok { background: var(--mc-verde-suave); color: var(--mc-verde); }
+.mc-pill.warn { background: var(--mc-ambar-suave); color: var(--mc-ambar); }
+.mc-pill.bad { background: var(--mc-rojo-suave); color: var(--mc-rojo); }
+.mc-pill.neutral { background: #f1f5f9; color: #475569; }
+
+/* ── Operadores ───────────────────────────────────────────── */
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.op-card {
+  position: relative; display: flex; gap: 12px; align-items: flex-start; background: var(--mc-fondo);
+  border: 1px solid var(--mc-borde); border-left: 5px solid var(--mc-verde); border-radius: 14px; padding: 14px 14px 12px;
+  transition: box-shadow .12s, transform .12s;
+}
+.op-card:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.op-card.is-inactivo { border-left-color: #cbd5e1; background: var(--mc-fondo-2); }
+.op-card.is-inactivo .op-nombre, .op-card.is-inactivo .op-avatar { opacity: .6; }
+.op-avatar {
+  width: 46px; height: 46px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font-weight: 800; font-size: .95rem; color: #fff; background: linear-gradient(135deg, #15803d, #22c55e);
+}
+.op-card.is-inactivo .op-avatar { background: #94a3b8; }
+.op-info { min-width: 0; flex: 1; }
+.op-nombre { font-weight: 700; color: var(--mc-texto); line-height: 1.25; padding-right: 64px; }
+.op-meta { font-size: .78rem; color: var(--mc-gris); margin-top: 3px; }
+.op-num { font-family: 'Roboto Mono', ui-monospace, monospace; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 0 6px; }
+.op-tia { margin-top: 9px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .76rem; color: var(--mc-gris); }
+.op-estado { position: absolute; top: 12px; right: 12px; }
+.op-sec { font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mc-gris); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+.op-sec::after { content: ""; flex: 1; height: 1px; background: var(--mc-borde); }
+
+@media (max-width: 1199.98px) { .mc-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767.98px) {
+  .mc-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-buscar input { width: 100%; }
+  .mc-buscar, .mc-herr { width: 100%; }
+  .op-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Modo oscuro del sistema ──────────────────────────────── */
+body.dark-mode #abordadores-mecanicos-section {
+  --mc-borde: #334155; --mc-fondo: #0f172a; --mc-fondo-2: #111c2e; --mc-texto: #e2e8f0; --mc-gris: #94a3b8;
+  --mc-verde-suave: rgba(34, 197, 94, .15); --mc-ambar-suave: rgba(245, 158, 11, .15); --mc-rojo-suave: rgba(239, 68, 68, .15);
+}
+body.dark-mode .mc-tabla thead th, body.dark-mode .mc-seg, body.dark-mode .mc-tab-n, body.dark-mode .op-num, body.dark-mode .mc-pill.neutral { background: #1e293b; color: #cbd5e1; }
+body.dark-mode .mc-tabla tbody td { border-bottom-color: #1e293b; }
+body.dark-mode .mc-tabla tbody tr:hover td { background: #16233a; }
+body.dark-mode .mc-seg button.is-on { background: #334155; color: #fff; }
+body.dark-mode #mechCatalogsTabs .nav-link { color: #cbd5e1; }

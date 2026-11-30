@@ -37347,13 +37347,13 @@ FF
                          <div class="card-header bg-white border-bottom-0 pb-0">
                             <ul class="nav nav-tabs card-header-tabs" role="tablist">
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link text-muted" data-bs-toggle="tab" data-bs-target="#pane-mech-aeropasillos" type="button" role="tab">Aeropasillos</button>
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-mech-aeropasillos" type="button" role="tab"><i class="fas fa-archway"></i>Aeropasillos</button>
                                 </li>
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link active fw-bold text-primary" data-bs-toggle="tab" data-bs-target="#pane-mech-aerocares" type="button" role="tab">Aerocares</button>
+                                    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#pane-mech-aerocares" type="button" role="tab"><i class="fas fa-bus"></i>Aerocares</button>
                                 </li>
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link text-muted" data-bs-toggle="tab" data-bs-target="#pane-mech-catalogo" type="button" role="tab">Catálogo</button>
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-mech-catalogo" type="button" role="tab"><i class="fas fa-book"></i>Catálogo</button>
                                 </li>
                             </ul>
                         </div>
@@ -37864,37 +37864,39 @@ FF
                                 <!-- -- CATÁLOGO -- -->
                                 <div class="tab-pane fade" id="pane-mech-catalogo" role="tabpanel">
                                     <div class="card border-0">
-                                        <div class="card-header bg-white border-bottom-0">
+                                        <div class="card-header bg-white border-bottom-0 pt-3">
+                                            <!-- Resumen: se llena desde js/aerocares.js; cada tarjeta abre su catálogo -->
+                                            <div id="mech-cat-resumen" class="mc-resumen"></div>
                                             <ul class="nav nav-tabs card-header-tabs" id="mechCatalogsTabs" role="tablist">
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link active" id="tab-mech-cat-aerocares"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aerocares" type="button"
-                                                        role="tab" aria-selected="true">Aerocares</button>
+                                                        role="tab" aria-selected="true"><i class="fas fa-bus"></i>Aerocares <span class="mc-tab-n" data-n="aerocares"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-operadores"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-operadores" type="button"
-                                                        role="tab" aria-selected="false">Operadores Aerocares</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-id-card"></i>Operadores <span class="mc-tab-n" data-n="operadores"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-posiciones"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-posiciones" type="button"
-                                                        role="tab" aria-selected="false">Posiciones Aerocares</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-map-pin"></i>Posiciones <span class="mc-tab-n" data-n="posiciones"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-aeropuertos"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aeropuertos" type="button"
-                                                        role="tab" aria-selected="false"><i class="fas fa-plane-arrival me-1"></i>Aeropuertos</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-plane-arrival"></i>Aeropuertos <span class="mc-tab-n" data-n="aeropuertos"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-aerolineas"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aerolineas" type="button"
-                                                        role="tab" aria-selected="false"><i class="fas fa-plane me-1"></i>Aerolíneas</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-plane"></i>Aerolíneas <span class="mc-tab-n" data-n="aerolineas"></span></button>
                                                 </li>
                                             </ul>
                                         </div>
@@ -37902,9 +37904,7 @@ FF
                                             <div class="tab-content" id="mechCatalogsTabsContent">
                                                 <!-- Aerocares -->
                                                 <div class="tab-pane fade show active" id="subpane-mech-cat-aerocares" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Aerocares</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Aerocares</h5><small>Unidades registradas para el servicio a aeronaves en posiciones remotas</small></div></div>
                                                     <div id="table-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Aerocares...
@@ -37913,9 +37913,7 @@ FF
                                                 </div>
                                                 <!-- Operadores -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-operadores" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Operadores</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Operadores de aerocares</h5><small>Personal con TIA para operar las unidades · la lista vigente aparece en verde</small></div></div>
                                                     <div id="table-operadores-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Operadores...
@@ -37924,9 +37922,7 @@ FF
                                                 </div>
                                                 <!-- Posiciones -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-posiciones" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Posiciones</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Posiciones</h5><small>Posiciones de contacto y remotas atendidas con aerocar</small></div></div>
                                                     <div id="table-posiciones-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Posiciones...
@@ -37935,11 +37931,12 @@ FF
                                                 </div>
                                                 <!-- Aeropuertos -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-aeropuertos" role="tabpanel">
-                                                    <div class="d-flex justify-content-between align-items-center mb-3">
-                                                        <h5>Catálogo de Aeropuertos</h5>
-                                                        <input type="text" id="mech-cat-aeropuertos-search" class="form-control form-control-sm" placeholder="Buscar IATA, nombre, ciudad..." style="width:220px" oninput="window.mechCatAeropuertosFilter && window.mechCatAeropuertosFilter()">
+                                                    <div class="mc-cab">
+                                                        <div><h5>Aeropuertos</h5><small>Origen y destino de los vuelos atendidos</small></div>
+                                                        <div class="mc-buscar"><i class="fas fa-search"></i>
+                                                            <input type="search" id="mech-cat-aeropuertos-search" class="form-control form-control-sm" placeholder="Buscar IATA, nombre, ciudad…" oninput="window.mechCatAeropuertosFilter && window.mechCatAeropuertosFilter()"></div>
                                                     </div>
-                                                    <div id="table-mech-cat-aeropuertos-container" class="table-responsive" style="max-height:460px;overflow-y:auto">
+                                                    <div id="table-mech-cat-aeropuertos-container">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando aeropuertos...
                                                         </div>
@@ -37947,10 +37944,11 @@ FF
                                                 </div>
                                                 <!-- Aerolíneas de pasajeros -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-aerolineas" role="tabpanel">
-                                                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                                                        <h5 class="mb-0">Aerolíneas de Pasajeros</h5>
-                                                        <div class="d-flex gap-2 align-items-center">
-                                                            <input type="text" id="mech-cat-aerolineas-search" class="form-control form-control-sm" placeholder="Nombre, IATA, ICAO..." style="width:200px" oninput="window.mechCatAerolineasFilter && window.mechCatAerolineasFilter()">
+                                                    <div class="mc-cab">
+                                                        <div><h5>Aerolíneas de pasajeros</h5><small>Nacionales e internacionales que operan en el AIFA</small></div>
+                                                        <div class="mc-herr">
+                                                            <div class="mc-buscar"><i class="fas fa-search"></i>
+                                                                <input type="search" id="mech-cat-aerolineas-search" class="form-control form-control-sm" placeholder="Nombre, IATA, ICAO…" oninput="window.mechCatAerolineasFilter && window.mechCatAerolineasFilter()"></div>
                                                             <div class="btn-group btn-group-sm">
                                                                 <button class="btn btn-outline-secondary active" id="mech-al-f-all" onclick="window.mechCatAerolineasSetFilter('all',this)">Todas</button>
                                                                 <button class="btn btn-outline-secondary" id="mech-al-f-nac" onclick="window.mechCatAerolineasSetFilter('nacional',this)">Nacional</button>
@@ -37958,7 +37956,7 @@ FF
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div id="table-mech-cat-aerolineas-container" class="table-responsive" style="max-height:460px;overflow-y:auto">
+                                                    <div id="table-mech-cat-aerolineas-container">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando aerolíneas...
                                                         </div>
@@ -41914,6 +41912,7 @@ FF
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=20">
+    <link rel="stylesheet" href="aerocares.css?v=1">
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=22"></script>
     <script src="js/email-analisis.js"></script>
@@ -41963,7 +41962,7 @@ FF
     <script src="js/data-manager.js"></script>
     <script src="js/permissions.js?v=20261105-pull"></script>
     <script src="js/admin-ui.js"></script>
-    <script src="js/aerocares.js"></script>
+    <script src="js/aerocares.js?v=20261130b"></script>
     <script src="js/abordadores-registro.js"></script>
     <script src="js/init-data.js"></script>
     <script src="js/data-management.js"></script>
