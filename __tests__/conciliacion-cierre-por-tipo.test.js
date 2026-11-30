@@ -183,6 +183,14 @@ describe('qué cierres hay de una fecha', () => {
     expect(api.avisoCierreFaltante(soloPax, '2026-11-30', ['pasajeros'])).toBe('');
   });
 
+  test('un día que cerró el libro (sin registro de cierre) cuenta si ya trae cifras de ese tipo', async () => {
+    window.supabaseClient = clienteCon([]);
+    const libro = await api.cierresDeFecha('2026-11-29', { pasajeros: true, carga: true });
+    expect(api.avisoCierreFaltante(libro, '2026-11-29')).toBe('');
+    const soloPax = await api.cierresDeFecha('2026-11-29', { pasajeros: true, carga: false });
+    expect(api.avisoCierreFaltante(soloPax, '2026-11-29')).toBe('Falta el Cierre de Subsecretaría de carga del 29/11/2026.');
+  });
+
   test('sin poder saberlo no se avisa nada', async () => {
     window.supabaseClient = clienteCon(null, { message: 'column tipo does not exist' });
     const cierres = await api.cierresDeFecha('2026-11-30');

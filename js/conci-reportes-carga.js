@@ -1403,7 +1403,12 @@
             // la presentación salen sin ese día: se avisa.
             const modulo = window.conciCierreSubsecretaria;
             if (modulo && typeof modulo.cierresDeFecha === 'function') {
-                modulo.cierresDeFecha(fechaIso).then(cierres => {
+                let hayDia = false;
+                try {
+                    const t = totales(ultimo.sub.actual.dia).total;
+                    hayDia = !!(t.kg || t.ops);
+                } catch (_) { /* sin cifras del día: se pregunta sólo por el registro */ }
+                modulo.cierresDeFecha(fechaIso, { carga: hayDia }).then(cierres => {
                     const falta = modulo.avisoCierreFaltante(cierres, fechaIso, ['carga']);
                     if (falta) estado(`${leido} · ⚠ ${falta}`);
                 });

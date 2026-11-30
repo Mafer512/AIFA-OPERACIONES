@@ -1070,9 +1070,18 @@
      * falta uno. Devuelve null si no se pudo saber (sin conexión o base sin
      * la columna tipo): entonces nadie avisa de más.
      */
-    async function cierresDeFecha(fechaIso) {
+    async function cierresDeFecha(fechaIso, conDatos = {}) {
         const client = window.supabaseClient;
         if (!client || typeof client.from !== 'function' || !fechaIso) return null;
+        // Los días que cerró el libro (recargas) no tienen registro de cierre,
+        // pero sus manifiestos traen esa fecha en CIERRE SUBSECRETARIA: si hay
+        // cifras de ese tipo en esa fecha, ese cierre está hecho.
+        const porDatos = res => {
+            for (const t of ['pasajeros', 'carga']) {
+                if (!res[t] && conDatos[t]) res[t] = { fecha_corte: fechaIso, tipo: t, origen: 'manifiestos' };
+            }
+            return res;
+        };
         try {
             const { data, error } = await client
                 .from('conciliacion_cierres_subsecretaria')
@@ -1085,7 +1094,7 @@
                 if (tipo === 'ambos' || tipo === 'pasajeros') res.pasajeros = res.pasajeros || c;
                 if (tipo === 'ambos' || tipo === 'carga') res.carga = res.carga || c;
             }
-            return res;
+            return porDatos(res);
         } catch (_) {
             return null;
         }

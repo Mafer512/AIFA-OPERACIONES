@@ -268,7 +268,10 @@
         aviso(sinCierre);
         const copiar = el('btn-conci-msg-copiar');
         if (copiar) copiar.disabled = false;
-        avisarCierresFaltantes(fecha, sinCierre);
+        avisarCierresFaltantes(fecha, sinCierre, {
+            pasajeros: !!(dia.pax.total || dia.opsPax.total),
+            carga: !!(dia.carga.total || dia.opsCarga.total)
+        });
     }
 
     /**
@@ -276,11 +279,11 @@
      * mensaje sigue completo (si están los dos botones prendidos): sólo se
      * avisa, y el botón del que falta se marca en ámbar.
      */
-    async function avisarCierresFaltantes(fecha, sinCierre) {
+    async function avisarCierresFaltantes(fecha, sinCierre, conDatos = {}) {
         const modulo = window.conciCierreSubsecretaria;
         if (!modulo || typeof modulo.cierresDeFecha !== 'function') return;
         const turno = ++consultaCierres;
-        const cierres = await modulo.cierresDeFecha(fecha);
+        const cierres = await modulo.cierresDeFecha(fecha, conDatos);
         if (turno !== consultaCierres) return;   // ya se pidió otra fecha
         if (!cierres) { ultimosFaltantes = []; pintarBotonesTipo(); return; }
         ultimosFaltantes = ['pasajeros', 'carga'].filter(t => !cierres[t]);
