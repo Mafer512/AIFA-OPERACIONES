@@ -520,11 +520,12 @@
             // de un mes aún sin validar no incluye lo cerrado después.
             if (cierre && cierre > fechaIso) continue;
 
-            // Como en el libro: entra lo cerrado y lo cargado del libro aunque
-            // no traiga cierre (cierre_aerolinea_reportada). Una copia vieja sin
-            // cierre de los mismos vuelos duplicaba días enteros.
-            const delLibro = columnas.aerolineaReportada && String(fila[columnas.aerolineaReportada] ?? '').trim();
-            if (!cierre && !delLibro) continue;
+            // Como en el libro de carga: sólo lo cerrado. Su Hoja 1, su REPORTE
+            // CARGA y su presentación no cuentan los renglones todavía sin
+            // CIERRE SUBSECRETARIA (libro del 27/11: noviembre por FECHA con
+            // cierre = 28,180,007.88 kg de importación; con los 33 sin cierre
+            // serían 28,989,301.88). Las Plantillas de pasajeros sí los cuentan.
+            if (!cierre) continue;
 
             const fecha = aIso(columnas.fecha ? fila[columnas.fecha] : '');
             if (!fecha || fecha > fechaIso) continue;
@@ -732,8 +733,10 @@
             .map(([aerolinea, v]) => ({
                 aerolinea,
                 ops: v.ops,
-                // TRUNC a dos decimales, como el libro: nunca pasarse del real.
-                ton: Math.trunc((v.kg / 1000) * 100) / 100
+                kg: v.kg,
+                // Redondeo a dos decimales, como la columna "De Presentación"
+                // de la Hoja 1 del libro.
+                ton: CAT().round2(v.kg)
             }));
     }
 
@@ -891,7 +894,9 @@
     function renderHoja1(datos) {
         const filas = filasHoja1(datos);
         const totOps = filas.reduce((a, f) => a + f.ops, 0);
-        const totTon = filas.reduce((a, f) => a + f.ton, 0);
+        // "Total general" de la tabla dinámica: el total real redondeado, no
+        // la suma de los renglones redondeados (libro 27/11: 390,999.04).
+        const totTon = CAT().round2(filas.reduce((a, f) => a + f.kg, 0));
         const cuerpo = filas.length
             ? filas.map(f => `
                 <tr>
@@ -963,7 +968,7 @@
                     en ninguna tarjeta de la baraja; sí cuentan en los totales.</p>
                 <div class="cc-tarjetas">${modelo.sinCatalogo.map(s => tarjetaHtml({
                     nombre: s.nombre, logos: logosDeLaApp(s.nombre),
-                    ops: entero(s.ops), ton: dosDec(CAT().trunc2(s.kg))
+                    ops: entero(s.ops), ton: dosDec(CAT().round2(s.kg))
                 })).join('')}</div>
             </section>` : '';
         return hoja(
@@ -1067,9 +1072,9 @@
      * vista en pantalla, la Hoja 2 y el .pptx, así que los tres dicen lo mismo.
      *
      * CARGA <año> va hasta el día anterior al corte y el renglón "Carga <fecha>"
-     * es ese día: así los suma el libro (10,471 + 51 = 10,522). Las toneladas
-     * por aerolínea se truncan a dos decimales y el total es la suma de las
-     * truncadas, como la columna O de la Hoja 1.
+     * es el día del SWEAR: así los suma el libro (27/11: 14,317 + 73 = 14,390;
+     * 389,060.31 + 1,938.76 = 390,999.07). Las toneladas por aerolínea se
+     * redondean a dos decimales y el total es la suma de las redondeadas.
      */
     /**
      * El renglón "Carga <fecha>" lleva el día del SWEAR (oficio a la
@@ -1091,18 +1096,23 @@
 
     function modeloPresentacion(datos) {
         const C = CAT();
-        const { anio, mes, fechaIso, anioActual, delDia } = datos;
-        const { catalogo, sinCatalogo } = C.cifras(datos.porAerolinea);
-        const ton = kg => C.trunc2(kg);
+        const { anio, mes, fechaIso, delDia } = datos;
+        // Como la tabla de la Hoja 1 del libro (columnas L-N): toneladas por
+        // aerolínea redondeadas a dos decimales, las mixtas con sus operaciones
+        // fijas, y el TOTAL como la suma de sus renglones (27/11: 14,390 /
+        // 390,999.07).
+        const { catalogo, sinCatalogo } = C.cifras(datos.porAerolinea, anio);
+        const ton = kg => C.round2(kg);
+        const renglones = [...catalogo.values(), ...sinCatalogo];
         const total = {
-            ops: anioActual.ops,
-            ton: [...catalogo.values()].reduce((a, v) => a + ton(v.kg), 0) + sinCatalogo.reduce((a, v) => a + ton(v.kg), 0)
+            ops: renglones.reduce((a, v) => a + v.ops, 0),
+            ton: Math.round(renglones.reduce((a, v) => a + ton(v.kg), 0) * 100) / 100
         };
         const dia = delDiaSwear(datos) || { ops: delDia.ops, ton: Math.round(delDia.kg / 10) / 100 };
 
         const anios = C.BASE_HISTORICA.filter(b => b.anio < anio)
             .map(b => ({ etiqueta: `CARGA ${b.anio}`, ops: b.ops, ton: b.ton }));
-        anios.push({ etiqueta: `CARGA ${anio}`, ops: total.ops - dia.ops, ton: total.ton - dia.ton });
+        anios.push({ etiqueta: `CARGA ${anio}`, ops: total.ops - dia.ops, ton: Math.round((total.ton - dia.ton) * 100) / 100 });
         const acumulado = {
             ops: anios.reduce((a, x) => a + x.ops, 0) + dia.ops,
             ton: anios.reduce((a, x) => a + x.ton, 0) + dia.ton
@@ -1416,8 +1426,11 @@
     const nombreArchivo = base => String(base).replace(/[\\/:*?"<>|]/g, '-');
 
     /** Lee un archivo del sitio: la plantilla y los logotipos. */
+    // Sube con cada cambio de la plantilla o de los logotipos: se piden con
+    // force-cache y, sin esto, el navegador seguiría usando los anteriores.
+    const VERSION_RECURSOS = '20261130-fly7';
     async function leerDelSitio(ruta) {
-        const r = await fetch(ruta, { cache: 'force-cache' });
+        const r = await fetch(`${ruta}?v=${VERSION_RECURSOS}`, { cache: 'force-cache' });
         if (!r.ok) throw new Error(`No se pudo leer ${ruta} (${r.status})`);
         return r.arrayBuffer();
     }

@@ -1,7 +1,7 @@
 /* ==========================================================================
    Catálogo de aerolíneas de carga de la presentación
    --------------------------------------------------------------------------
-   Las 58 aerolíneas de la Hoja 1 del libro "BASE DE CARGA", en el orden de la
+   Las 60 aerolíneas de la Hoja 1 del libro "BASE DE CARGA", en el orden de la
    tabla de la diapositiva 2, con su modalidad y su logotipo. Los logotipos se
    recortaron de las tarjetas de la presentación original (diapositivas 3 a 6),
    así que son exactamente los que ya se imprimen.
@@ -45,6 +45,7 @@
         A('ABX AIR', 'fletamento'),
         A('AERO SUCRE', 'fletamento', ['AEROSUCRE']),
         A('AEROLINEAS ARGENTINAS CARGO', 'fletamento', ['AEROLINEAS ARGENTINAS']),
+        A('AIR CLASS LINEAS AEREAS', 'fletamento', ['AIR CLASS', 'AIRCLASS', 'AIR CLASS LINEAS AEREAS SA']),
         A('AIR CHINA CARGO', 'fletamento', ['AIR CHINA']),
         A('AIR EXPRESS', 'fletamento', ['AIR EXPRESS CARGO']),
         A('ATLAS AIR INC', 'fletamento', ['ATLAS AIR', 'ATLAS AIR WORLDWIDE']),
@@ -75,6 +76,9 @@
         A('CAVOK AIR', 'fletamento', ['CAVOK', 'CAVOK AIRLINES']),
         A('CHINA CARGO AIRLINES', 'fletamento', ['CHINA CARGO']),
         A('AIR ATLANTA EUROPE', 'fletamento', ['AIR ATLANTA']),
+        // Desde el libro del 30/11/2026 (2 ops, 14.50 t). Sin tarjeta: la lámina 5
+        // ya está llena y la baraja todavía no trae su logotipo.
+        A('FLY 7 AIR', 'fletamento', ['FLY7 AIR', 'FLY 7', 'FLY7']),
         A('AMERISTAR AIR CARGO', 'fletamento', ['AMERISTAR'])
     ];
 
@@ -94,11 +98,11 @@
                 'SUPARNA AIRLINES', 'KALITTA CHARTERS']
         },
         5: {
-            titulo: 'Aerolíneas que operan en la modalidad de carga:',
+            titulo: 'Aerolíneas que operan en la modalidad de fletamento de carga:',
             nombres: ['CHINA CARGO AIRLINES', 'AIR ATLANTA EUROPE', 'AEROLINEAS ARGENTINAS CARGO', 'LATAM CARGO',
                 'WESTERN GLOBAL', 'LEGENDS AIRWAYS', 'LAN CARGO', 'AIR EXPRESS', 'EVERST AIR CARGO', 'IFL GROUP',
                 'ABX AIR', 'GLOBAL CROSSING AIRLINES', 'SKY LEASE CARGO', 'AERO SUCRE', 'ABSA', 'SAUDI CARGO',
-                'AMERISTAR AIR CARGO']
+                'AMERISTAR AIR CARGO', 'AIR CLASS LINEAS AEREAS']
         },
         6: {
             titulo: 'Aerolíneas que realizan operaciones mixtas (carga y pasajeros):',
@@ -126,7 +130,7 @@
             'Lynden Air Cargo', 'Air Express', 'Everts Air Cargo', 'Kalitta Charters', 'Aero Sucre, S.A.',
             'Uniworld Air Cargo', 'Latam Cargo', 'Aerolíneas Argentinas Cargo', 'Global Crossing Airlines',
             'Saudía Cargo', 'IFL Group', 'Suparna Airlines', 'Legends Airways', 'Cavok Air',
-            'China Cargo Airlines', 'Air Atlanta Europe', 'Ameristar Air Cargo'
+            'China Cargo Airlines', 'Air Atlanta Europe', 'Ameristar Air Cargo', 'Air Class Lineas Aereas'
         ]
     };
 
@@ -152,8 +156,34 @@
 
     const logoDe = nombre => `images/presentacion-carga/logos/${slug(nombre)}.png`;
 
-    /** Kilos a toneladas truncadas a dos decimales, como la columna J del libro. */
+    /** Kilos a toneladas truncadas a dos decimales (la columna J de los libros viejos). */
     const trunc2 = kg => Math.trunc((Number(kg) || 0) / 10 + 1e-7) / 100;
+
+    /**
+     * Kilos a toneladas redondeadas a dos decimales, como ROUND(x; 2) de Excel:
+     * la columna "De Presentación" de la Hoja 1 del libro (desde el 27/11/2026
+     * el libro redondea: AMERIJET 1,774.71983 t → 1,774.72).
+     */
+    const round2 = kg => {
+        const v = (Number(kg) || 0) / 10;
+        return Math.sign(v) * Math.round(Math.abs(v) + 1e-7) / 100;
+    };
+
+    /**
+     * Operaciones de las aerolíneas mixtas en la presentación y en la Hoja 2:
+     * el libro las dejó fijas cuando dejaron de contar como operación de carga
+     * (oficio sin mixtas desde el 14/09/2026). Las mismas en los libros del
+     * 20/10, 05/11, 22/11 y 27/11; sus toneladas sí siguen creciendo. Después
+     * de 2026 no suman operaciones.
+     */
+    const OPS_MIXTAS = Object.freeze({
+        2026: Object.freeze({ 'AEROMÉXICO': 3, 'CONVIASA': 18, 'MEXICANA': 447, 'VIVA AEROBUS': 2, 'VOLARIS': 1570 })
+    });
+    function opsMixta(nombre, anio, contadas) {
+        const fijas = OPS_MIXTAS[anio];
+        if (fijas && Object.prototype.hasOwnProperty.call(fijas, nombre)) return fijas[nombre];
+        return Number(anio) > 2026 ? 0 : contadas;
+    }
 
     const porNombre = new Map(AEROLINEAS.map(a => [a.nombre, a]));
 
@@ -197,7 +227,8 @@
      * Reparte lo capturado por aerolínea entre las entradas del catálogo.
      * Lo que no casa con ninguna se devuelve aparte, para no esconderlo.
      */
-    function cifras(porAerolinea) {
+    // Con `anio`, las mixtas llevan las operaciones fijas del libro (OPS_MIXTAS).
+    function cifras(porAerolinea, anio) {
         const catalogo = new Map(AEROLINEAS.map(a => [a.nombre, { ops: 0, kg: 0, hay: false }]));
         const sinCatalogo = [];
         for (const [nombre, v] of porAerolinea || []) {
@@ -206,18 +237,25 @@
             const acc = catalogo.get(e.nombre);
             acc.ops += v.ops; acc.kg += v.kg; acc.hay = true;
         }
+        if (anio !== undefined) {
+            for (const a of AEROLINEAS) {
+                if (a.grupo !== 'mixta') continue;
+                const acc = catalogo.get(a.nombre);
+                if (acc.hay) acc.ops = opsMixta(a.nombre, anio, acc.ops);
+            }
+        }
         return { catalogo, sinCatalogo };
     }
 
-    const conteos = () => ({
-        regular: RAZONES.regular.length,
-        fletamento: RAZONES.fletamento.length,
-        mixta: AEROLINEAS.filter(a => a.grupo === 'mixta').length
-    });
+    // "OPERANDO ACTUALMENTE" de la lámina 2: las aerolíneas de la tabla por
+    // modalidad, como el libro (30/11: 18 / 37 / 5 con FLY 7 AIR, que todavía
+    // no tiene razón social en la lámina 9).
+    const cuenta = grupo => AEROLINEAS.filter(a => a.grupo === grupo).length;
+    const conteos = () => ({ regular: cuenta('regular'), fletamento: cuenta('fletamento'), mixta: cuenta('mixta') });
 
     window.ConciCargaCatalogo = {
         AEROLINEAS, TARJETAS, RAZONES, WET_LEASE, BASE_HISTORICA,
-        porNombre, normaliza, slug, logoDe, trunc2, entradaDe, cifras, conteos,
+        porNombre, normaliza, slug, logoDe, trunc2, round2, OPS_MIXTAS, opsMixta, entradaDe, cifras, conteos,
         _reiniciar: () => { indice = null; }
     };
 })();

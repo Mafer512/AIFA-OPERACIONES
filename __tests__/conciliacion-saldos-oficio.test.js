@@ -241,7 +241,7 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.cortes.map(c => c.fecha).slice(1)).toEqual([
       ...Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`), '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04',
       '2026-11-07', '2026-11-08', '2026-11-10', '2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17', '2026-11-19',
-      '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26']);
+      '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']);
     expect(S.vigente('2026-10-17').fecha).toBe('2026-10-17');
     expect(S.vigente('2026-11-02').fecha).toBe('2026-11-02');
     expect(S.vigente('2026-11-03').fecha).toBe('2026-11-03');
@@ -251,7 +251,9 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.vigente('2026-11-24').fecha).toBe('2026-11-24');
     expect(S.vigente('2026-11-25').fecha).toBe('2026-11-25');
     expect(S.vigente('2026-11-26').fecha).toBe('2026-11-26');
-    expect(S.vigente('2026-11-27').fecha).toBe('2026-11-26');
+    expect(S.vigente('2026-11-27').fecha).toBe('2026-11-27');
+    expect(S.vigente('2026-11-29').fecha).toBe('2026-11-29');
+    expect(S.vigente('2026-11-30').fecha).toBe('2026-11-29');
     expect(S.vigente('2026-08-15').fecha).toBe('2026-09-30');
   });
 
@@ -569,6 +571,26 @@ d. Operaciones: 46,566 (4,896 Nacionales, 41,670 Internacionales).
 A.\tAcumulado Pasajeros del 1 de enero al 26 noviembre 2026: 6,865,107 (⬆️ 9.20%)
 B.\tAcumulado Carga del 1 de enero al 26 noviembre 2026: 390,999 (⬆️ 7.73%)`;
   ENVIADOS['2026-11-26'] = MENSAJE_2611.split('\n');
+  // 29/11 como en los libros del 30/11 (hojas de Subsecretaría).
+  const MENSAJE_2911 = `a.\tPasajeros: 19,299 (17,931 Nacionales, 1,368 Internacionales).
+b.\tOperaciones: 148 (139 Nacionales, 9 Internacionales).
+c. Carga: 1,450 (60 Nacionales, 1,390 Internacionales).
+d. Operaciones: 49 (7 Nacionales, 42 Internacionales).
+a. Pasajeros: 627,951 (586,432 Nacionales, 41,519 Internacionales).
+b. Operaciones: 4,655 (4,369 Nacionales, 286 Internacionales).
+c. Carga: 40,356 (1,550 Nacionales, 38,806 Internacionales).
+d. Operaciones: 1,276 (194 Nacionales, 1,082 Internacionales).
+a. Pasajeros: 6,933,645 (6,545,831 Nacionales, 387,814 Internacionales).
+b. Operaciones: 51,729 (48,817 Nacionales, 2,912 Internacionales).
+c. Carga: 394,754 (8,969 Nacionales, 385,785 Internacionales).
+d. Operaciones: 14,474 (3,151 Nacionales, 11,323 Internacionales).
+a. Pasajeros: 23,854,193 (22,456,860 Nacionales, 1,397,333 Internacionales).
+b. Operaciones: 188,278 (175,995 Nacionales, 12,283 Internacionales).
+c. Carga: 1,434,157 (47,318 Nacionales, 1,386,839 Internacionales).
+d. Operaciones: 46,685 (4,915 Nacionales, 41,770 Internacionales).
+A.\tAcumulado Pasajeros del 1 de enero al 29 noviembre 2026: 6,933,645
+B.\tAcumulado Carga del 1 de enero al 29 noviembre 2026: 394,754`;
+  ENVIADOS['2026-11-29'] = MENSAJE_2911.split('\n');
   test.each(Object.keys(ENVIADOS))('el mensaje del %s sale igual al enviado', fecha => {
     const texto = mensajeCon([...OCTUBRE, ...BASE_HOY], fecha);
     ENVIADOS[fecha].forEach(renglon => expect(texto).toContain(renglon));

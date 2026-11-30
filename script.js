@@ -23787,6 +23787,23 @@ async function _conciExportToExcel(kind, targetWb, opts = {}) {
         alert('No se pudo cargar la librería de Excel. Verifica tu conexión e inténtalo de nuevo.');
         return;
     }
+    // Desde el menú, antes de armar el libro se vuelve a leer el día de la
+    // base: la tabla en memoria sólo se renueva al recargarse, y esa recarga
+    // se aplaza mientras hay una celda abierta o se está en otra pantalla, así
+    // que un cambio podía tardar minutos en salir en el Excel. Si hay capturas
+    // sin guardar, la recarga no procede y se exporta lo que hay en pantalla
+    // (que ya incluye lo tecleado).
+    if (!targetWb && !opts.sinReleer && window.supabaseClient && typeof loadConciliacionManifiestos === 'function'
+        && !(typeof _conciHasUnsavedCaptures === 'function' && _conciHasUnsavedCaptures())) {
+        try {
+            // Sin capturas pendientes (revisado arriba), una celda abierta no
+            // tiene nada que perder: se permite reemplazar la tabla. Silenciosa:
+            // si la lectura falla, la tabla en pantalla se queda y se exporta.
+            await loadConciliacionManifiestos({ forceRefresh: true, fromRemoteSync: true, allowLocalEditsReplace: true });
+        } catch (e) {
+            console.warn('[Exportar Excel] No se pudo releer el día; se exporta lo que hay en pantalla.', e);
+        }
+    }
     const rows = (targetWb && Array.isArray(opts.rows)) ? opts.rows : _conciGetExportRows();
     if (!rows.length) {
         alert('No hay datos cargados para exportar.');

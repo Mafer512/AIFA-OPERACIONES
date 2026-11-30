@@ -102,11 +102,13 @@ describe('Plantilla 2 por FECHA, sólo con lo cerrado', () => {
     expect(totales[totales.length - 1]).toEqual(['TOTAL', 252, 3]); // mes: 100 + 72 + 80 / 1 + 1 + 1
   });
 
-  test('carga: las hojas por FECHA usan la misma regla', () => {
+  test('carga: las hojas por FECHA sólo cuentan lo cerrado, como el libro de carga', () => {
+    // A diferencia de las Plantillas de pasajeros, la Hoja 1, el REPORTE CARGA
+    // y la presentación del libro de carga no cuentan lo que aún no tiene cierre.
     const carga = leer('js/conci-reportes-carga.js');
     const i = carga.indexOf('// ── Hoja 1, Hoja 2, Reporte de Carga y presentación: por FECHA ──');
     expect(i).toBeGreaterThan(-1);
-    expect(carga.slice(i, i + 2500)).toMatch(/if \(esAjuste\) continue;[\s\S]*?if \(!cierre && !delLibro\) continue;[\s\S]*?const fecha = aIso/);
+    expect(carga.slice(i, i + 2500)).toMatch(/if \(esAjuste\) continue;[\s\S]*?if \(!cierre\) continue;[\s\S]*?const fecha = aIso/);
   });
 });
 

@@ -234,12 +234,15 @@ describe('toneladas y redondeo', () => {
     expect(api.repartirEnteros(1.2, 2.9)).toEqual({ nacional: 1, internacional: 3, total: 4 });
   });
 
-  test('las toneladas de la Hoja 1 se truncan, no se redondean', () => {
+  test('las toneladas de la Hoja 1 se redondean a dos decimales, como "De Presentación" del libro', () => {
     const r = api.agregar({
       filas: [manifiesto({ fecha: '2026-08-31', cierre: '2026-09-01', int: 1239, aerolinea: 'ESTAFETA' })],
       columnas: COLUMNAS
     }, '2026-09-01');
-    expect(api.filasHoja1(r)[0].ton).toBe(1.23);
+    expect(api.filasHoja1(r)[0].ton).toBe(1.24);
+    // Libro 27/11: AMERIJET 1,774,719.83 kg → 1,774.72 (truncado sería 1,774.71).
+    expect(window.ConciCargaCatalogo.round2(1774719.83)).toBe(1774.72);
+    expect(window.ConciCargaCatalogo.round2(110598.44)).toBe(110.6);
   });
 });
 
@@ -374,14 +377,14 @@ describe('Hoja 2 y la presentación, con el template', () => {
 
   test('las tarjetas de la baraja llevan un logotipo cada una', () => {
     const salida = pintar('presentacion');
-    expect(salida.querySelectorAll('.cp-card')).toHaveLength(58);
-    expect(salida.querySelectorAll('.cp-logo img')).toHaveLength(58);
+    expect(salida.querySelectorAll('.cp-card')).toHaveLength(59);
+    expect(salida.querySelectorAll('.cp-logo img')).toHaveLength(59);
   });
 
   test('Hoja 2 son las mismas tarjetas, en los cuatro grupos, con logotipo', () => {
     const salida = pintar('hoja2');
     expect(salida.querySelectorAll('.cc-grupo')).toHaveLength(4);
-    expect(salida.querySelectorAll('.cc-tarjeta')).toHaveLength(58);
+    expect(salida.querySelectorAll('.cc-tarjeta')).toHaveLength(59);
     const estafeta = [...salida.querySelectorAll('.cc-tarjeta')].find(t => t.title === 'ESTAFETA');
     expect(estafeta.querySelector('img').getAttribute('src')).toBe('images/presentacion-carga/logos/estafeta.png');
     expect(estafeta.textContent).toContain('1,709.34');

@@ -55,20 +55,22 @@ const leerDelRepo = ruta => fs.readFileSync(path.join(raiz, ruta));
 describe('el catálogo de la presentación', () => {
   const { ConciCargaCatalogo: C } = cargar();
 
-  test('son las 58 aerolíneas de la Hoja 1, con los conteos de la baraja', () => {
-    expect(C.AEROLINEAS).toHaveLength(58);
-    expect(C.conteos()).toEqual({ regular: 18, fletamento: 35, mixta: 5 });
+  test('son las 60 aerolíneas de la Hoja 1 del libro del 30/11 (con AIR CLASS y FLY 7 AIR), con sus conteos', () => {
+    expect(C.AEROLINEAS).toHaveLength(60);
+    expect(C.conteos()).toEqual({ regular: 18, fletamento: 37, mixta: 5 });
   });
 
-  test('cada aerolínea sale en una sola tarjeta', () => {
+  test('cada aerolínea sale en una sola tarjeta, salvo FLY 7 AIR (la lámina 5 está llena)', () => {
     const enTarjetas = [3, 4, 5, 6].flatMap(n => C.TARJETAS[n].nombres);
-    expect(enTarjetas).toHaveLength(58);
-    expect(new Set(enTarjetas).size).toBe(58);
+    expect(enTarjetas).toHaveLength(59);
+    expect(new Set(enTarjetas).size).toBe(59);
     enTarjetas.forEach(nombre => expect(C.porNombre.has(nombre)).toBe(true));
+    expect(C.AEROLINEAS.filter(a => !enTarjetas.includes(a.nombre)).map(a => a.nombre)).toEqual(['FLY 7 AIR']);
   });
 
-  test('cada aerolínea tiene su logotipo en el repo', () => {
-    const faltan = C.AEROLINEAS.filter(a => !fs.existsSync(path.join(raiz, C.logoDe(a.nombre))));
+  test('cada aerolínea con tarjeta tiene su logotipo en el repo', () => {
+    const enTarjetas = new Set([3, 4, 5, 6].flatMap(n => C.TARJETAS[n].nombres));
+    const faltan = C.AEROLINEAS.filter(a => enTarjetas.has(a.nombre) && !fs.existsSync(path.join(raiz, C.logoDe(a.nombre))));
     expect(faltan.map(a => a.nombre)).toEqual([]);
   });
 
@@ -127,6 +129,28 @@ describe('el modelo de la baraja', () => {
     // El acumulado del año no cambia: CARGA 2026 + el día = total de la Hoja 1.
     expect(t.H1_OPS_TOTAL).toBe('4');
     expect(resumen.anios[resumen.anios.length - 1].ops + resumen.dia.ops).toBe(4);
+  });
+
+  test('como la Hoja 1 del libro: mixtas con operaciones fijas, toneladas redondeadas y sólo lo cerrado', () => {
+    const datos = api.agregar({
+      filas: [
+        // Volaris: kilos sí, operaciones fijas en 1,570 (libro 27/11).
+        manifiesto({ fecha: '2026-11-20', aerolinea: 'VOLARIS', int: 1000 }),
+        manifiesto({ fecha: '2026-11-21', aerolinea: 'VOLARIS', int: 431 }),
+        // Amerijet: 1,774.71983 t → 1,774.72 (redondeo, no truncado).
+        manifiesto({ fecha: '2026-11-21', aerolinea: 'AMERIJET', int: 1774719.83 }),
+        // Sin cierre: el libro de carga no la cuenta todavía.
+        { ...manifiesto({ fecha: '2026-11-21', aerolinea: 'ESTAFETA', int: 9000 }), 'CIERRE SUBSECRETARIA': null }
+      ],
+      columnas: COLUMNAS
+    }, '2026-11-26');
+    const m = api.modeloPresentacion(datos);
+    const fila = n => m.filas.find(f => f.nombre === n);
+    expect(fila('VOLARIS')).toMatchObject({ ops: '1,570', ton: '1.43' });
+    expect(fila('AMERIJET')).toMatchObject({ ops: '1', ton: '1,774.72' });
+    expect(fila('ESTAFETA')).toMatchObject({ ops: '', ton: '' });
+    // El TOTAL es la suma de la tabla (con las fijas), no el conteo de manifiestos.
+    expect(m.resumen.total).toEqual({ ops: 1571, ton: 1776.15 });
   });
 
   test('una aerolínea sin operaciones deja su renglón y su tarjeta en blanco', () => {
