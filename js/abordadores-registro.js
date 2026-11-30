@@ -15,6 +15,17 @@
         return new Date().toISOString().slice(0, 10);
     }
 
+    /** Folio que sigue: el número más alto + 1 (los folios vacíos o "AUTO"
+     *  no cuentan; ordenar el texto en la base los ponía primero). */
+    function siguienteFolioDe(rows) {
+        let max = 0;
+        (rows || []).forEach(r => {
+            const t = String(r?.folio ?? '').trim();
+            if (/^\d{1,12}$/.test(t)) max = Math.max(max, Number(t));
+        });
+        return String(max + 1).padStart(6, '0');
+    }
+
     /** Calculate difference in minutes between two HH:MM strings. Returns null if invalid. */
     function diffMinutes(start, end) {
         if (!start || !end) return null;
@@ -53,19 +64,6 @@
         }
     }
 
-    /** Get current logged-in user's name or email */
-    async function getCurrentUserDisplay() {
-        try {
-            const supabase = await window.ensureSupabaseClient();
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return '';
-            const meta = user.user_metadata || {};
-            return meta.full_name || meta.username || user.email || '';
-        } catch (_) {
-            return '';
-        }
-    }
-
     // ── EXCEL EXPORT (simple CSV) ─────────────────────────────
 
     function exportToCSV(rows, filename) {
@@ -96,19 +94,131 @@
     const AO_TABLE = 'ordenes_servicio_aerocares';
     let aoRowCount = 0;
 
-    function aoMakeRow(idx) {
+    // Catálogo de aerocares para el combo de cada renglón: [{ valor, estado }].
+    // null = aún no se carga; [] = no se pudo cargar o está vacío.
+    let aoCatalogo = null;
+
+    // Operadores vigentes para el combo de cada renglón: [{ nombre, no }].
+    let aoOperadores = null;
+
+    const aoEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // ── Avisos de cambios (para trabajar con dos tabletas) ────────────────
+    // Cada cambio del formulario se avisa como (tipo, datos); lo que llega de
+    // la otra tableta se aplica con aoAplicandoRemoto = true para no volver a
+    // avisarlo.
+    const aoOyentes = new Set();
+    let aoAplicandoRemoto = false;
+    function aoAvisar(tipo, datos) {
+        if (aoAplicandoRemoto) return;
+        aoOyentes.forEach(f => { try { f(tipo, datos || {}); } catch (e) { console.warn('[aerocares] aviso:', e); } });
+    }
+    const aoNuevaClave = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+    /** Si el valor no está entre las opciones del select (posición u operador escrito a mano), se agrega. */
+    function aoAsegurarOpcion(sel, valor) {
+        if (!sel || sel.tagName !== 'SELECT' || !valor || [...sel.options].some(o => o.value === valor)) return;
+        const op = new Option(valor, valor);
+        const antes = sel.querySelector('option[data-cb-siempre]');
+        sel.insertBefore(op, antes || null);
+    }
+
+    /** "Otra posición / Otro operador (escribir)…": usa lo que se buscó en el combo o lo pregunta. */
+    function aoValorEscrito(sel, pregunta, limpiar) {
+        let texto = (sel.dataset.cbBuscado || '').trim();
+        if (!texto) texto = (window.prompt(pregunta) || '').trim();
+        texto = limpiar(texto);
+        if (!texto) { sel.value = ''; return; }
+        aoAsegurarOpcion(sel, texto);
+        sel.value = texto;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /** Opciones del combo de operador: los vigentes del catálogo + "escribir otro". */
+    function aoOpcionesOperador(valor) {
+        const otro = '<option value="__otro" data-cb-siempre="1">Otro operador (escribir)…</option>';
+        const extra = valor && !(aoOperadores || []).some(o => o.nombre === valor)
+            ? `<option value="${aoEsc(valor)}" selected>${aoEsc(valor)}</option>` : '';
+        if (aoOperadores === null) return `<option value="">Cargando…</option>${extra}${otro}`;
+        const ops = aoOperadores.map(o => `<option value="${aoEsc(o.nombre)}"${o.nombre === valor ? ' selected' : ''}>${aoEsc(o.nombre)}</option>`).join('');
+        return `<option value="">Selecciona…</option>${ops}${extra}${otro}`;
+    }
+
+    function aoRepintarCombosOperador() {
+        document.querySelectorAll('#ao-operaciones-body select[name="ao-operador"]').forEach(sel => {
+            const valor = sel.value.startsWith('__') ? '' : sel.value;
+            sel.innerHTML = aoOpcionesOperador(valor);
+            sel.value = valor;
+        });
+    }
+
+    async function aoCargarOperadores() {
+        try {
+            const supabase = await window.ensureSupabaseClient();
+            const nueva = await supabase.from('aerocares_operadores')
+                .select('no_empleado,nombre,activo,orden').eq('activo', true)
+                .order('orden', { ascending: true }).order('nombre', { ascending: true });
+            let lista = [];
+            if (!nueva.error && nueva.data?.length) {
+                lista = nueva.data.map(r => ({ nombre: String(r.nombre || '').trim(), no: r.no_empleado }));
+            } else {
+                // Sin db/aerocares_operadores.sql: la tabla anterior.
+                const vieja = await supabase.from('Operadores Aerocares').select('*');
+                const filas = (!vieja.error && vieja.data) || [];
+                if (filas.length) {
+                    const cols = Object.keys(filas[0]);
+                    const cNom = cols.find(c => /nombre|name|operador/i.test(c));
+                    const cNo = cols.find(c => /empleado|n[uú]mero|^no[\s_.]/i.test(c));
+                    if (cNom) lista = filas.map(r => ({ nombre: String(r[cNom] || '').trim(), no: cNo ? r[cNo] : '' }));
+                }
+            }
+            const vistos = new Set();
+            aoOperadores = lista.filter(o => o.nombre && !vistos.has(o.nombre) && vistos.add(o.nombre));
+        } catch (e) {
+            console.warn('[aerocares] operadores:', e);
+            aoOperadores = [];
+        }
+        aoRepintarCombosOperador();
+    }
+
+    /** Opciones del combo de aerocar, agrupadas por estado si el catálogo lo trae. */
+    function aoOpcionesAerocar(valor) {
+        if (aoCatalogo === null) return '<option value="">Cargando aerocares…</option>';
+        if (!aoCatalogo.length) return '<option value="">Sin catálogo de aerocares</option>';
+        const op = a => `<option value="${aoEsc(a.valor)}"${a.valor === valor ? ' selected' : ''}>${aoEsc(a.valor)}</option>`;
+        const grupos = [...new Set(aoCatalogo.map(a => a.estado || ''))];
+        const cuerpo = grupos.length > 1
+            ? grupos.map(g => `<optgroup label="${aoEsc(g || 'Sin estado')}">${aoCatalogo.filter(a => (a.estado || '') === g).map(op).join('')}</optgroup>`).join('')
+            : aoCatalogo.map(op).join('');
+        return `<option value="">Selecciona…</option>${cuerpo}`;
+    }
+
+    function aoMejorarCombo(sel) {
+        if (sel && window.ComboBonito) window.ComboBonito.mejorar(sel);
+    }
+
+    /** Vuelve a llenar los combos de los renglones (al terminar de cargar el catálogo). */
+    function aoRepintarCombosAerocar() {
+        document.querySelectorAll('#ao-operaciones-body select[name="ao-aerocar"]').forEach(sel => {
+            const valor = sel.value;
+            sel.innerHTML = aoOpcionesAerocar(valor);
+            sel.value = valor;
+        });
+    }
+
+    function aoMakeRow(idx, clave) {
         const i = idx;
         return `
-        <tr id="ao-row-${i}">
-            <td class="ps-2"><input type="text" class="form-control" name="ao-aerocar" list="ao-aerocar-list" placeholder="AIFA-61" maxlength="30" autocomplete="off"></td>
+        <tr id="ao-row-${i}" data-key="${aoEsc(clave)}">
+            <td class="ps-2" style="min-width:170px"><select class="form-select ao-aerocar-sel" name="ao-aerocar" required aria-label="Aerocar">${aoOpcionesAerocar('')}</select></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-sal-edif" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-abordaje" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-ter-serv" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
             <td><input type="number" class="form-control" name="ao-pax" min="0" max="999" placeholder="Pax"></td>
-            <td><input type="text" class="form-control" name="ao-operador" placeholder="APELLIDO" maxlength="40" autocomplete="off"></td>
-            <td class="text-center" style="padding:4px;min-width:90px">
-                <div style="border:1px solid #d0d5dd;border-radius:4px;background:#fafafa;overflow:hidden;height:54px;">
-                    <canvas id="ao-sig-row-${i}" style="width:100%;height:54px;display:block;touch-action:none;cursor:crosshair"></canvas>
+            <td style="min-width:190px"><select class="form-select ao-oper-sel" name="ao-operador" aria-label="Operador">${aoOpcionesOperador('')}</select></td>
+            <td class="text-center" style="padding:4px;min-width:130px">
+                <div style="border:1px solid #d0d5dd;border-radius:6px;background:#fafafa;overflow:hidden;height:58px;">
+                    <canvas id="ao-sig-row-${i}" style="width:100%;height:58px;display:block;touch-action:none;cursor:pointer"></canvas>
                 </div>
                 <button type="button" class="btn btn-link p-0 text-muted sig-clear-btn" data-sig="ao-sig-row-${i}" style="font-size:.6rem;line-height:1.2" title="Borrar firma"><i class="fas fa-eraser"></i></button>
             </td>
@@ -120,12 +230,58 @@
         </tr>`;
     }
 
-    function aoAddRow() {
-        aoRowCount++;
+    /** Agrega un renglón. clave: la que trae la otra tableta (o una nueva). */
+    function aoAddRow(clave) {
         const tbody = document.getElementById('ao-operaciones-body');
-        if (!tbody) return;
-        tbody.insertAdjacentHTML('beforeend', aoMakeRow(aoRowCount));
+        if (!tbody) return null;
+        const key = typeof clave === 'string' && clave ? clave : aoNuevaClave();
+        const ya = aoFila(key);
+        if (ya) return ya;
+        aoRowCount++;
+        tbody.insertAdjacentHTML('beforeend', aoMakeRow(aoRowCount, key));
+        const tr = tbody.querySelector(`#ao-row-${aoRowCount}`);
         initSigPad(`ao-sig-row-${aoRowCount}`);
+        aoMejorarCombo(tr.querySelector('select[name="ao-aerocar"]'));
+        aoMejorarCombo(tr.querySelector('select[name="ao-operador"]'));
+        aoAvisar('fila+', { key });
+        return tr;
+    }
+
+    function aoFila(key) {
+        return [...document.querySelectorAll('#ao-operaciones-body tr[data-key]')].find(tr => tr.dataset.key === key) || null;
+    }
+
+    function aoQuitarFila(key) {
+        const tr = aoFila(key);
+        if (!tr) return;
+        tr.querySelectorAll('canvas[id]').forEach(c => { delete _sigImg[c.id]; delete _sigPads[c.id]; });
+        tr.remove();
+        aoAvisar('fila-', { key });
+    }
+
+    /** Un renglón con cualquier dato capturado debe llevar su aerocar del catálogo. */
+    function aoValidarAerocares() {
+        const tbody = document.getElementById('ao-operaciones-body');
+        let faltan = 0, conAerocar = 0;
+        tbody?.querySelectorAll('tr').forEach(tr => {
+            const sel = tr.querySelector('[name="ao-aerocar"]');
+            const rowId = tr.id.replace('ao-row-', '');
+            const otros = ['ao-h-sal-edif', 'ao-h-abordaje', 'ao-h-ter-serv', 'ao-pax', 'ao-operador']
+                .some(n => (tr.querySelector(`[name="${n}"]`)?.value || '').trim() !== '') || !!getSigData(`ao-sig-row-${rowId}`);
+            const falta = !sel?.value && otros;
+            sel?.classList.toggle('is-invalid', falta);
+            if (falta) faltan++;
+            if (sel?.value) conAerocar++;
+        });
+        if (faltan) return `Selecciona el aerocar en ${faltan === 1 ? 'el renglón que llenaste' : `los ${faltan} renglones que llenaste`}.`;
+        if (!conAerocar) {
+            const primero = tbody?.querySelector('[name="ao-aerocar"]');
+            primero?.classList.add('is-invalid');
+            return aoCatalogo && !aoCatalogo.length
+                ? 'No se pudo cargar el catálogo de aerocares; recarga la página para poder elegirlo.'
+                : 'Selecciona al menos un aerocar.';
+        }
+        return '';
     }
 
     function aoCollectRows() {
@@ -140,7 +296,7 @@
                 h_abordaje:  tr.querySelector('[name="ao-h-abordaje"]')?.value || null,
                 h_ter_serv:  tr.querySelector('[name="ao-h-ter-serv"]')?.value || null,
                 no_pax:      parseInt(tr.querySelector('[name="ao-pax"]')?.value) || null,
-                operador:    tr.querySelector('[name="ao-operador"]')?.value.trim() || '',
+                operador:    (tr.querySelector('[name="ao-operador"]')?.value || '').replace(/^__.*/, '').trim(),
                 firma:       getSigData(`ao-sig-row-${rowId}`) || null,
             };
             if (vals.aerocar || vals.h_abordaje || vals.operador) rows.push(vals);
@@ -148,50 +304,228 @@
         return rows;
     }
 
-    function aoReset() {
-        const form = document.getElementById('form-orden-aerocar');
-        if (form) form.reset();
-        const tbody = document.getElementById('ao-operaciones-body');
-        if (tbody) tbody.innerHTML = '';
-        aoRowCount = 0;
-        // Pre-populate 3 empty rows
-        aoAddRow(); aoAddRow(); aoAddRow();
-        document.getElementById('ao-folio').value = '';
-        document.getElementById('ao-fecha').value = todayISO();
-        aoFillCoordinador();
-        const fb = document.getElementById('ao-form-feedback');
-        if (fb) fb.classList.add('d-none');
-        ['ao-sig-aerolinea','ao-sig-coordinador'].forEach(clearSigPad);
-        // Clear airport/airline info hints
-        const airInfo = document.getElementById('ao-airport-info');
-        if (airInfo) airInfo.innerHTML = '';
-        const alInfo = document.getElementById('ao-airline-info');
-        if (alInfo) alInfo.innerHTML = '';
+    /** Deja la boleta en blanco. gen: con el mismo gen, las dos tabletas crean
+     *  los mismos renglones iniciales (mismas claves). */
+    function aoReset(gen) {
+        const g = typeof gen === 'string' && gen ? gen : aoNuevaClave();
+        const antes = aoAplicandoRemoto;
+        aoAplicandoRemoto = true;   // limpiar no se avisa campo por campo
+        try {
+            const form = document.getElementById('form-orden-aerocar');
+            if (form) form.reset();
+            const tbody = document.getElementById('ao-operaciones-body');
+            if (tbody) {
+                tbody.querySelectorAll('canvas[id]').forEach(c => { delete _sigImg[c.id]; delete _sigPads[c.id]; });
+                tbody.innerHTML = '';
+            }
+            aoRowCount = 0;
+            // Pre-populate 3 empty rows
+            aoAddRow(`${g}-1`); aoAddRow(`${g}-2`); aoAddRow(`${g}-3`);
+            const folioEl = document.getElementById('ao-folio');
+            folioEl.value = aoFolioSugerido;
+            folioEl.dataset.auto = '1';
+            aoPintarFolioModo();
+            document.getElementById('ao-fecha').value = todayISO();
+            aoFillCoordinador();
+            const fb = document.getElementById('ao-form-feedback');
+            if (fb) fb.classList.add('d-none');
+            ['ao-sig-aerolinea','ao-sig-coordinador'].forEach(id => clearSigPad(id));
+            // Clear airport/airline info hints
+            const airInfo = document.getElementById('ao-airport-info');
+            if (airInfo) airInfo.innerHTML = '';
+            const alInfo = document.getElementById('ao-airline-info');
+            if (alInfo) alInfo.innerHTML = '';
+            const hint = document.getElementById('ao-vuelo-hint');
+            if (hint) hint.textContent = '';
+            aoPintarAccesos();
+        } finally {
+            aoAplicandoRemoto = antes;
+        }
+        return g;
     }
 
-    async function aoFillCoordinador() {
-        const name = await getCurrentUserDisplay();
+    // El nombre del coordinador se escribe (la sesión puede ser una cuenta
+    // compartida como "cobus"); la tableta recuerda el último que se usó.
+    const AO_COORD_KEY = 'aifa.aerocares.coordinador';
+    function guardarLocal(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* sin almacenamiento */ } }
+    function leerLocal(k) { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }
+
+    function aoFillCoordinador() {
         const el = document.getElementById('ao-coordinador');
-        if (el && name) el.value = name;
+        if (el && !el.value) el.value = leerLocal(AO_COORD_KEY);
     }
 
-    async function aoLoadNextFolio() {
+    // ── Accesos rápidos ───────────────────────────────────────────────────
+    // Debajo de cada campo, botones con lo que más se usa (boletas anteriores)
+    // y lo último que se capturó en esta tableta: un toque y queda lleno.
+    const AO_ACCESOS = [
+        { id: 'ao-base',           campo: 'base',               max: 6, ancla: el => el },
+        { id: 'ao-posicion',       campo: 'posicion',           max: 6, ancla: el => el.closest('.cb-wrap') || el },
+        { id: 'ao-no-vuelo',       campo: 'no_vuelo',           max: 4, ancla: el => el },
+        { id: 'ao-origen-destino', campo: 'origen_destino',     max: 4, ancla: el => el.parentElement },
+        { id: 'ao-aerolinea',      campo: 'aerolinea',          max: 4, ancla: el => el.parentElement },
+        { id: 'ao-matricula',      campo: 'matricula',          max: 3, ancla: el => el },
+        { id: 'ao-coordinador',    campo: 'nombre_coordinador', max: 3, ancla: el => el },
+    ];
+    const AO_RECIENTES_KEY = 'aifa.aerocares.recientes';
+    let aoHistorialAccesos = [];     // boletas recientes (sólo los campos de arriba)
+    let aoAccesos = {};              // campo → [valores]
+
+    function aoLeerRecientes() {
+        try { return JSON.parse(leerLocal(AO_RECIENTES_KEY) || '{}') || {}; } catch (_) { return {}; }
+    }
+
+    function aoRecordarRecientes(p) {
+        const rec = aoLeerRecientes();
+        AO_ACCESOS.forEach(({ campo }) => {
+            const v = String(p[campo] ?? '').trim();
+            if (!v) return;
+            rec[campo] = [v, ...(rec[campo] || []).filter(x => x !== v)].slice(0, 6);
+        });
+        guardarLocal(AO_RECIENTES_KEY, JSON.stringify(rec));
+        aoHistorialAccesos.unshift(p);
+        aoCalcularAccesos();
+    }
+
+    function aoCalcularAccesos() {
+        const rec = aoLeerRecientes();
+        aoAccesos = {};
+        AO_ACCESOS.forEach(({ campo, max }) => {
+            const cuenta = new Map();
+            aoHistorialAccesos.forEach(r => {
+                const v = String(r[campo] ?? '').trim();
+                if (v) cuenta.set(v, (cuenta.get(v) || 0) + 1);
+            });
+            const frecuentes = [...cuenta.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+            aoAccesos[campo] = [...new Set([...(rec[campo] || []).slice(0, 2), ...frecuentes, ...(rec[campo] || [])])].slice(0, max);
+        });
+        aoPintarAccesos();
+    }
+
+    function aoPintarAccesos() {
+        AO_ACCESOS.forEach(cfg => {
+            const el = document.getElementById(cfg.id);
+            if (!el) return;
+            const valores = aoAccesos[cfg.campo] || [];
+            let cont = document.querySelector(`.ao-accesos[data-para="${cfg.id}"]`);
+            if (!valores.length) { cont?.remove(); return; }
+            if (!cont) {
+                cont = document.createElement('div');
+                cont.className = 'ao-accesos';
+                cont.dataset.para = cfg.id;
+                cont.setAttribute('aria-label', 'Accesos rápidos');
+                (cfg.ancla(el) || el).insertAdjacentElement('afterend', cont);
+            }
+            const actual = (el.value || '').trim();
+            cont.innerHTML = valores.map(v =>
+                `<button type="button" class="ao-chip${v === actual ? ' is-on' : ''}" data-v="${aoEsc(v)}" title="Usar ${aoEsc(v)}">${aoEsc(v)}</button>`).join('');
+        });
+    }
+
+    /** Pone un valor en un campo del encabezado como si se hubiera capturado. */
+    function aoPonerCampo(el, valor) {
+        if (!el) return;
+        aoAsegurarOpcion(el, valor);
+        el.value = valor;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.dispatchEvent(new CustomEvent('ao-refrescar'));
+    }
+
+    async function aoCargarAccesos() {
         try {
             const supabase = await window.ensureSupabaseClient();
-            const { data } = await supabase
-                .from(AO_TABLE)
-                .select('folio')
-                .order('folio', { ascending: false })
-                .limit(1);
-            if (data && data.length) {
-                const last = parseInt(data[0].folio) || 0;
-                document.getElementById('ao-folio').value = String(last + 1).padStart(6, '0');
-            } else {
-                document.getElementById('ao-folio').value = '000001';
+            const { data, error } = await supabase.from(AO_TABLE)
+                .select('base,posicion,no_vuelo,origen_destino,aerolinea,matricula,nombre_coordinador,tipo_vuelo')
+                .order('folio', { ascending: false }).limit(400);
+            if (!error && Array.isArray(data)) aoHistorialAccesos = data;
+        } catch (e) {
+            console.warn('[aerocares] accesos rápidos:', e);
+        }
+        aoCalcularAccesos();
+    }
+
+    /** Al capturar el vuelo, lo que siempre es igual (aerolínea, origen/destino,
+     *  nacional/internacional) se toma de la última boleta de ese vuelo. */
+    function aoAutollenarVuelo() {
+        const vuelo = (document.getElementById('ao-no-vuelo')?.value || '').trim().toUpperCase();
+        const hint = document.getElementById('ao-vuelo-hint');
+        if (hint) hint.textContent = '';
+        if (!vuelo) return;
+        const previa = aoHistorialAccesos.find(r => String(r.no_vuelo || '').trim().toUpperCase() === vuelo);
+        if (!previa) return;
+        const llenos = [];
+        [['ao-aerolinea', 'aerolinea', 'aerolínea'], ['ao-origen-destino', 'origen_destino', 'origen/destino']].forEach(([id, campo, txt]) => {
+            const el = document.getElementById(id);
+            if (el && !el.value.trim() && previa[campo]) { aoPonerCampo(el, previa[campo]); llenos.push(txt); }
+        });
+        if (llenos.length && previa.tipo_vuelo) {
+            const radio = document.querySelector(`[name="ao-tipo-vuelo"][value="${previa.tipo_vuelo}"]`);
+            if (radio && !radio.checked) { radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true })); }
+        }
+        if (hint && llenos.length) hint.textContent = `Se llenó ${llenos.join(' y ')} con la última boleta del vuelo ${vuelo}.`;
+    }
+
+    // ── Folio ─────────────────────────────────────────────────────────────
+    // Consecutivo: con db/aerocares_folios.sql lo da la base de datos
+    // (aerocares_folio_sugerido) y, al guardar sin folio escrito a mano, la
+    // base asigna el siguiente, así dos tabletas nunca repiten número. Se
+    // puede escribir uno a mano (p. ej. el de una boleta en papel).
+    let aoFolioSugerido = '';
+    let aoFolioServidor = false;   // la base asigna el folio al guardar
+
+    function aoFolioManual() {
+        const el = document.getElementById('ao-folio');
+        return !!el && el.dataset.auto === '0';
+    }
+
+    function aoPintarFolioModo() {
+        const el = document.getElementById('ao-folio');
+        const modo = document.getElementById('ao-folio-modo');
+        const btn = document.getElementById('ao-folio-auto');
+        const manual = aoFolioManual();
+        if (modo) {
+            modo.classList.toggle('is-manual', manual);
+            modo.innerHTML = manual
+                ? '<i class="fas fa-pen me-1"></i>Escrito a mano'
+                : '<i class="fas fa-arrow-up-1-9 me-1"></i>Consecutivo automático';
+        }
+        if (btn) btn.hidden = !manual || !aoFolioSugerido;
+        if (el) el.title = manual ? 'Folio escrito a mano' : 'Folio consecutivo; tócalo para escribir otro';
+    }
+
+    /** Pone el folio que sigue (si no se escribió uno a mano). */
+    async function aoLoadNextFolio() {
+        const el = document.getElementById('ao-folio');
+        if (!el) return;
+        let sug = '';
+        try {
+            const supabase = await window.ensureSupabaseClient();
+            try {
+                const { data, error } = await supabase.rpc('aerocares_folio_sugerido');
+                if (!error && data) sug = String(data);
+            } catch (_) { /* falta db/aerocares_folios.sql */ }
+            aoFolioServidor = !!sug;
+            if (!sug) {
+                const { data } = await supabase.from(AO_TABLE).select('folio').limit(5000);
+                sug = siguienteFolioDe(data);
             }
         } catch (_) {
-            document.getElementById('ao-folio').value = 'AUTO';
+            aoFolioServidor = false;
         }
+        aoFolioSugerido = sug;
+        if (!aoFolioManual() || !el.value) {
+            el.value = sug;
+            el.dataset.auto = '1';
+        }
+        aoPintarFolioModo();
+    }
+
+    function aoFolioEscrito() {
+        const el = document.getElementById('ao-folio');
+        const limpio = el.value.toUpperCase().replace(/[^0-9A-Z-]/g, '').slice(0, 12);
+        if (limpio !== el.value) el.value = limpio;
+        el.dataset.auto = (!limpio || limpio === aoFolioSugerido) ? '1' : '0';
+        aoPintarFolioModo();
     }
 
     async function aoSubmit(e) {
@@ -202,26 +536,43 @@
             showFeedback('ao-form-feedback', 'warning', 'Completa los campos obligatorios: Fecha y No. de Vuelo.');
             return;
         }
-        const operaciones = aoCollectRows();
+        const faltaAerocar = aoValidarAerocares();
+        if (faltaAerocar) {
+            showFeedback('ao-form-feedback', 'warning', faltaAerocar);
+            document.querySelector('#ao-operaciones-body select.is-invalid')?.focus();
+            return;
+        }
+        const operaciones = aoCollectRows().filter(r => r.aerocar);
         if (operaciones.length === 0) {
-            showFeedback('ao-form-feedback', 'warning', 'Agrega al menos un aerocar asignado.');
+            showFeedback('ao-form-feedback', 'warning', 'Selecciona al menos un aerocar.');
+            return;
+        }
+
+        const folioEl = document.getElementById('ao-folio');
+        const folioManual = aoFolioManual() ? folioEl.value.trim().toUpperCase() : '';
+        if (aoFolioManual() && !/^[0-9A-Z-]{1,12}$/.test(folioManual)) {
+            showFeedback('ao-form-feedback', 'warning', 'El folio sólo lleva números, letras o guion (máximo 12).');
+            folioEl.focus();
             return;
         }
 
         setLoadingBtn('ao-btn-guardar', true);
+        aoAvisar('guardando');
+        let guardada = false;
 
         try {
             const supabase = await window.ensureSupabaseClient();
             const { data: { user } } = await supabase.auth.getUser();
 
             const payload = {
-                folio:             document.getElementById('ao-folio').value || null,
+                // Automático: la base pone el siguiente (si ya tiene db/aerocares_folios.sql).
+                folio:             folioManual || (aoFolioServidor ? null : (folioEl.value.trim() || null)),
                 fecha:             fecha,
                 h_programada:      document.getElementById('ao-h-programada').value || null,
                 tipo_vuelo:        document.querySelector('[name="ao-tipo-vuelo"]:checked')?.value || 'nacional',
                 tipo_operacion:    document.querySelector('[name="ao-tipo-op"]:checked')?.value || 'llegada',
                 base:              document.getElementById('ao-base').value.trim() || null,
-                posicion:          document.getElementById('ao-posicion').value.trim() || null,
+                posicion:          (document.getElementById('ao-posicion').value || '').replace(/^__.*/, '').trim() || null,
                 no_vuelo:          noVuelo,
                 origen_destino:    document.getElementById('ao-origen-destino').value.trim() || null,
                 aerolinea:         document.getElementById('ao-aerolinea').value.trim() || null,
@@ -238,21 +589,36 @@
                 created_by:        user?.id || null,
             };
 
-            const { data: aoInserted, error } = await supabase.from(AO_TABLE).insert([payload]).select('id').single();
-            if (error) throw error;
-
-            // Generar PDF de la boleta y guardarlo en Storage
-            const pdfBlob = await boletaCaptureFromHtml(buildAoBoleta(payload, _aifaLogoB64));
-            if (pdfBlob && aoInserted?.id) {
-                const pdfPath = `aerocares/${payload.folio || aoInserted.id}.pdf`;
-                const pdfUrl  = await boletaUploadPdf(pdfBlob, pdfPath, supabase);
-                if (pdfUrl) {
-                    await supabase.from(AO_TABLE).update({ pdf_url: pdfUrl }).eq('id', aoInserted.id);
+            const { data: aoInserted, error } = await supabase.from(AO_TABLE).insert([payload]).select('id, folio').single();
+            if (error) {
+                if (error.code === '23505') {
+                    throw new Error(`el folio ${payload.folio} ya existe. Escribe otro o toca "Volver al automático".`);
                 }
+                throw error;
+            }
+            if (aoInserted?.folio) payload.folio = aoInserted.folio;
+
+            // Generar PDF de la boleta y guardarlo en Storage. La orden ya quedó
+            // guardada: si el PDF falla no se reporta como error (se duplicaría).
+            try {
+                const pdfBlob = await boletaCaptureFromHtml(buildAoBoleta(payload, _aifaLogoB64));
+                if (pdfBlob && aoInserted?.id) {
+                    const pdfPath = `aerocares/${payload.folio || aoInserted.id}.pdf`;
+                    const pdfUrl  = await boletaUploadPdf(pdfBlob, pdfPath, supabase);
+                    if (pdfUrl) {
+                        await supabase.from(AO_TABLE).update({ pdf_url: pdfUrl }).eq('id', aoInserted.id);
+                    }
+                }
+            } catch (pdfErr) {
+                console.warn('PDF de la boleta no generado:', pdfErr);
             }
 
+            if (payload.nombre_coordinador) guardarLocal(AO_COORD_KEY, payload.nombre_coordinador);
+            aoRecordarRecientes(payload);
+            guardada = true;
+            const gen = aoReset();
             showFeedback('ao-form-feedback', 'success', `✅ Orden guardada correctamente (Folio ${payload.folio}).`);
-            aoReset();
+            aoAvisar('guardada', { folio: payload.folio, gen });
             aoLoadNextFolio();
 
         } catch (err) {
@@ -260,6 +626,30 @@
             showFeedback('ao-form-feedback', 'danger', 'Error al guardar: ' + (err.message || err));
         } finally {
             setLoadingBtn('ao-btn-guardar', false);
+            if (!guardada) aoAvisar('error-guardar');
+        }
+    }
+
+    /** La otra tableta guardó la boleta: se deja en blanco con sus mismos renglones. */
+    function aoRecibirGuardada(folio, gen) {
+        aoBloquearGuardar(false);
+        aoReset(gen);
+        showFeedback('ao-form-feedback', 'success', `✅ La otra tableta guardó la orden${folio ? ` (Folio ${folio})` : ''}. Pueden seguir con la siguiente.`);
+        aoLoadNextFolio();
+        aoCargarAccesos();
+    }
+
+    function aoBloquearGuardar(si, texto) {
+        const btn = document.getElementById('ao-btn-guardar');
+        if (!btn) return;
+        if (si) {
+            if (!btn.dataset.htmlLibre) btn.dataset.htmlLibre = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${aoEsc(texto || 'Guardando en la otra tableta…')}`;
+        } else if (btn.dataset.htmlLibre) {
+            btn.disabled = false;
+            btn.innerHTML = btn.dataset.htmlLibre;
+            delete btn.dataset.htmlLibre;
         }
     }
 
@@ -458,6 +848,15 @@
 
         datalist.dataset.loaded = '1';
         console.log(`[aerocares] datalist filled: ${datalist.options.length} options from column "${actualCol}"`);
+
+        // Combo de cada renglón: valor + estado (si el catálogo tiene columna de estado).
+        const colEstado = cols.find(c => /estado|estatus|status/i.test(c));
+        const vistos = new Set();
+        aoCatalogo = data
+            .map(r => ({ valor: String(r[actualCol] ?? '').trim(), estado: colEstado ? String(r[colEstado] ?? '').trim() : '' }))
+            .filter(a => a.valor && !vistos.has(a.valor) && vistos.add(a.valor))
+            .sort((a, b) => a.valor.localeCompare(b.valor, 'es', { numeric: true }));
+        aoRepintarCombosAerocar();
     }
 
     async function aoLoadAerocarCatalog() {
@@ -491,8 +890,10 @@
                 if (res.error) console.warn(`[aoLoadAerocarCatalog] table ${tbl}:`, res.error.message);
             }
             console.warn('[aoLoadAerocarCatalog] No data found in Aerocares table.');
+            if (aoCatalogo === null) { aoCatalogo = []; aoRepintarCombosAerocar(); }
         } catch (e) {
             console.warn('[aoLoadAerocarCatalog] fetch error:', e);
+            if (aoCatalogo === null) { aoCatalogo = []; aoRepintarCombosAerocar(); }
         }
     }
 
@@ -510,16 +911,72 @@
 
         form.addEventListener('submit', aoSubmit);
 
-        document.getElementById('ao-btn-add-row')?.addEventListener('click', aoAddRow);
+        document.getElementById('ao-btn-add-row')?.addEventListener('click', () => aoAddRow());
+
+        // Al elegir el aerocar se quita la marca de "falta"; "Otro operador" se escribe.
+        document.getElementById('ao-operaciones-body')?.addEventListener('change', e => {
+            if (e.target.matches('select[name="ao-aerocar"]') && e.target.value) e.target.classList.remove('is-invalid');
+            if (e.target.matches('select[name="ao-operador"]') && e.target.value === '__otro') {
+                aoValorEscrito(e.target, 'Escribe el nombre del operador:', t => t.replace(/\s+/g, ' ').slice(0, 60));
+            }
+        });
+
+        // Posición: combo con el catálogo; "Otra posición" usa lo que se escribió en el buscador.
+        const posSel = document.getElementById('ao-posicion');
+        if (posSel && posSel.tagName === 'SELECT') {
+            aoMejorarCombo(posSel);
+            posSel.addEventListener('change', () => {
+                if (posSel.value !== '__otra') return;
+                aoValorEscrito(posSel, 'Escribe la posición (p. ej. 115B):',
+                    t => t.toUpperCase().replace(/[^0-9A-Z -]/g, '').slice(0, 20));
+            });
+        }
 
         document.getElementById('ao-operaciones-body')?.addEventListener('click', e => {
             const btn = e.target.closest('.ao-btn-del-row');
             if (!btn) return;
-            const rowId = btn.dataset.row;
-            document.getElementById(`ao-row-${rowId}`)?.remove();
+            const tr = btn.closest('tr[data-key]');
+            if (tr) aoQuitarFila(tr.dataset.key);
         });
 
-        document.getElementById('ao-btn-limpiar')?.addEventListener('click', aoReset);
+        // Accesos rápidos: un toque llena el campo.
+        form.addEventListener('click', e => {
+            const chip = e.target.closest('.ao-chip');
+            if (!chip) return;
+            const cont = chip.closest('.ao-accesos');
+            aoPonerCampo(document.getElementById(cont?.dataset.para), chip.dataset.v);
+        });
+        document.getElementById('ao-no-vuelo')?.addEventListener('change', aoAutollenarVuelo);
+        document.getElementById('ao-folio')?.addEventListener('input', aoFolioEscrito);
+        document.getElementById('ao-folio')?.addEventListener('blur', e => {
+            if (e.target.value.trim()) return;
+            e.target.value = aoFolioSugerido;
+            aoFolioEscrito();
+            e.target.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        document.getElementById('ao-folio-auto')?.addEventListener('click', () => {
+            const el = document.getElementById('ao-folio');
+            el.value = aoFolioSugerido;
+            aoFolioEscrito();
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        // Todo cambio del formulario se avisa (lo usa el modo "dos tabletas").
+        const avisarCampo = e => {
+            const k = aoClaveDe(e.target);
+            if (!k) return;
+            const v = aoValorDe(e.target);
+            if (typeof v === 'string' && v.startsWith('__')) return;
+            aoAvisar('campo', { k, v });
+            if (e.type === 'change') aoPintarAccesos();
+        };
+        form.addEventListener('input', avisarCampo);
+        form.addEventListener('change', avisarCampo);
+
+        document.getElementById('ao-btn-limpiar')?.addEventListener('click', () => {
+            const gen = aoReset();
+            aoAvisar('limpiar', { gen });
+        });
         document.getElementById('ao-btn-buscar')?.addEventListener('click', aoSearch);
         document.getElementById('ao-btn-exportar-hist')?.addEventListener('click', () => {
             if (window._aoHistData) exportToCSV(window._aoHistData, `aerocares_${todayISO()}.csv`);
@@ -541,11 +998,166 @@
         aoReset();
         aoLoadNextFolio();
         aoLoadAerocarCatalog();
+        aoCargarOperadores();
+        aoCargarAccesos();
         // Airport autocomplete for Origen/Destino
         if (window.initAirportSearchInput) window.initAirportSearchInput('ao-origen-destino');
         // Airline autocomplete for Aerolínea
         if (window.initAirlineSearchInput) window.initAirlineSearchInput('ao-aerolinea');
     }
+
+    // ── La boleta como datos (para trabajar con dos tabletas) ────────────
+    // Claves: "f:<id>" campo del encabezado, "r:<name>" opción (radio),
+    // "s:<canvas>" firma del encabezado, "row:<clave>:<name>" campo de un
+    // renglón y "row:<clave>:firma" la firma del operador de ese renglón.
+    const AO_CAMPOS = ['ao-folio', 'ao-fecha', 'ao-h-programada', 'ao-base', 'ao-posicion', 'ao-no-vuelo', 'ao-origen-destino',
+        'ao-aerolinea', 'ao-matricula', 'ao-h-solicitud', 'ao-h-entrega', 'ao-obs-aerolinea', 'ao-obs-operador',
+        'ao-nombre-conformidad', 'ao-coordinador'];
+    const AO_RADIOS = ['ao-tipo-vuelo', 'ao-tipo-op'];
+    const AO_CAMPOS_FILA = ['ao-aerocar', 'ao-h-sal-edif', 'ao-h-abordaje', 'ao-h-ter-serv', 'ao-pax', 'ao-operador'];
+    const AO_FIRMAS = ['ao-sig-aerolinea', 'ao-sig-coordinador'];
+
+    function aoClaveDe(el) {
+        if (!el || !el.closest) return null;
+        const tr = el.closest('#ao-operaciones-body tr[data-key]');
+        if (tr) return AO_CAMPOS_FILA.includes(el.name) ? `row:${tr.dataset.key}:${el.name}` : null;
+        if (el.type === 'radio') return AO_RADIOS.includes(el.name) ? `r:${el.name}` : null;
+        return AO_CAMPOS.includes(el.id) ? `f:${el.id}` : null;
+    }
+
+    function aoValorDe(el) {
+        if (el.type === 'radio') return document.querySelector(`[name="${el.name}"]:checked`)?.value || '';
+        return el.value ?? '';
+    }
+
+    function aoEstado() {
+        const campos = {}, firmas = {};
+        AO_CAMPOS.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) campos[`f:${id}`] = el.value.startsWith('__') ? '' : el.value;
+        });
+        AO_RADIOS.forEach(n => { campos[`r:${n}`] = document.querySelector(`[name="${n}"]:checked`)?.value || ''; });
+        AO_FIRMAS.forEach(id => { firmas[`s:${id}`] = getSigData(id) || ''; });
+        const filas = [];
+        document.querySelectorAll('#ao-operaciones-body tr[data-key]').forEach(tr => {
+            const key = tr.dataset.key;
+            filas.push(key);
+            AO_CAMPOS_FILA.forEach(n => {
+                const el = tr.querySelector(`[name="${n}"]`);
+                if (el) campos[`row:${key}:${n}`] = el.value.startsWith('__') ? '' : el.value;
+            });
+            const c = tr.querySelector('canvas[id]');
+            if (c) firmas[`row:${key}:firma`] = getSigData(c.id) || '';
+        });
+        return { campos, firmas, filas };
+    }
+
+    function aoResaltar(el) {
+        const blanco = el?.closest('.sig-caja') || el?.closest('.cb-wrap')?.querySelector('.cb-btn') || el;
+        if (!blanco?.classList) return;
+        blanco.classList.remove('ao-remoto');
+        void blanco.offsetWidth;
+        blanco.classList.add('ao-remoto');
+        setTimeout(() => blanco.classList.remove('ao-remoto'), 1600);
+    }
+
+    /** Aplica un valor que llegó de la otra tableta. */
+    function aoAplicar(k, v, opc) {
+        const resaltar = !opc || opc.resaltar !== false;
+        const val = v == null ? '' : String(v);
+        aoAplicandoRemoto = true;
+        try {
+            let el = null;
+            if (k.startsWith('f:')) {
+                el = document.getElementById(k.slice(2));
+                if (!el || !AO_CAMPOS.includes(el.id)) return;
+                aoAsegurarOpcion(el, val);
+                if (el.value === val) return;
+                el.value = val;
+                el.dispatchEvent(new CustomEvent('ao-refrescar'));
+                if (el.id === 'ao-folio') {
+                    el.dataset.auto = (!val || val === aoFolioSugerido) ? '1' : '0';
+                    aoPintarFolioModo();
+                }
+            } else if (k.startsWith('r:')) {
+                if (!AO_RADIOS.includes(k.slice(2)) || !/^[a-z_]+$/.test(val)) return;
+                el = document.querySelector(`[name="${k.slice(2)}"][value="${val}"]`);
+                if (!el || el.checked) return;
+                el.checked = true;
+            } else if (k.startsWith('s:')) {
+                const id = k.slice(2);
+                if (!AO_FIRMAS.includes(id) || (getSigData(id) || '') === val) return;
+                setSigData(id, val || null);
+                el = document.getElementById(id);
+            } else if (k.startsWith('row:')) {
+                const [, key, n] = k.match(/^row:([^:]+):(.+)$/) || [];
+                if (!key) return;
+                const tr = aoFila(key) || aoAddRow(key);
+                if (!tr) return;
+                if (n === 'firma') {
+                    el = tr.querySelector('canvas[id]');
+                    if (!el || (getSigData(el.id) || '') === val) return;
+                    setSigData(el.id, val || null);
+                } else {
+                    if (!AO_CAMPOS_FILA.includes(n)) return;
+                    el = tr.querySelector(`[name="${n}"]`);
+                    if (!el || el.value === val) return;
+                    aoAsegurarOpcion(el, val);
+                    el.value = val;
+                    if (val) el.classList.remove('is-invalid');
+                }
+            } else return;
+            if (resaltar) aoResaltar(el);
+        } finally {
+            aoAplicandoRemoto = false;
+        }
+    }
+
+    /** Reemplaza la boleta completa por la que manda la otra tableta. */
+    function aoReemplazar(estado) {
+        if (!estado) return;
+        aoAplicandoRemoto = true;
+        try {
+            const quedan = new Set(estado.filas || []);
+            document.querySelectorAll('#ao-operaciones-body tr[data-key]').forEach(tr => {
+                if (!quedan.has(tr.dataset.key)) aoQuitarFila(tr.dataset.key);
+            });
+            (estado.filas || []).forEach(key => aoAddRow(key));
+            // Mismo orden que en la otra tableta.
+            const tbody = document.getElementById('ao-operaciones-body');
+            (estado.filas || []).forEach(key => { const tr = aoFila(key); if (tr) tbody.appendChild(tr); });
+        } finally {
+            aoAplicandoRemoto = false;
+        }
+        Object.entries(estado.campos || {}).forEach(([k, v]) => aoAplicar(k, v, { resaltar: false }));
+        Object.entries(estado.firmas || {}).forEach(([k, v]) => aoAplicar(k, v, { resaltar: false }));
+        aoPintarAccesos();
+    }
+
+    function aoTieneDatos() {
+        const { campos, firmas } = aoEstado();
+        const ignorar = new Set(['f:ao-folio', 'f:ao-fecha', 'f:ao-coordinador', 'r:ao-tipo-vuelo', 'r:ao-tipo-op']);
+        return Object.entries(campos).some(([k, v]) => !ignorar.has(k) && String(v || '').trim() !== '')
+            || Object.values(firmas).some(Boolean);
+    }
+
+    window.aoBoleta = {
+        estado: aoEstado,
+        aplicar: (k, v) => aoAplicar(k, v),
+        reemplazar: aoReemplazar,
+        agregarFila: key => { aoAplicandoRemoto = true; try { aoAddRow(key); } finally { aoAplicandoRemoto = false; } },
+        quitarFila: key => { aoAplicandoRemoto = true; try { aoQuitarFila(key); } finally { aoAplicandoRemoto = false; } },
+        limpiar: gen => aoReset(gen),
+        recibirGuardada: aoRecibirGuardada,
+        bloquearGuardar: aoBloquearGuardar,
+        tieneDatos: aoTieneDatos,
+        resumen: () => ({
+            vuelo: (document.getElementById('ao-no-vuelo')?.value || '').trim().toUpperCase(),
+            aerolinea: (document.getElementById('ao-aerolinea')?.value || '').trim().toUpperCase(),
+            coordinador: (document.getElementById('ao-coordinador')?.value || '').trim(),
+        }),
+        alCambiar(fn) { aoOyentes.add(fn); return () => aoOyentes.delete(fn); },
+    };
 
     // ════════════════════════════════════════════════════════════
     //  AEROPASILLOS
@@ -579,26 +1191,17 @@
         if (salTotal && salDiff !== null && !salTotal.dataset.manualOverride) salTotal.value = formatMinutes(salDiff);
     }
 
-    async function apFillCoordinador() {
-        const name = await getCurrentUserDisplay();
+    const AP_COORD_KEY = 'aifa.aeropasillos.coordinador';
+    function apFillCoordinador() {
         const el = document.getElementById('ap-coordinador');
-        if (el && name) el.value = name;
+        if (el && !el.value) el.value = leerLocal(AP_COORD_KEY);
     }
 
     async function apLoadNextFolio() {
         try {
             const supabase = await window.ensureSupabaseClient();
-            const { data } = await supabase
-                .from(AP_TABLE)
-                .select('folio')
-                .order('folio', { ascending: false })
-                .limit(1);
-            if (data && data.length) {
-                const last = parseInt(data[0].folio) || 0;
-                document.getElementById('ap-folio').value = String(last + 1).padStart(6, '0');
-            } else {
-                document.getElementById('ap-folio').value = '000001';
-            }
+            const { data } = await supabase.from(AP_TABLE).select('folio').limit(5000);
+            document.getElementById('ap-folio').value = siguienteFolioDe(data);
         } catch (_) {
             document.getElementById('ap-folio').value = 'AUTO';
         }
@@ -688,18 +1291,24 @@
             const { data: apInserted, error } = await supabase.from(AP_TABLE).insert([payload]).select('id').single();
             if (error) throw error;
 
-            // Generar PDF de la boleta y guardarlo en Storage
-            const pdfBlob = await boletaCaptureFromHtml(buildApBoleta(payload, _aifaLogoB64));
-            if (pdfBlob && apInserted?.id) {
-                const pdfPath = `aeropasillos/${payload.folio || apInserted.id}.pdf`;
-                const pdfUrl  = await boletaUploadPdf(pdfBlob, pdfPath, supabase);
-                if (pdfUrl) {
-                    await supabase.from(AP_TABLE).update({ pdf_url: pdfUrl }).eq('id', apInserted.id);
+            // Generar PDF de la boleta y guardarlo en Storage. La orden ya quedó
+            // guardada: si el PDF falla no se reporta como error (se duplicaría).
+            try {
+                const pdfBlob = await boletaCaptureFromHtml(buildApBoleta(payload, _aifaLogoB64));
+                if (pdfBlob && apInserted?.id) {
+                    const pdfPath = `aeropasillos/${payload.folio || apInserted.id}.pdf`;
+                    const pdfUrl  = await boletaUploadPdf(pdfBlob, pdfPath, supabase);
+                    if (pdfUrl) {
+                        await supabase.from(AP_TABLE).update({ pdf_url: pdfUrl }).eq('id', apInserted.id);
+                    }
                 }
+            } catch (pdfErr) {
+                console.warn('PDF de la boleta no generado:', pdfErr);
             }
 
-            showFeedback('ap-form-feedback', 'success', `✅ Registro guardado correctamente (Folio ${payload.folio}).`);
+            if (payload.nombre_coordinador) guardarLocal(AP_COORD_KEY, payload.nombre_coordinador);
             apReset();
+            showFeedback('ap-form-feedback', 'success', `✅ Registro guardado correctamente (Folio ${payload.folio}).`);
             apLoadNextFolio();
 
         } catch (err) {
@@ -1334,13 +1943,49 @@ window.onload = async function() {
     }
 
     // ── Signature pads ─────────────────────────────────────────────────────
+    // El recuadro de la boleta sólo muestra la firma: al tocarlo se abre la
+    // firma grande (js/firma-grande.js), cómoda con el dedo o con lapicero.
+    // Si ese archivo no cargó, se firma en el recuadro como antes.
 
     const _sigPads = {};
+    const _sigImg = {};   // firma tomada en la firma grande (dataURL)
 
-    function initSigPad(canvasId) {
-        if (!window.SignaturePad) return;
+    const FIRMAS_INFO = {
+        'ao-sig-aerolinea':   { titulo: 'Firma de conformidad (aerolínea)', nombre: 'ao-nombre-conformidad', etiqueta: 'Nombre', placeholder: 'Nombre de quien recibe', mayusculas: true },
+        'ao-sig-coordinador': { titulo: 'Firma del coordinador', nombre: 'ao-coordinador', etiqueta: 'Coordinador', placeholder: 'Nombre del coordinador' },
+        'ap-sig-aerolinea':   { titulo: 'Firma de conformidad (aerolínea)', nombre: 'ap-obs-aerolinea-nombre', etiqueta: 'Nombre', placeholder: 'Nombre de quien recibe' },
+        'ap-sig-operador':    { titulo: 'Firma del operador', nombre: 'ap-obs-operador-nombre', etiqueta: 'Operador', placeholder: 'Nombre del operador' },
+        'ap-sig-coordinador': { titulo: 'Firma del coordinador mecánico', nombre: 'ap-coordinador', etiqueta: 'Coordinador', placeholder: 'Nombre del coordinador' },
+    };
+
+    /** Dibuja en el recuadro la firma guardada (ajustada sin deformarla). */
+    function pintarFirma(canvasId) {
         const canvas = document.getElementById(canvasId);
         if (!canvas) return;
+        const caja = canvas.parentElement;
+        const url = _sigImg[canvasId];
+        const pad = _sigPads[canvasId];
+        if (caja?.classList.contains('sig-caja')) caja.dataset.vacia = (url || (pad && !pad.isEmpty())) ? '0' : '1';
+        if (!url) return;
+        const ctx = canvas.getContext && canvas.getContext('2d');
+        if (!ctx || typeof Image === 'undefined') return;
+        const img = new Image();
+        img.onload = () => {
+            if (_sigImg[canvasId] !== url) return;
+            const w = canvas.width, h = canvas.height;
+            if (pad) pad.clear(); else ctx.clearRect(0, 0, w, h);
+            const m = 4;
+            const k = Math.min((w - 2 * m) / img.width, (h - 2 * m) / img.height, 1.5);
+            const dw = img.width * k, dh = img.height * k;
+            ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        };
+        img.src = url;
+    }
+
+    function initSigPad(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+        const grande = !!window.FirmaGrande;
 
         // Sync canvas pixel buffer to its CSS layout size.
         // SignaturePad v4 reads pointer coords as CSS px (clientX - rect.left),
@@ -1353,15 +1998,30 @@ window.onload = async function() {
             canvas.width  = w;
             canvas.height = h;
             _sigPads[canvasId]?.clear();
+            pintarFirma(canvasId);
         }
 
         syncSize();
-        _sigPads[canvasId] = new SignaturePad(canvas, {
-            backgroundColor: 'rgb(250,250,250)',
-            penColor: '#111',
-            minWidth: 1.5,
-            maxWidth: 3,
-        });
+        if (window.SignaturePad) {
+            _sigPads[canvasId] = new SignaturePad(canvas, {
+                backgroundColor: 'rgb(250,250,250)',
+                penColor: '#111',
+                minWidth: 1.5,
+                maxWidth: 3,
+            });
+            // Con la firma grande, el recuadro no se raya al tocarlo.
+            if (grande) _sigPads[canvasId].off();
+        }
+        if (grande) {
+            const caja = canvas.parentElement;
+            caja.classList.add('sig-caja');
+            caja.dataset.sig = canvasId;
+            caja.setAttribute('role', 'button');
+            caja.setAttribute('tabindex', '0');
+            caja.setAttribute('aria-label', 'Firmar');
+            canvas.style.cursor = 'pointer';
+        }
+        pintarFirma(canvasId);
 
         // ResizeObserver fires when the canvas gains a real size (e.g. hidden tab
         // becomes visible, modal opens). This is the most reliable way to handle
@@ -1378,13 +2038,60 @@ window.onload = async function() {
     }
 
     function getSigData(canvasId) {
+        if (_sigImg[canvasId]) return _sigImg[canvasId];
         const pad = _sigPads[canvasId];
         if (!pad || pad.isEmpty()) return null;
         return pad.toDataURL('image/png');
     }
 
-    function clearSigPad(canvasId) {
+    /** Pone (o quita, con null) la firma de un recuadro y lo avisa. */
+    function setSigData(canvasId, url) {
+        if (url) _sigImg[canvasId] = url; else delete _sigImg[canvasId];
         _sigPads[canvasId]?.clear();
+        pintarFirma(canvasId);
+        const canvas = document.getElementById(canvasId);
+        const tr = canvas?.closest('#ao-operaciones-body tr[data-key]');
+        if (tr) aoAvisar('campo', { k: `row:${tr.dataset.key}:firma`, v: url || '' });
+        else if (AO_FIRMAS.includes(canvasId)) aoAvisar('campo', { k: `s:${canvasId}`, v: url || '' });
+    }
+
+    function clearSigPad(canvasId) {
+        setSigData(canvasId, null);
+    }
+
+    function infoFirma(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        const tr = canvas?.closest('#ao-operaciones-body tr');
+        if (tr) {
+            const aerocar = tr.querySelector('[name="ao-aerocar"]')?.value || '';
+            const oper = (tr.querySelector('[name="ao-operador"]')?.value || '').replace(/^__.*/, '');
+            return {
+                titulo: 'Firma del operador',
+                subtitulo: `Aerocar ${aerocar || 'sin elegir'} · ${oper || 'operador sin elegir'}`,
+            };
+        }
+        return FIRMAS_INFO[canvasId] || { titulo: 'Firma' };
+    }
+
+    async function abrirFirmaGrande(canvasId) {
+        if (!window.FirmaGrande || window.FirmaGrande.abierta) return;
+        const info = infoFirma(canvasId);
+        const inNombre = info.nombre ? document.getElementById(info.nombre) : null;
+        const res = await window.FirmaGrande.abrir({
+            titulo: info.titulo,
+            subtitulo: info.subtitulo,
+            valor: getSigData(canvasId),
+            nombre: inNombre && !inNombre.readOnly ? {
+                valor: inNombre.value, etiqueta: info.etiqueta, placeholder: info.placeholder, mayusculas: info.mayusculas,
+            } : null,
+        });
+        if (!res) return;
+        if (inNombre && typeof res.nombre === 'string' && res.nombre !== inNombre.value) {
+            inNombre.value = res.nombre;
+            inNombre.dispatchEvent(new Event('input', { bubbles: true }));
+            inNombre.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if ((res.firma || null) !== (getSigData(canvasId) || null)) setSigData(canvasId, res.firma || null);
     }
 
     function initAllSigPads() {
@@ -1393,8 +2100,15 @@ window.onload = async function() {
         // Wire the eraser buttons globally
         document.addEventListener('click', e => {
             const btn = e.target.closest('.sig-clear-btn');
-            if (!btn) return;
-            clearSigPad(btn.dataset.sig);
+            if (btn) { clearSigPad(btn.dataset.sig); return; }
+            const caja = e.target.closest('.sig-caja');
+            if (caja) abrirFirmaGrande(caja.dataset.sig);
+        });
+        document.addEventListener('keydown', e => {
+            if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('sig-caja')) {
+                e.preventDefault();
+                abrirFirmaGrande(e.target.dataset.sig);
+            }
         });
     }
 

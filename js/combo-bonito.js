@@ -221,6 +221,12 @@ body.dark-mode .cb-op mark{background:#5c4d0f}
         const pop = doc.createElement('div');
         pop.className = 'cb-pop';
         pop.setAttribute('role', 'listbox');
+        // La lista se pinta en <body>: hereda los colores (--cb-*) que tenga el combo donde vive.
+        const cs = root.getComputedStyle(btn);
+        ['--cb-acento', '--cb-acento-sombra', '--cb-hover', '--cb-suave', '--cb-grupo-fondo', '--cb-grupo-texto'].forEach(v => {
+            const val = cs.getPropertyValue(v).trim();
+            if (val) pop.style.setProperty(v, val);
+        });
         const conBuscador = sel.options.length > 7;
         pop.innerHTML = (conBuscador
             ? '<div class="cb-buscar">' + ICONO.lupa + '<input type="text" placeholder="Buscar…" autocomplete="off"></div>'

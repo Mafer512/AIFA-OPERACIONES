@@ -9,38 +9,176 @@
     let _mechAerolineasAll = [];
     let _mechAerolineasFilter = 'all';
 
-    // --- GENERIC TABLE RENDERER ---
-    function renderGenericTable(data, container) {
-        if (!data || !data.length) return;
+    // --- UTILIDADES DE INTERFAZ ---
+    function esc(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    const sinAcentos = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-        const headers = Object.keys(data[0]);
-        
-        let headerHtml = headers.map(h => `<th class="bg-light fw-bold text-uppercase" style="font-size: 0.75rem;">${h}</th>`).join('');
-        
-        let rowsHtml = data.map(row => {
-            let cells = headers.map(h => {
-                let val = row[h];
-                if (val === null || val === undefined) val = '';
-                if (typeof val === 'object') val = JSON.stringify(val);
-                return `<td class="text-nowrap">${val}</td>`;
+    // Conteos del resumen del catálogo (se llenan al cargar cada catálogo).
+    const conteos = { aerocares: null, operadores: null, tiaVencidas: 0, tiaPorVencer: 0, posiciones: null, aeropuertos: null, aerolineas: null };
+    const KPIS = [
+        { clave: 'aerocares',   tab: 'tab-mech-cat-aerocares',   label: 'Aerocares',           icono: 'fa-bus',          color: '#2462af' },
+        { clave: 'operadores',  tab: 'tab-mech-cat-operadores',  label: 'Operadores activos',  icono: 'fa-id-card',      color: '#15803d' },
+        { clave: 'posiciones',  tab: 'tab-mech-cat-posiciones',  label: 'Posiciones',          icono: 'fa-map-pin',      color: '#7c3aed' },
+        { clave: 'aeropuertos', tab: 'tab-mech-cat-aeropuertos', label: 'Aeropuertos',         icono: 'fa-plane-arrival', color: '#0891b2' },
+        { clave: 'aerolineas',  tab: 'tab-mech-cat-aerolineas',  label: 'Aerolíneas',          icono: 'fa-plane',        color: '#ea580c' }
+    ];
+
+    function pintarResumen() {
+        const box = document.getElementById('mech-cat-resumen');
+        if (box) {
+            const activa = document.querySelector('#mechCatalogsTabs .nav-link.active')?.id;
+            box.innerHTML = KPIS.map(k => {
+                const n = conteos[k.clave];
+                let extra = '';
+                if (k.clave === 'operadores' && n != null) {
+                    extra = conteos.tiaVencidas
+                        ? `<div class="mc-kpi__extra bad"><i class="fas fa-exclamation-triangle me-1"></i>${conteos.tiaVencidas} TIA vencida${conteos.tiaVencidas === 1 ? '' : 's'}</div>`
+                        : conteos.tiaPorVencer
+                        ? `<div class="mc-kpi__extra warn"><i class="fas fa-clock me-1"></i>${conteos.tiaPorVencer} TIA por vencer</div>`
+                        : '<div class="mc-kpi__extra ok"><i class="fas fa-check me-1"></i>TIA vigentes</div>';
+                }
+                return `<button type="button" class="mc-kpi ${activa === k.tab ? 'is-activo' : ''}" data-mc-tab="${k.tab}">
+                    <span class="mc-kpi__ico" style="--c:${k.color}"><i class="fas ${k.icono}"></i></span>
+                    <span><div class="mc-kpi__n">${n == null ? '—' : n}</div><div class="mc-kpi__l">${k.label}</div>${extra}</span>
+                </button>`;
             }).join('');
-            return `<tr>${cells}</tr>`;
-        }).join('');
+        }
+        KPIS.forEach(k => {
+            const el = document.querySelector(`.mc-tab-n[data-n="${k.clave}"]`);
+            if (el) el.textContent = conteos[k.clave] == null ? '' : conteos[k.clave];
+        });
+    }
 
-        let tableHtml = `
-            <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
-                <table class="table table-hover table-bordered table-sm fs-7 mb-0">
-                    <thead class="sticky-top" style="z-index: 1;">
-                        <tr>${headerHtml}</tr>
-                    </thead>
-                    <tbody class="bg-white">
-                        ${rowsHtml}
-                    </tbody>
-                </table>
-                <div class="p-2 bg-light border-top small text-muted">Total: ${data.length} registros</div>
+    function setConteo(clave, n) {
+        conteos[clave] = n;
+        pintarResumen();
+    }
+
+    // Columnas técnicas que no le dicen nada a quien consulta el catálogo.
+    const COLUMNAS_OCULTAS = /^(id|uuid|created_at|updated_at|inserted_at|createdat|updatedat|actualizado_en|creado_en)$/i;
+    const ESTADO_COL = /estado|estatus|status|activo|situaci/i;
+
+    function tituloColumna(h) {
+        const t = String(h).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+        return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+
+    function valorCelda(h, val) {
+        if (val === null || val === undefined || val === '') return '<span class="text-muted">—</span>';
+        if (typeof val === 'boolean') return val ? '<span class="mc-pill ok">Sí</span>' : '<span class="mc-pill neutral">No</span>';
+        if (typeof val === 'object') return esc(JSON.stringify(val));
+        if (ESTADO_COL.test(h)) {
+            const v = sinAcentos(val);
+            const cls = /(^|\b)(activo|operativo|disponible|vigente|en servicio|ok|si)\b/.test(v) ? 'ok'
+                : /(mantenimiento|taller|revision|pendiente)/.test(v) ? 'warn'
+                : /(baja|fuera|inactivo|averiado|danad|no disponible)/.test(v) ? 'bad' : 'neutral';
+            return `<span class="mc-pill ${cls}">${esc(val)}</span>`;
+        }
+        return esc(val);
+    }
+
+    // --- TABLA GENÉRICA (con búsqueda) ---
+    function renderGenericTable(data, container, opciones = {}) {
+        if (!data || !data.length) return;
+        const todas = Object.keys(data[0]);
+        const headers = todas.filter(h => !COLUMNAS_OCULTAS.test(h));
+        const cols = headers.length ? headers : todas;
+        const nombre = opciones.nombre || 'registros';
+
+        container.innerHTML = `
+            <div class="mc-herr mb-2">
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Buscar en ${esc(nombre)}…" data-mc-buscar></div>
             </div>
-        `;
-        container.innerHTML = tableHtml;
+            <div class="mc-tabla-wrap">
+                <div class="mc-tabla-scroll">
+                    <table class="table mc-tabla mb-0">
+                        <thead><tr>${cols.map(h => `<th>${esc(tituloColumna(h))}</th>`).join('')}</tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div class="mc-pie"><span data-mc-total></span></div>
+            </div>`;
+
+        const tbody = container.querySelector('tbody');
+        const total = container.querySelector('[data-mc-total]');
+        const filas = data.map(row => ({ row, texto: sinAcentos(cols.map(h => row[h]).join(' ')) }));
+        const pintar = (q) => {
+            const vis = q ? filas.filter(f => f.texto.includes(q)) : filas;
+            tbody.innerHTML = vis.length
+                ? vis.map(f => `<tr>${cols.map(h => `<td class="text-nowrap">${valorCelda(h, f.row[h])}</td>`).join('')}</tr>`).join('')
+                : `<tr><td colspan="${cols.length}"><div class="mc-vacio"><i class="fas fa-search"></i>Nada coincide con la búsqueda.</div></td></tr>`;
+            total.textContent = q ? `${vis.length} de ${data.length} ${nombre}` : `Total: ${data.length} ${nombre}`;
+        };
+        container.querySelector('[data-mc-buscar]').addEventListener('input', e => pintar(sinAcentos(e.target.value.trim())));
+        pintar('');
+    }
+
+    // --- TARJETAS DE CATÁLOGO (esquema libre: Aerocares) ---
+    const TITULO_COL = /aerocar|unidad|n[uú]mero|numero|nombre|c[oó]digo|clave|econ|identific/i;
+    const claseEstado = (val) => {
+        const v = sinAcentos(val);
+        if (/(activo|operativo|disponible|vigente|en servicio|\bok\b)/.test(v) && !/inactivo|no disponible/.test(v)) return 'ok';
+        if (/(mantenimiento|taller|revision|pendiente)/.test(v)) return 'warn';
+        if (/(baja|fuera|inactivo|averiado|danad|no disponible)/.test(v)) return 'bad';
+        return 'neutral';
+    };
+
+    function renderCatalogoTarjetas(data, container, opciones = {}) {
+        const nombre = opciones.nombre || 'registros';
+        const todas = Object.keys(data[0] || {});
+        const cols = todas.filter(h => !COLUMNAS_OCULTAS.test(h));
+        const colTitulo = cols.find(h => TITULO_COL.test(h)) || cols[0] || todas[0];
+        const colEstado = cols.find(h => ESTADO_COL.test(h) && h !== colTitulo) || null;
+        const colsDetalle = cols.filter(h => h !== colTitulo && h !== colEstado).slice(0, 6);
+        const filas = data.map(row => ({
+            row,
+            estado: colEstado ? String(row[colEstado] ?? '').trim() : '',
+            texto: sinAcentos(cols.map(h => row[h]).join(' '))
+        })).sort((a, b) => String(a.row[colTitulo] ?? '').localeCompare(String(b.row[colTitulo] ?? ''), 'es', { numeric: true }));
+        const estados = colEstado ? [...new Set(filas.map(f => f.estado).filter(Boolean))] : [];
+        let filtro = '';
+
+        container.innerHTML = `
+            <div class="mc-herr mb-3">
+                ${estados.length > 1 ? `<div class="mc-seg" role="group" aria-label="Estado">
+                    <button type="button" class="is-on" data-mc-estado="">Todos (${filas.length})</button>
+                    ${estados.map(e => `<button type="button" data-mc-estado="${esc(e)}">${esc(e)} (${filas.filter(f => f.estado === e).length})</button>`).join('')}
+                </div>` : ''}
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Buscar en ${esc(nombre)}…" data-mc-buscar></div>
+            </div>
+            <div class="mc-cards" data-mc-cards></div>
+            <div class="mc-nota" data-mc-total></div>`;
+
+        const zona = container.querySelector('[data-mc-cards]');
+        const total = container.querySelector('[data-mc-total]');
+        const buscar = container.querySelector('[data-mc-buscar]');
+        const pintar = () => {
+            const q = sinAcentos(buscar.value.trim());
+            const vis = filas.filter(f => (!filtro || f.estado === filtro) && (!q || f.texto.includes(q)));
+            zona.innerHTML = vis.length ? vis.map(f => {
+                const cls = f.estado ? claseEstado(f.estado) : 'neutral';
+                return `<article class="mc-card mc-card--${cls}">
+                    <div class="mc-card__cab">
+                        <span class="mc-card__ico" style="--c:${opciones.color || '#2462af'}"><i class="fas ${opciones.icono || 'fa-cube'}"></i></span>
+                        <div class="mc-card__tit">${esc(f.row[colTitulo] ?? '—')}</div>
+                        ${f.estado ? `<span class="mc-pill ${cls}">${esc(f.estado)}</span>` : ''}
+                    </div>
+                    ${colsDetalle.length ? `<dl class="mc-card__datos">${colsDetalle.map(h => `<div><dt>${esc(tituloColumna(h))}</dt><dd>${valorCelda(h, f.row[h])}</dd></div>`).join('')}</dl>` : ''}
+                </article>`;
+            }).join('') : '<div class="mc-vacio"><i class="fas fa-search"></i>Nada coincide con la búsqueda.</div>';
+            total.textContent = vis.length === filas.length ? `Total: ${filas.length} ${nombre}` : `${vis.length} de ${filas.length} ${nombre}`;
+        };
+        container.querySelectorAll('[data-mc-estado]').forEach(b => b.addEventListener('click', () => {
+            filtro = b.dataset.mcEstado;
+            container.querySelectorAll('[data-mc-estado]').forEach(x => x.classList.toggle('is-on', x === b));
+            pintar();
+        }));
+        buscar.addEventListener('input', pintar);
+        pintar();
     }
 
     // --- AEROCARES ---
@@ -69,8 +207,9 @@
                 return;
             }
 
-            renderGenericTable(data, container);
+            renderCatalogoTarjetas(data, container, { nombre: 'aerocares', icono: 'fa-bus', color: '#2462af' });
             hasLoadedAerocares = true;
+            setConteo('aerocares', data.length);
 
             // Expose globally so other modules (e.g. abordadores-registro) can use it
             window._aerocaresCatalogData = data;
@@ -83,129 +222,286 @@
     }
 
     // --- OPERADORES AEROCARES ---
+    // public.aerocares_operadores (db/aerocares_operadores.sql): la lista vigente
+    // queda activa (verde) y la anterior se conserva como inactiva. Si esa tabla
+    // aún no existe, se muestra la tabla anterior "Operadores Aerocares".
+    let _operadores = [];
+    let _opFiltro = 'activos';
+
+    function diasA(fecha) {
+        if (!fecha) return null;
+        const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+        return Math.round((new Date(String(fecha).slice(0, 10) + 'T00:00:00') - hoy) / 86400000);
+    }
+
+    function tiaBadge(fecha) {
+        const dias = diasA(fecha);
+        if (dias === null) return '<span class="mc-pill neutral">Sin dato</span>';
+        const txt = new Date(String(fecha).slice(0, 10) + 'T00:00:00').toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        if (dias < 0)   return `<span class="mc-pill bad" title="Venció hace ${-dias} días">${txt} · Vencida</span>`;
+        if (dias <= 60) return `<span class="mc-pill warn" title="Vence en ${dias} días">${txt} · Vence en ${dias}d</span>`;
+        return `<span class="mc-pill ok" title="Vence en ${dias} días">${txt} · Vigente</span>`;
+    }
+
+    function iniciales(nombre) {
+        const p = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+        return ((p[0]?.[0] || '') + (p.length > 2 ? p[p.length - 2][0] : (p[1]?.[0] || ''))).toUpperCase();
+    }
+
+    function tarjetaOperador(r) {
+        const activo = r.activo !== false;
+        return `
+            <article class="op-card ${activo ? 'is-activo' : 'is-inactivo'}">
+                <div class="op-avatar" aria-hidden="true">${esc(iniciales(r.nombre))}</div>
+                <div class="op-info">
+                    <div class="op-nombre">${esc(r.nombre)}</div>
+                    <div class="op-meta"><span class="op-num">${esc(r.no_empleado)}</span> · ${esc(r.puesto || 'Operador')}</div>
+                    ${activo ? `<div class="op-tia"><i class="fas fa-id-card"></i>TIA ${tiaBadge(r.vigencia_tia)}</div>` : ''}
+                </div>
+                <span class="op-estado">${activo ? '<span class="mc-pill ok"><i class="fas fa-circle me-1" style="font-size:.5rem;vertical-align:middle"></i>Activo</span>' : '<span class="mc-pill neutral">Inactivo</span>'}</span>
+            </article>`;
+    }
+
+    function pintarOperadores() {
+        const container = document.getElementById('table-operadores-aerocares-container');
+        if (!container) return;
+        const activos = _operadores.filter(r => r.activo !== false);
+        const inactivos = _operadores.filter(r => r.activo === false);
+        const q = sinAcentos(container.querySelector('[data-op-buscar]')?.value.trim() || '');
+        const coincide = r => !q || sinAcentos(`${r.nombre} ${r.no_empleado} ${r.puesto}`).includes(q);
+        const ver = (lista) => lista.filter(coincide);
+
+        let cuerpo = '';
+        if (_opFiltro !== 'inactivos') {
+            const a = ver(activos);
+            cuerpo += `<div class="op-sec">Activos · ${a.length}</div>` +
+                (a.length ? `<div class="op-grid">${a.map(tarjetaOperador).join('')}</div>` : '<div class="mc-vacio"><i class="fas fa-user-slash"></i>Ningún operador activo coincide.</div>');
+        }
+        if (_opFiltro !== 'activos') {
+            const i = ver(inactivos);
+            cuerpo += `<div class="op-sec">Inactivos · lista anterior · ${i.length}</div>` +
+                (i.length ? `<div class="op-grid">${i.map(tarjetaOperador).join('')}</div>` : '<div class="mc-vacio"><i class="fas fa-user-slash"></i>Sin operadores inactivos.</div>');
+        }
+        const zona = container.querySelector('[data-op-cuerpo]');
+        if (zona) zona.innerHTML = cuerpo;
+        container.querySelectorAll('[data-op-filtro]').forEach(b => b.classList.toggle('is-on', b.dataset.opFiltro === _opFiltro));
+    }
+
+    function renderOperadoresAerocares(rows, container) {
+        _operadores = rows;
+        const activos = rows.filter(r => r.activo !== false);
+        const inactivos = rows.length - activos.length;
+        conteos.tiaVencidas = activos.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d < 0; }).length;
+        conteos.tiaPorVencer = activos.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d >= 0 && d <= 60; }).length;
+        setConteo('operadores', activos.length);
+        container.innerHTML = `
+            <div class="mc-herr mb-1">
+                <div class="mc-seg" role="group" aria-label="Mostrar">
+                    <button type="button" data-op-filtro="activos">Activos (${activos.length})</button>
+                    <button type="button" data-op-filtro="inactivos">Inactivos (${inactivos})</button>
+                    <button type="button" data-op-filtro="todos">Todos</button>
+                </div>
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Nombre o no. de empleado…" data-op-buscar></div>
+            </div>
+            <div data-op-cuerpo></div>`;
+        container.querySelectorAll('[data-op-filtro]').forEach(b => b.addEventListener('click', () => { _opFiltro = b.dataset.opFiltro; pintarOperadores(); }));
+        container.querySelector('[data-op-buscar]').addEventListener('input', pintarOperadores);
+        pintarOperadores();
+    }
+
     async function loadOperadoresAerocaresData() {
         const container = document.getElementById('table-operadores-aerocares-container');
         if (!container) return;
-        
+
         container.innerHTML = '<div class="text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Operadores...</div>';
 
         try {
             const supabase = await window.ensureSupabaseClient();
-            
-            // Try 'Operadores Aerocares' first (quoted identifier if needed not strictly supported by JS client directly like this usually requires exact match, 
-            // but standard postgrest handles it. If space, usually needs quotes in SQL, but client handles it as string)
-            // Let's try 'Operadores Aerocares'
-            let { data, error } = await supabase.from('Operadores Aerocares').select('*');
 
-            if (error) {
-                 // Try snake_case callbacks
-                 console.warn("Table 'Operadores Aerocares' error, trying alternatives...", error.message);
-                 let attempts = ['operadores_aerocares', 'Operadores_Aerocares', 'OperadoresAerocares'];
-                 
-                 for (const tableName of attempts) {
-                    const res = await supabase.from(tableName).select('*');
-                    if (!res.error) {
-                        data = res.data;
-                        error = null;
-                        break;
-                    }
-                 }
+            const nueva = await supabase
+                .from('aerocares_operadores')
+                .select('no_empleado,nombre,puesto,vigencia_tia,activo,orden')
+                .order('activo', { ascending: false })
+                .order('orden', { ascending: true })
+                .order('nombre', { ascending: true });
+
+            if (!nueva.error) {
+                if (!nueva.data || nueva.data.length === 0) {
+                    container.innerHTML = '<div class="mc-vacio"><i class="fas fa-users"></i>No hay operadores de aerocares registrados.</div>';
+                    return;
+                }
+                renderOperadoresAerocares(nueva.data, container);
+                hasLoadedOperadores = true;
+                return;
             }
+            console.warn('[aerocares] aerocares_operadores no disponible (¿falta db/aerocares_operadores.sql?):', nueva.error.message);
 
+            // Tabla anterior, tal como se mostraba.
+            let { data, error } = await supabase.from('Operadores Aerocares').select('*');
             if (error) throw error;
-
             if (!data || data.length === 0) {
                 container.innerHTML = '<div class="alert alert-info text-center m-3">No hay registros de Operadores en la base de datos.</div>';
                 return;
             }
-
-            renderGenericTable(data, container);
+            renderGenericTable(data, container, { nombre: 'operadores' });
             hasLoadedOperadores = true;
+            setConteo('operadores', data.length);
 
         } catch (err) {
             console.error('Error loading Operadores Aerocares:', err);
-            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${err.message}</div>`;
+            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${esc(err.message)}</div>`;
         }
     }
 
     // --- POSICIONES AEROCARES ---
+    // public.aerocares_posiciones (db/aerocares_posiciones.sql). Sin esa tabla se
+    // leen las de la tabla anterior "Posiciones Aerocares" con el mismo diseño.
+    let _posiciones = [];
+    let _posTipo = '';
+
+    /** Convierte renglones de la tabla anterior (columnas libres) a { posicion, tipo, datos }. */
+    function posicionesDeTablaAnterior(data) {
+        const cols = Object.keys(data[0] || {}).filter(h => !COLUMNAS_OCULTAS.test(h));
+        const cPos = cols.find(h => /posic/i.test(h)) || cols[0];
+        const cTipo = cols.find(h => /tipo/i.test(h) && h !== cPos) || null;
+        return data.map(r => {
+            const datos = {};
+            cols.filter(h => h !== cPos && h !== cTipo).forEach(h => { datos[h] = r[h]; });
+            return { posicion: String(r[cPos] ?? '').trim(), tipo: cTipo ? r[cTipo] : null, datos, activo: true };
+        }).filter(r => r.posicion);
+    }
+
+    // Combo "Posición" de la orden de aerocares (o datalist, si la página lo trae así).
+    function llenarListaPosiciones(rows) {
+        const activas = rows.filter(r => r.activo !== false)
+            .sort((a, b) => a.posicion.localeCompare(b.posicion, 'es', { numeric: true }));
+        const sel = document.getElementById('ao-posicion');
+        if (sel && sel.tagName === 'SELECT') {
+            const valor = sel.value;
+            const propias = [...sel.options].filter(o => o.value && !o.value.startsWith('__') && !activas.some(r => r.posicion === o.value));
+            sel.innerHTML = '<option value="">Selecciona la posición</option>'
+                + activas.map(r => `<option value="${esc(r.posicion)}">${esc(r.posicion)}${r.tipo ? ` · ${esc(String(r.tipo).slice(0, 6))}` : ''}</option>`).join('')
+                + propias.map(o => `<option value="${esc(o.value)}">${esc(o.value)}</option>`).join('')
+                + '<option value="__otra" data-cb-siempre="1">Otra posición (escribir)…</option>';
+            sel.value = valor;
+            return;
+        }
+        const dl = document.getElementById('ao-posicion-list');
+        if (!dl) return;
+        dl.innerHTML = activas.map(r => `<option value="${esc(r.posicion)}">${r.tipo ? esc(r.tipo) : ''}</option>`).join('');
+    }
+
+    function pintarPosiciones() {
+        const container = document.getElementById('table-posiciones-aerocares-container');
+        if (!container) return;
+        const q = sinAcentos(container.querySelector('[data-pos-buscar]')?.value.trim() || '');
+        const vis = _posiciones.filter(r =>
+            (!_posTipo || (r.tipo || 'Sin tipo') === _posTipo) &&
+            (!q || sinAcentos(`${r.posicion} ${r.tipo || ''} ${Object.values(r.datos || {}).join(' ')}`).includes(q)));
+        const zona = container.querySelector('[data-pos-cuerpo]');
+        zona.innerHTML = vis.length ? `<div class="pos-grid">${vis.map(r => {
+            const extra = Object.entries(r.datos || {}).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object').slice(0, 3);
+            return `<article class="pos-tile">
+                <span class="pos-tile__ico"><i class="fas fa-map-pin"></i></span>
+                <div class="pos-tile__cod">${esc(r.posicion)}</div>
+                ${r.tipo ? `<span class="mc-pill neutral">${esc(r.tipo)}</span>` : ''}
+                ${extra.length ? `<div class="pos-tile__extra">${extra.map(([k, v]) => `<div><span>${esc(tituloColumna(k))}</span> ${esc(v)}</div>`).join('')}</div>` : ''}
+            </article>`;
+        }).join('')}</div>` : '<div class="mc-vacio"><i class="fas fa-search"></i>Ninguna posición coincide.</div>';
+        container.querySelector('[data-pos-total]').textContent =
+            vis.length === _posiciones.length ? `Total: ${_posiciones.length} posiciones` : `${vis.length} de ${_posiciones.length} posiciones`;
+    }
+
+    function renderPosiciones(rows, container) {
+        _posiciones = rows.filter(r => r.activo !== false)
+            .sort((a, b) => a.posicion.localeCompare(b.posicion, 'es', { numeric: true }));
+        const tipos = [...new Set(_posiciones.map(r => r.tipo || 'Sin tipo'))];
+        container.innerHTML = `
+            <div class="mc-herr mb-3">
+                ${tipos.length > 1 ? `<div class="mc-seg" role="group" aria-label="Tipo">
+                    <button type="button" class="is-on" data-pos-tipo="">Todas (${_posiciones.length})</button>
+                    ${tipos.map(t => `<button type="button" data-pos-tipo="${esc(t)}">${esc(t)} (${_posiciones.filter(r => (r.tipo || 'Sin tipo') === t).length})</button>`).join('')}
+                </div>` : ''}
+                <div class="mc-buscar"><i class="fas fa-search"></i>
+                    <input type="search" class="form-control form-control-sm" placeholder="Buscar posición…" data-pos-buscar></div>
+            </div>
+            <div data-pos-cuerpo></div>
+            <div class="mc-nota" data-pos-total></div>`;
+        container.querySelectorAll('[data-pos-tipo]').forEach(b => b.addEventListener('click', () => {
+            _posTipo = b.dataset.posTipo;
+            container.querySelectorAll('[data-pos-tipo]').forEach(x => x.classList.toggle('is-on', x === b));
+            pintarPosiciones();
+        }));
+        container.querySelector('[data-pos-buscar]').addEventListener('input', pintarPosiciones);
+        pintarPosiciones();
+    }
+
+    async function leerPosiciones(supabase) {
+        const nueva = await supabase.from('aerocares_posiciones').select('posicion,tipo,datos,activo').order('posicion', { ascending: true });
+        if (!nueva.error) return nueva.data || [];
+        console.warn('[aerocares] aerocares_posiciones no disponible (¿falta db/aerocares_posiciones.sql?):', nueva.error.message);
+        for (const tabla of ['Posiciones Aerocares', 'posiciones_aerocares']) {
+            const res = await supabase.from(tabla).select('*');
+            if (!res.error) return res.data?.length ? posicionesDeTablaAnterior(res.data) : [];
+        }
+        throw new Error('No se encontró el catálogo de posiciones.');
+    }
+
     async function loadPosicionesAerocaresData() {
         const container = document.getElementById('table-posiciones-aerocares-container');
         if (!container) return;
-        
+
         container.innerHTML = '<div class="text-center py-5 text-muted"><i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Posiciones...</div>';
 
         try {
             const supabase = await window.ensureSupabaseClient();
-            
-            // Try 'Posiciones Aerocares'
-            let { data, error } = await supabase.from('Posiciones Aerocares').select('*');
-
-            if (error) {
-                 // Try snake_case callbacks
-                 console.warn("Table 'Posiciones Aerocares' error, trying alternatives...", error.message);
-                 let attempts = ['posiciones_aerocares', 'Posiciones_Aerocares', 'PosicionesAerocares'];
-                 
-                 for (const tableName of attempts) {
-                    const res = await supabase.from(tableName).select('*');
-                    if (!res.error) {
-                        data = res.data;
-                        error = null;
-                        break;
-                    }
-                 }
-            }
-
-            if (error) throw error;
-
-            if (!data || data.length === 0) {
-                container.innerHTML = '<div class="alert alert-info text-center m-3">No hay registros de Posiciones en la base de datos.</div>';
+            const rows = await leerPosiciones(supabase);
+            if (!rows.length) {
+                container.innerHTML = '<div class="mc-vacio"><i class="fas fa-map-pin"></i>No hay posiciones registradas.</div>';
                 return;
             }
-
-            renderGenericTable(data, container);
+            renderPosiciones(rows, container);
+            llenarListaPosiciones(rows);
             hasLoadedPosiciones = true;
-
+            setConteo('posiciones', _posiciones.length);
         } catch (err) {
             console.error('Error loading Posiciones Aerocares:', err);
-            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${err.message}</div>`;
+            container.innerHTML = `<div class="alert alert-danger m-3">Error al cargar datos: ${esc(err.message)}</div>`;
         }
     }
 
-
     // --- AEROPUERTOS ---
+    const MAX_TARJETAS = 120;
+
     function renderAeropuertosTable(rows) {
         const container = document.getElementById('table-mech-cat-aeropuertos-container');
         if (!container) return;
         if (!rows || !rows.length) {
-            container.innerHTML = '<div class="alert alert-info m-3">No hay registros.</div>';
+            container.innerHTML = '<div class="mc-vacio"><i class="fas fa-plane-arrival"></i>Ningún aeropuerto coincide.</div>';
             return;
         }
-        const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        const thStyle = 'background:#f1f5f9;font-size:.72rem;text-transform:uppercase;position:sticky;top:0;z-index:2;';
+        const vis = rows.slice(0, MAX_TARJETAS);
         container.innerHTML = `
-            <table class="table table-sm table-hover mb-0">
-                <thead><tr>
-                    <th style="${thStyle}">IATA</th>
-                    <th style="${thStyle}">ICAO</th>
-                    <th style="${thStyle}">Nombre</th>
-                    <th style="${thStyle}">País</th>
-                    <th style="${thStyle}">Ciudad</th>
-                    <th style="${thStyle}">Tipo</th>
-                </tr></thead>
-                <tbody>
-                    ${rows.map(r => `<tr>
-                        <td><span class="badge bg-secondary">${esc(r.iata)}</span></td>
-                        <td class="text-muted small">${esc(r.icao)}</td>
-                        <td>${esc(r.nombre)}</td>
-                        <td>${esc(r.pais)}</td>
-                        <td>${esc(r.ciudad)}</td>
-                        <td>${r.tipo ? `<span class="badge ${r.tipo==='Domestic'?'bg-info text-dark':'bg-primary'}">${esc(r.tipo)}</span>` : ''}</td>
-                    </tr>`).join('')}
-                </tbody>
-            </table>
-            <div class="p-2 bg-light border-top small text-muted">Total: ${rows.length} aeropuertos</div>
-        `;
+            <div class="mc-cards mc-cards--compactas">${vis.map(r => {
+                const nacional = r.tipo === 'Domestic' || /nacional/i.test(r.tipo || '');
+                return `<article class="mc-card mc-card--${nacional ? 'ok' : 'info'}">
+                    <div class="mc-card__cab">
+                        <span class="apt-iata">${esc(r.iata || '—')}</span>
+                        <div class="min-w-0">
+                            <div class="mc-card__tit">${esc(r.nombre || '—')}</div>
+                            <div class="mc-card__sub">${esc([r.ciudad, r.pais].filter(Boolean).join(', '))}</div>
+                        </div>
+                    </div>
+                    <div class="mc-card__pie">
+                        ${r.icao ? `<span class="op-num">${esc(r.icao)}</span>` : ''}
+                        ${r.tipo ? `<span class="mc-pill ${nacional ? 'ok' : 'info'}">${nacional ? 'Nacional' : 'Internacional'}</span>` : ''}
+                    </div>
+                </article>`;
+            }).join('')}</div>
+            <div class="mc-nota">${rows.length > vis.length
+                ? `Mostrando ${vis.length} de ${rows.length} aeropuertos · usa la búsqueda para encontrar otros`
+                : `Total: ${rows.length} aeropuertos`}</div>`;
     }
 
     async function loadAeropuertosData() {
@@ -218,6 +514,7 @@
             if (error) throw error;
             _aeropuertosAll = data || [];
             hasLoadedAeropuertos = true;
+            setConteo('aeropuertos', _aeropuertosAll.length);
             renderAeropuertosTable(_aeropuertosAll);
         } catch (err) {
             console.error('Error loading Aeropuertos:', err);
@@ -233,8 +530,49 @@
         ));
     };
 
+    // Conteos del resumen sin esperar a abrir cada catálogo.
+    async function precargarConteos() {
+        try {
+            const sb = await window.ensureSupabaseClient();
+            const contar = async (tabla, filtro) => {
+                let q = sb.from(tabla).select('*', { count: 'exact', head: true });
+                if (filtro) q = filtro(q);
+                const { count, error } = await q;
+                return error ? null : count;
+            };
+            const [aerocares, aeropuertos] = await Promise.all([contar('Aerocares'), contar('aeropuertos')]);
+            if (conteos.aerocares == null && aerocares != null) conteos.aerocares = aerocares;
+            try {
+                const pos = await leerPosiciones(sb);
+                llenarListaPosiciones(pos);
+                if (conteos.posiciones == null) conteos.posiciones = pos.filter(r => r.activo !== false).length;
+            } catch (_) { /* sin catálogo de posiciones */ }
+            if (conteos.aeropuertos == null && aeropuertos != null) conteos.aeropuertos = aeropuertos;
+            const ops = await sb.from('aerocares_operadores').select('vigencia_tia,activo').eq('activo', true);
+            if (!ops.error && conteos.operadores == null) {
+                const filas = ops.data || [];
+                conteos.tiaVencidas = filas.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d < 0; }).length;
+                conteos.tiaPorVencer = filas.filter(r => { const d = diasA(r.vigencia_tia); return d !== null && d >= 0 && d <= 60; }).length;
+                conteos.operadores = filas.length;
+            }
+            if (!hasLoadedMechAerolineas) loadMechAerolineasData();
+            pintarResumen();
+        } catch (err) {
+            console.warn('[aerocares] conteos del catálogo:', err?.message || err);
+        }
+    }
+
     // Initialize listeners
     function init() {
+        pintarResumen();
+        document.getElementById('mech-cat-resumen')?.addEventListener('click', e => {
+            const b = e.target.closest('[data-mc-tab]');
+            const tab = b && document.getElementById(b.dataset.mcTab);
+            if (tab && window.bootstrap?.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        });
+        document.getElementById('mechCatalogsTabs')?.addEventListener('shown.bs.tab', pintarResumen);
+        precargarConteos();
+
         // Pre-load aerocares catalog silently on startup so datalist autocomplete is ready
         // even if the user never visits the Catálogo tab.
         loadAerocaresDataSilent();
@@ -292,46 +630,27 @@
     function renderMechAerolineas(rows) {
         const container = document.getElementById('table-mech-cat-aerolineas-container');
         if (!container) return;
-        const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         if (!rows.length) {
-            container.innerHTML = '<div class="alert alert-info m-3">No hay registros.</div>';
+            container.innerHTML = '<div class="mc-vacio"><i class="fas fa-plane"></i>No hay aerolíneas que coincidan.</div>';
             return;
         }
         const GURL = iata => `https://www.gstatic.com/flights/airline_logos/70px/${iata}.png`;
-        const typeColor = { nacional: '#16a34a', internacional: '#1d4ed8' };
-        const thStyle = 'background:#f1f5f9;font-size:.72rem;text-transform:uppercase;position:sticky;top:0;z-index:2;padding:8px 10px';
-
         container.innerHTML = `
-            <table class="table table-sm table-hover mb-0">
-                <thead><tr>
-                    <th style="${thStyle};width:60px">Logo</th>
-                    <th style="${thStyle}">Aerolínea</th>
-                    <th style="${thStyle};width:60px">IATA</th>
-                    <th style="${thStyle};width:60px">ICAO</th>
-                    <th style="${thStyle}">Tipo</th>
-                </tr></thead>
-                <tbody>
-                ${rows.map(a => {
-                    const logoSrc = a.logo_url || (a.iata ? GURL(a.iata) : '');
-                    const logoCell = logoSrc
-                        ? `<img src="${esc(logoSrc)}" alt="${esc(a.name)}" style="max-width:52px;max-height:30px;object-fit:contain" onerror="this.style.display='none'">`
-                        : `<span style="font-size:.6rem;color:#9ca3af">Sin logo</span>`;
-                    const types = (a.types || []).filter(t => t !== 'carga');
-                    const badges = types.map(t =>
-                        `<span style="background:${typeColor[t]||'#6b7280'};color:#fff;border-radius:4px;padding:1px 7px;font-size:.6rem">${esc(t)}</span>`
-                    ).join(' ');
-                    return `<tr>
-                        <td style="vertical-align:middle;padding:5px 8px">${logoCell}</td>
-                        <td style="font-weight:600;font-size:.82rem;vertical-align:middle">${esc(a.name)}</td>
-                        <td style="vertical-align:middle">${a.iata ? `<code style="background:#e9ecef;padding:1px 6px;border-radius:3px;font-size:.8rem">${esc(a.iata)}</code>` : ''}</td>
-                        <td style="vertical-align:middle;color:#6b7280;font-size:.78rem">${esc(a.icao || '')}</td>
-                        <td style="vertical-align:middle">${badges}</td>
-                    </tr>`;
-                }).join('')}
-                </tbody>
-            </table>
-            <div class="p-2 bg-light border-top small text-muted">Total: ${rows.length} aerolíneas</div>
-        `;
+            <div class="mc-cards mc-cards--compactas">${rows.map(a => {
+                const logo = a.logo_url || (a.iata ? GURL(a.iata) : '');
+                const tipos = (a.types || []).filter(t => t !== 'carga');
+                return `<article class="mc-card mc-card--${tipos.includes('internacional') ? 'info' : 'ok'}">
+                    <div class="mc-card__cab">
+                        <span class="al-logo">${logo
+                            ? `<img src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'fas fa-plane'}))">`
+                            : '<i class="fas fa-plane"></i>'}</span>
+                        <div class="min-w-0"><div class="mc-card__tit">${esc(a.name)}</div>
+                            <div class="mc-card__sub">${[a.iata && `IATA ${esc(a.iata)}`, a.icao && `ICAO ${esc(a.icao)}`].filter(Boolean).join(' · ')}</div></div>
+                    </div>
+                    <div class="mc-card__pie">${tipos.map(t => `<span class="mc-pill ${t === 'internacional' ? 'info' : 'ok'}">${t === 'internacional' ? 'Internacional' : 'Nacional'}</span>`).join('')}</div>
+                </article>`;
+            }).join('')}</div>
+            <div class="mc-nota">Total: ${rows.length} aerolíneas</div>`;
     }
 
     async function loadMechAerolineasData() {
@@ -350,6 +669,7 @@
                 (a.types || []).some(t => t === 'nacional' || t === 'internacional')
             );
             hasLoadedMechAerolineas = true;
+            setConteo('aerolineas', _mechAerolineasAll.length);
             mechCatAerolineasApply();
         } catch (err) {
             console.error('Error loading Aerolíneas:', err);
@@ -481,6 +801,14 @@
             }
         });
 
+        // Valor puesto desde un acceso rápido o desde la otra tableta: sólo la ficha, sin lista.
+        input.addEventListener('ao-refrescar', async () => {
+            const q = input.value.trim().toUpperCase();
+            if (!q) { showInfo(null); return; }
+            const data = await getAirlineData();
+            showInfo(data.find(a => (a.icao || a.iata)?.toUpperCase() === q) || null);
+        });
+
         input.addEventListener('blur',    () => setTimeout(() => { dropdown.style.display = 'none'; }, 150));
         input.addEventListener('keydown', e => { if (e.key === 'Escape') dropdown.style.display = 'none'; });
     };
@@ -561,6 +889,13 @@
             } else {
                 showInfo(null);
             }
+        });
+
+        input.addEventListener('ao-refrescar', async () => {
+            const q = input.value.trim().toUpperCase();
+            if (!q) { showInfo(null); return; }
+            await loadAirportData();
+            showInfo((window._aeropuertosData || []).find(r => r.iata?.toUpperCase() === q) || null);
         });
 
         input.addEventListener('blur',    () => setTimeout(() => { dropdown.style.display = 'none'; }, 150));

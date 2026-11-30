@@ -1,0 +1,317 @@
+/* ============================================================
+   Abordadores Mecánicos · Aerocares — interfaz del catálogo
+   (js/aerocares.js). Todo vive dentro de #abordadores-mecanicos-section.
+   ============================================================ */
+#abordadores-mecanicos-section {
+  --mc-azul: #1a3a6b;
+  --mc-azul-2: #2462af;
+  --mc-verde: #15803d;
+  --mc-verde-suave: #dcfce7;
+  --mc-ambar: #b45309;
+  --mc-ambar-suave: #fef3c7;
+  --mc-rojo: #b91c1c;
+  --mc-rojo-suave: #fee2e2;
+  --mc-gris: #64748b;
+  --mc-borde: #e2e8f0;
+  --mc-fondo: #ffffff;
+  --mc-fondo-2: #f8fafc;
+  --mc-texto: #0f172a;
+}
+
+/* ── Pestañas principales ─────────────────────────────────── */
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link {
+  display: inline-flex; align-items: center; gap: .45rem; color: var(--mc-gris);
+  font-weight: 600; border-radius: 10px 10px 0 0; padding: .6rem 1.1rem;
+}
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link:hover { color: var(--mc-azul); }
+#abordadores-mecanicos-section > .card > .card-header .nav-tabs .nav-link.active {
+  color: var(--mc-azul) !important; font-weight: 800; border-bottom: 3px solid var(--mc-azul-2);
+}
+
+/* ── Resumen del catálogo ─────────────────────────────────── */
+.mc-resumen { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.mc-kpi {
+  display: flex; align-items: center; gap: 12px; text-align: left; width: 100%;
+  background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-radius: 14px;
+  padding: 12px 14px; cursor: pointer; transition: transform .12s, box-shadow .12s, border-color .12s;
+}
+.mc-kpi:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, .08); border-color: #cbd5e1; }
+.mc-kpi.is-activo { border-color: var(--mc-azul-2); box-shadow: 0 0 0 3px rgba(36, 98, 175, .12); }
+.mc-kpi__ico {
+  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  color: #fff; font-size: 1.05rem; background: var(--c, var(--mc-azul-2));
+}
+.mc-kpi__n { font-size: 1.45rem; font-weight: 800; line-height: 1; color: var(--mc-texto); }
+.mc-kpi__l { font-size: .74rem; font-weight: 600; color: var(--mc-gris); margin-top: 3px; }
+.mc-kpi__extra { font-size: .68rem; font-weight: 700; margin-top: 2px; }
+.mc-kpi__extra.ok { color: var(--mc-verde); }
+.mc-kpi__extra.warn { color: var(--mc-ambar); }
+.mc-kpi__extra.bad { color: var(--mc-rojo); }
+
+/* ── Sub-pestañas del catálogo ────────────────────────────── */
+#mechCatalogsTabs { gap: 6px; border-bottom: 0; flex-wrap: wrap; }
+#mechCatalogsTabs .nav-link {
+  border: 1px solid var(--mc-borde) !important; border-radius: 999px !important;
+  padding: .42rem .95rem; font-weight: 600; font-size: .86rem; color: #475569;
+  background: var(--mc-fondo); display: inline-flex; align-items: center; gap: .4rem;
+}
+#mechCatalogsTabs .nav-link:hover { background: var(--mc-fondo-2); }
+#mechCatalogsTabs .nav-link.active { background: var(--mc-azul); border-color: var(--mc-azul) !important; color: #fff; }
+.mc-tab-n {
+  display: inline-block; min-width: 22px; padding: 0 7px; border-radius: 999px; font-size: .7rem; line-height: 18px;
+  background: #e2e8f0; color: #334155; text-align: center;
+}
+#mechCatalogsTabs .nav-link.active .mc-tab-n { background: rgba(255, 255, 255, .22); color: #fff; }
+.mc-tab-n:empty { display: none; }
+
+/* ── Encabezado de cada catálogo ──────────────────────────── */
+.mc-cab { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.mc-cab h5 { margin: 0; font-weight: 800; color: var(--mc-texto); }
+.mc-cab small { color: var(--mc-gris); }
+.mc-herr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mc-buscar { position: relative; }
+.mc-buscar i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: .8rem; }
+.mc-buscar input { padding-left: 30px; width: 240px; border-radius: 999px; font-size: .85rem; }
+.mc-seg { display: inline-flex; background: #f1f5f9; border-radius: 999px; padding: 3px; gap: 2px; }
+.mc-seg button {
+  border: 0; background: transparent; border-radius: 999px; padding: .3rem .8rem; font-size: .8rem; font-weight: 600; color: #475569;
+}
+.mc-seg button.is-on { background: #fff; color: var(--mc-azul); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+/* ── Tablas del catálogo ──────────────────────────────────── */
+.mc-tabla-wrap { border: 1px solid var(--mc-borde); border-radius: 14px; overflow: hidden; background: var(--mc-fondo); }
+.mc-tabla-scroll { max-height: 560px; overflow: auto; }
+.mc-tabla { width: 100%; margin: 0; font-size: .86rem; }
+.mc-tabla thead th {
+  position: sticky; top: 0; z-index: 1; background: #f1f5f9; color: #475569; font-size: .7rem; font-weight: 800;
+  letter-spacing: .05em; text-transform: uppercase; padding: .6rem .75rem; border-bottom: 1px solid var(--mc-borde); white-space: nowrap;
+}
+.mc-tabla tbody td { padding: .55rem .75rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; color: var(--mc-texto); }
+.mc-tabla tbody tr:hover td { background: #f8fbff; }
+.mc-pie { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: .55rem .85rem; font-size: .78rem; color: var(--mc-gris); background: var(--mc-fondo-2); border-top: 1px solid var(--mc-borde); }
+.mc-vacio { padding: 2.2rem 1rem; text-align: center; color: var(--mc-gris); }
+.mc-vacio i { font-size: 1.8rem; opacity: .45; display: block; margin-bottom: .5rem; }
+.mc-pill { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.mc-pill.ok { background: var(--mc-verde-suave); color: var(--mc-verde); }
+.mc-pill.warn { background: var(--mc-ambar-suave); color: var(--mc-ambar); }
+.mc-pill.bad { background: var(--mc-rojo-suave); color: var(--mc-rojo); }
+.mc-pill.neutral { background: #f1f5f9; color: #475569; }
+
+/* ── Operadores ───────────────────────────────────────────── */
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.op-card {
+  position: relative; display: flex; gap: 12px; align-items: flex-start; background: var(--mc-fondo);
+  border: 1px solid var(--mc-borde); border-left: 5px solid var(--mc-verde); border-radius: 14px; padding: 14px 14px 12px;
+  transition: box-shadow .12s, transform .12s;
+}
+.op-card:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.op-card.is-inactivo { border-left-color: #cbd5e1; background: var(--mc-fondo-2); }
+.op-card.is-inactivo .op-nombre, .op-card.is-inactivo .op-avatar { opacity: .6; }
+.op-avatar {
+  width: 46px; height: 46px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font-weight: 800; font-size: .95rem; color: #fff; background: linear-gradient(135deg, #15803d, #22c55e);
+}
+.op-card.is-inactivo .op-avatar { background: #94a3b8; }
+.op-info { min-width: 0; flex: 1; }
+.op-nombre { font-weight: 700; color: var(--mc-texto); line-height: 1.25; padding-right: 64px; }
+.op-meta { font-size: .78rem; color: var(--mc-gris); margin-top: 3px; }
+.op-num { font-family: 'Roboto Mono', ui-monospace, monospace; font-weight: 700; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 0 6px; }
+.op-tia { margin-top: 9px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .76rem; color: var(--mc-gris); }
+.op-estado { position: absolute; top: 12px; right: 12px; }
+.op-sec { font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mc-gris); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+.op-sec::after { content: ""; flex: 1; height: 1px; background: var(--mc-borde); }
+
+/* ── Tarjetas de catálogo (Aerocares, Aeropuertos, Aerolíneas) ── */
+.mc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mc-cards--compactas { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mc-card {
+  background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-left: 5px solid #2462af; border-radius: 14px;
+  padding: 13px 14px; display: flex; flex-direction: column; gap: 10px; transition: box-shadow .12s, transform .12s;
+}
+.mc-card:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.mc-card--ok { border-left-color: var(--mc-verde); }
+.mc-card--warn { border-left-color: #f59e0b; }
+.mc-card--bad { border-left-color: #ef4444; }
+.mc-card--info { border-left-color: #2462af; }
+.mc-card--neutral { border-left-color: #94a3b8; }
+.mc-card__cab { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mc-card__ico { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; background: var(--c, #2462af); }
+.mc-card__tit { font-weight: 800; color: var(--mc-texto); line-height: 1.2; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mc-card__sub { font-size: .76rem; color: var(--mc-gris); margin-top: 2px; }
+.mc-card__cab .mc-pill { margin-left: auto; }
+.mc-card__datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0; }
+.mc-card__datos dt { font-size: .66rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--mc-gris); }
+.mc-card__datos dd { margin: 0; font-size: .84rem; color: var(--mc-texto); overflow-wrap: anywhere; }
+.mc-card__pie { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-nota { font-size: .78rem; color: var(--mc-gris); margin-top: 10px; }
+.mc-pill.info { background: #dbeafe; color: #1d4ed8; }
+.apt-iata {
+  flex: none; min-width: 54px; height: 44px; border-radius: 12px; display: grid; place-items: center; padding: 0 8px;
+  font-family: 'Roboto Mono', ui-monospace, monospace; font-weight: 800; font-size: 1.05rem; letter-spacing: .06em;
+  color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2);
+}
+.al-logo { width: 54px; height: 44px; flex: none; border-radius: 12px; background: #fff; border: 1px solid var(--mc-borde); display: grid; place-items: center; overflow: hidden; color: #ea580c; }
+.al-logo img { max-width: 44px; max-height: 30px; object-fit: contain; }
+
+/* ── Posiciones ───────────────────────────────────────────── */
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pos-tile {
+  position: relative; background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-radius: 14px; padding: 14px 12px 12px;
+  text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; transition: box-shadow .12s, transform .12s;
+  overflow: hidden;
+}
+.pos-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+.pos-tile:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.pos-tile__ico { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #ede9fe; color: #7c3aed; font-size: .9rem; }
+.pos-tile__cod { font-family: 'Roboto Mono', ui-monospace, monospace; font-size: 1.5rem; font-weight: 800; letter-spacing: .04em; color: var(--mc-texto); line-height: 1; }
+.pos-tile__extra { font-size: .72rem; color: var(--mc-gris); line-height: 1.35; }
+.pos-tile__extra span { font-weight: 700; }
+
+/* Filtro de aerolíneas con el mismo estilo de segmentos */
+#subpane-mech-cat-aerolineas .btn-group { background: #f1f5f9; border-radius: 999px; padding: 3px; gap: 2px; }
+#subpane-mech-cat-aerolineas .btn-group .btn { border: 0 !important; border-radius: 999px !important; font-weight: 600; color: #475569; background: transparent; }
+#subpane-mech-cat-aerolineas .btn-group .btn.active { background: #fff; color: var(--mc-azul); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+@media (max-width: 1199.98px) { .mc-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767.98px) {
+  .mc-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-buscar input { width: 100%; }
+  .mc-buscar, .mc-herr { width: 100%; }
+  .op-grid { grid-template-columns: 1fr; }
+}
+
+/* ── Modo oscuro del sistema ──────────────────────────────── */
+body.dark-mode #abordadores-mecanicos-section {
+  --mc-borde: #334155; --mc-fondo: #0f172a; --mc-fondo-2: #111c2e; --mc-texto: #e2e8f0; --mc-gris: #94a3b8;
+  --mc-verde-suave: rgba(34, 197, 94, .15); --mc-ambar-suave: rgba(245, 158, 11, .15); --mc-rojo-suave: rgba(239, 68, 68, .15);
+}
+body.dark-mode .mc-tabla thead th, body.dark-mode .mc-seg, body.dark-mode .mc-tab-n, body.dark-mode .op-num, body.dark-mode .mc-pill.neutral { background: #1e293b; color: #cbd5e1; }
+body.dark-mode .mc-tabla tbody td { border-bottom-color: #1e293b; }
+body.dark-mode .mc-tabla tbody tr:hover td { background: #16233a; }
+body.dark-mode .mc-seg button.is-on { background: #334155; color: #fff; }
+body.dark-mode #mechCatalogsTabs .nav-link { color: #cbd5e1; }
+body.dark-mode .pos-tile__ico { background: rgba(124, 58, 237, .2); }
+body.dark-mode .al-logo { background: #e2e8f0; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group { background: #1e293b; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn { color: #cbd5e1; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn.active { background: #334155; color: #fff; }
+.mc-card .min-w-0 { min-width: 0; flex: 1; }
+
+/* ── Orden de servicio Aerocares ──────────────────────────── */
+/* Los ejemplos (placeholder) en gris claro: que no parezca boleta ya llenada. */
+#form-orden-aerocar input::placeholder,
+#form-orden-aerocar textarea::placeholder {
+  color: #b9c3d1 !important; opacity: 1; font-weight: 400 !important; letter-spacing: normal;
+}
+body.dark-mode #form-orden-aerocar input::placeholder,
+body.dark-mode #form-orden-aerocar textarea::placeholder { color: #5b6678 !important; }
+
+/* Combos (aerocar y posición) con el azul de la boleta. */
+#form-orden-aerocar {
+  --cb-acento: #2462af; --cb-acento-sombra: rgba(36, 98, 175, .18); --cb-hover: #93b4e0;
+  --cb-suave: #eaf1fb; --cb-grupo-fondo: #eef4fc; --cb-grupo-texto: #1a3a6b;
+}
+#form-orden-aerocar .ao-aerocar-sel { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) > .cb-btn { font-weight: 700; letter-spacing: .02em; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) { min-height: 34px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn { font-weight: 700; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+#form-orden-aerocar .cb-btn.cb-vacio .cb-txt { color: #b9c3d1; }
+#form-orden-aerocar .ao-oper-sel { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) > .cb-btn { font-weight: 600; font-size: .9rem; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+
+/* Accesos rápidos: lo más usado, a un toque. */
+.ao-accesos { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.ao-chip {
+  min-height: 30px; padding: 2px 11px; border-radius: 999px; border: 1px solid #cfdcf0; background: #f3f7fd;
+  color: #1a3a6b; font-size: .74rem; font-weight: 700; letter-spacing: .02em; line-height: 1.1; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; transition: background .12s, border-color .12s, transform .08s;
+}
+.ao-chip:hover { background: #e4eefb; border-color: #93b4e0; }
+.ao-chip:active { transform: scale(.96); }
+.ao-chip.is-on { background: #2462af; border-color: #2462af; color: #fff; }
+.ao-vuelo-hint { font-size: .66rem; color: #2462af; line-height: 1.3; margin-top: 3px; }
+.ao-vuelo-hint:empty { display: none; }
+body.dark-mode .ao-chip { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+body.dark-mode .ao-chip.is-on { background: #2462af; border-color: #2462af; color: #fff; }
+
+/* Recuadros de firma: se tocan y abre la firma grande. */
+.sig-caja { position: relative; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.sig-caja:hover, .sig-caja:focus-visible { outline: 0; border-color: #2462af !important; box-shadow: 0 0 0 .2rem rgba(36, 98, 175, .15); }
+.sig-caja[data-vacia="1"]::after {
+  content: "✍  Toca para firmar"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #94a3b8; font-size: .78rem; font-weight: 600; pointer-events: none;
+}
+#ao-operaciones-body .sig-caja[data-vacia="1"]::after { content: "✍ Firmar"; font-size: .72rem; }
+
+/* Lo que llega de la otra tableta se ilumina un momento. */
+@keyframes ao-remoto { 0% { box-shadow: 0 0 0 .25rem rgba(16, 185, 129, .45); background-color: #ecfdf5; } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+.ao-remoto { animation: ao-remoto 1.5s ease-out; }
+
+/* Dos tabletas en la misma boleta. */
+.ao-colab-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .12); color: #fff; font-size: .78rem; font-weight: 700;
+  letter-spacing: .02em; white-space: nowrap; transition: background .15s;
+}
+.ao-colab-btn:hover, .ao-colab-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .24); }
+.ao-colab-btn.is-vivo { background: #10b981; border-color: #10b981; }
+.ao-colab-btn.is-vivo::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: ao-latido 1.6s infinite; }
+@media (max-width: 575.98px) { .ao-colab-btn-txt { display: none; } }
+@keyframes ao-latido { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+#ao-colab:not([hidden]) { border-bottom: 1px solid #dbe4f0; }
+.ao-colab-vivo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 14px; background: #ecfdf5; color: #065f46; font-size: .85rem; }
+.ao-colab-vivo.is-caido { background: #fffbeb; color: #92400e; }
+.ao-colab-punto { width: 10px; height: 10px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .2); animation: ao-latido 1.6s infinite; }
+.ao-colab-vivo.is-caido .ao-colab-punto { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245, 158, 11, .2); }
+.ao-colab-codigo { font-size: 1.05rem; font-weight: 800; letter-spacing: .22em; padding: 1px 10px; border-radius: 8px; background: #fff; border: 1px solid #a7f3d0; color: #047857; }
+.ao-colab-estado { color: inherit; opacity: .85; }
+.ao-colab-salir { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; font-weight: 600; font-size: .8rem; }
+.ao-colab-panel { padding: 12px 14px 14px; background: #f6f9fe; }
+.ao-colab-titulo { display: flex; align-items: center; justify-content: space-between; font-weight: 700; color: #1a3a6b; margin-bottom: 10px; }
+.ao-colab-x { width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: #64748b; font-size: 1.4rem; line-height: 1; }
+.ao-colab-x:hover { background: #e2e8f0; }
+.ao-colab-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.ao-colab-col { display: flex; flex-direction: column; gap: 8px; }
+.ao-colab-paso { font-size: .66rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #64748b; }
+.ao-colab-compartir, .ao-colab-boleta {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid #cfdcf0; background: #fff; color: #0f172a; transition: border-color .15s, box-shadow .15s;
+}
+.ao-colab-compartir:hover, .ao-colab-boleta:hover { border-color: #2462af; box-shadow: 0 6px 18px -10px rgba(36, 98, 175, .55); }
+.ao-colab-compartir > i { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #2462af; color: #fff; font-size: 1.05rem; }
+.ao-colab-compartir b, .ao-colab-boleta b { display: block; font-size: .92rem; }
+.ao-colab-compartir small, .ao-colab-boleta small { display: block; color: #64748b; font-size: .74rem; }
+.ao-colab-lista { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+.ao-colab-boleta-cod { flex: none; font-weight: 800; letter-spacing: .15em; font-size: .95rem; padding: 6px 9px; border-radius: 10px; background: #eaf1fb; color: #1a3a6b; }
+.ao-colab-boleta-txt { flex: 1; min-width: 0; }
+.ao-colab-boleta-ir { flex: none; color: #2462af; font-weight: 700; font-size: .8rem; }
+.ao-colab-nada { padding: 12px; border: 1px dashed #cbd5e1; border-radius: 12px; color: #64748b; font-size: .82rem; text-align: center; background: #fff; }
+.ao-colab-cod { display: flex; gap: 6px; }
+.ao-colab-cod input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid #cbd5e1; font-size: 1.1rem; font-weight: 700; letter-spacing: .3em; text-align: center; }
+.ao-colab-cod input::placeholder { letter-spacing: normal; font-weight: 400; }
+.ao-colab-cod input:focus { outline: 0; border-color: #2462af; box-shadow: 0 0 0 .2rem rgba(36, 98, 175, .15); }
+.ao-colab-cod button { height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: #2462af; color: #fff; font-weight: 700; }
+.ao-colab-msg { padding: 7px 14px; font-size: .8rem; color: #1a3a6b; background: #eef4fc; }
+body.dark-mode .ao-colab-panel { background: #0f172a; }
+body.dark-mode .ao-colab-compartir, body.dark-mode .ao-colab-boleta, body.dark-mode .ao-colab-nada { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+body.dark-mode .ao-colab-titulo { color: #cbd5e1; }
+body.dark-mode .ao-colab-vivo { background: #064e3b; color: #d1fae5; }
+body.dark-mode .ao-colab-msg { background: #1e293b; color: #cbd5e1; }
+
+/* Folio: consecutivo automático, o escrito a mano. */
+#form-orden-aerocar .ao-folio-in { border-bottom: 2px dashed #c7d3e4 !important; border-radius: 0; background: transparent; cursor: text; }
+#form-orden-aerocar .ao-folio-in:hover { border-bottom-color: #93b4e0 !important; }
+#form-orden-aerocar .ao-folio-in:focus { border-bottom: 2px solid #2462af !important; box-shadow: none; }
+.ao-folio-lado { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ao-folio-modo { font-size: .7rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; white-space: nowrap; }
+.ao-folio-modo.is-manual { background: #fffbeb; color: #92400e; border-color: #fcd34d; }
+.ao-folio-auto { border: 0; background: transparent; padding: 2px 0; color: #2462af; font-size: .74rem; font-weight: 600; }
+.ao-folio-auto:hover { text-decoration: underline; }
+body.dark-mode .ao-folio-modo { background: #064e3b; color: #d1fae5; border-color: #065f46; }
+body.dark-mode .ao-folio-modo.is-manual { background: #451a03; color: #fde68a; border-color: #92400e; }

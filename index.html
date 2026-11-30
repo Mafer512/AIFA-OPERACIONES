@@ -13187,7 +13187,7 @@ FF
 
                     <!-- -- JAVASCRIPT DE LA SECCIÓN -- -->
                     <script src="js/colaboradores-directory-policy.js?v=20260924a"></script>
-                    <script src="js/combo-bonito.js?v=20261016a"></script>
+                    <script src="js/combo-bonito.js?v=20261130"></script>
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/employee-photo-upload.js?v=20260804"></script>
@@ -37347,13 +37347,13 @@ FF
                          <div class="card-header bg-white border-bottom-0 pb-0">
                             <ul class="nav nav-tabs card-header-tabs" role="tablist">
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link text-muted" data-bs-toggle="tab" data-bs-target="#pane-mech-aeropasillos" type="button" role="tab">Aeropasillos</button>
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-mech-aeropasillos" type="button" role="tab"><i class="fas fa-archway"></i>Aeropasillos</button>
                                 </li>
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link active fw-bold text-primary" data-bs-toggle="tab" data-bs-target="#pane-mech-aerocares" type="button" role="tab">Aerocares</button>
+                                    <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#pane-mech-aerocares" type="button" role="tab"><i class="fas fa-bus"></i>Aerocares</button>
                                 </li>
                                 <li class="nav-item" role="presentation">
-                                    <button class="nav-link text-muted" data-bs-toggle="tab" data-bs-target="#pane-mech-catalogo" type="button" role="tab">Catálogo</button>
+                                    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#pane-mech-catalogo" type="button" role="tab"><i class="fas fa-book"></i>Catálogo</button>
                                 </li>
                             </ul>
                         </div>
@@ -37390,7 +37390,9 @@ FF
                                                     <div style="font-size:.7rem;letter-spacing:.12em;opacity:.8;text-transform:uppercase">Aeropuerto Internacional Felipe Ángeles</div>
                                                     <div class="fw-bold" style="font-size:1rem;letter-spacing:.07em;text-transform:uppercase">Orden de Servicio Aerocares</div>
                                                   </div>
-                                                  <div style="width:42px;flex-shrink:0"></div>
+                                                  <button type="button" class="ao-colab-btn" id="ao-colab-btn" aria-expanded="false" title="Llenar esta boleta entre dos tabletas">
+                                                    <i class="fas fa-tablet-screen-button"></i><span class="ao-colab-btn-txt">Dos tabletas</span>
+                                                  </button>
                                                 </div>
                                                 <!-- FILA 1: FECHA | H.PROG | FOLIO -->
                                                 <div class="row g-0 border-bottom">
@@ -37405,9 +37407,13 @@ FF
                                                       <button type="button" class="btn btn-link p-0 text-secondary btn-now" data-target="ao-h-programada" tabindex="-1"><i class="fas fa-clock"></i></button>
                                                     </div>
                                                   </div>
-                                                  <div class="col-12 col-md-6 p-2 d-flex align-items-center gap-3">
-                                                    <span style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;letter-spacing:.06em">Folio</span>
-                                                    <input type="text" class="form-control border-0 p-0 fw-black text-primary" id="ao-folio" placeholder="AUTO" readonly style="font-size:2.2rem;letter-spacing:.18em;max-width:220px">
+                                                  <div class="col-12 col-md-6 p-2 d-flex align-items-center gap-3 flex-wrap">
+                                                    <label for="ao-folio" class="mb-0" style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;letter-spacing:.06em">Folio</label>
+                                                    <input type="text" class="form-control border-0 p-0 fw-black text-primary ao-folio-in" id="ao-folio" placeholder="------" maxlength="12" inputmode="numeric" autocomplete="off" data-auto="1" aria-describedby="ao-folio-modo" style="font-size:2.2rem;letter-spacing:.18em;max-width:220px">
+                                                    <div class="ao-folio-lado">
+                                                      <span id="ao-folio-modo" class="ao-folio-modo"><i class="fas fa-arrow-up-1-9 me-1"></i>Consecutivo automático</span>
+                                                      <button type="button" class="ao-folio-auto" id="ao-folio-auto" hidden><i class="fas fa-rotate-left me-1"></i>Volver al automático</button>
+                                                    </div>
                                                   </div>
                                                 </div>
                                                 <!-- FILA 2: NAL/INTER/MIXTO | BASE | POSICIÓN | SALIDA/LLEGADA -->
@@ -37418,12 +37424,15 @@ FF
                                                     <div class="form-check mb-0"><input class="form-check-input" type="radio" name="ao-tipo-vuelo" id="ao-tv-mix" value="mixto" autocomplete="off"><label class="form-check-label fw-bold" for="ao-tv-mix">MIXTO</label></div>
                                                   </div>
                                                   <div class="col border-end p-2">
-                                                    <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">Base</div>
+                                                    <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">Base / Módulo</div>
                                                     <input type="text" class="form-control border-0 p-0 fw-semibold text-uppercase" id="ao-base" placeholder="MOD-H" maxlength="20" autocomplete="off">
                                                   </div>
                                                   <div class="col border-end p-2">
                                                     <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">Posición</div>
-                                                    <input type="text" class="form-control border-0 p-0 fw-semibold text-uppercase" id="ao-posicion" placeholder="115-B" maxlength="20" autocomplete="off">
+                                                    <select class="form-select form-select-sm ao-pos-sel" id="ao-posicion" aria-label="Posición">
+                                                      <option value="">Selecciona la posición</option>
+                                                      <option value="__otra" data-cb-siempre="1">Otra posición (escribir)…</option>
+                                                    </select>
                                                   </div>
                                                   <div class="col-auto p-2 d-flex align-items-center">
                                                     <div class="btn-group" role="group">
@@ -37441,6 +37450,7 @@ FF
                                                     <div class="p-2 border-bottom">
                                                       <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">No. Vuelo</div>
                                                       <input type="text" class="form-control border-0 p-0 fw-bold text-uppercase" id="ao-no-vuelo" placeholder="7428" maxlength="10" required autocomplete="off" style="font-size:1.3rem">
+                                                      <div id="ao-vuelo-hint" class="ao-vuelo-hint" aria-live="polite"></div>
                                                     </div>
                                                     <div class="p-2 border-bottom">
                                                       <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">Origen / Destino</div>
@@ -37488,8 +37498,8 @@ FF
                                                             <th class="py-2" style="min-width:88px">H. Abordaje</th>
                                                             <th class="py-2" style="min-width:88px">H. Ter. Serv.</th>
                                                             <th class="py-2" style="min-width:56px">No. Pax</th>
-                                                            <th class="py-2" style="min-width:110px">Operador</th>
-                                                            <th class="py-2" style="min-width:90px">Firma</th>
+                                                            <th class="py-2" style="min-width:190px">Operador</th>
+                                                            <th class="py-2" style="min-width:130px">Firma</th>
                                                             <th class="py-2" style="width:34px"></th>
                                                           </tr>
                                                         </thead>
@@ -37513,8 +37523,8 @@ FF
                                                       <button type="button" class="btn btn-link p-0 text-muted sig-clear-btn" data-sig="ao-sig-aerolinea" style="font-size:.65rem" title="Borrar firma"><i class="fas fa-eraser"></i></button>
                                                     </div>
                                                     <input type="text" class="form-control border-0 p-0 fw-semibold text-uppercase mb-1" id="ao-nombre-conformidad" placeholder="Nombre de quien recibe" maxlength="80" autocomplete="off" style="font-size:.85rem">
-                                                    <div style="border:1px solid #d0d5dd;border-radius:6px;background:#fafafa;overflow:hidden;height:80px">
-                                                      <canvas id="ao-sig-aerolinea" style="width:100%;height:80px;display:block;touch-action:none;cursor:crosshair"></canvas>
+                                                    <div style="border:1px solid #d0d5dd;border-radius:6px;background:#fafafa;overflow:hidden;height:96px">
+                                                      <canvas id="ao-sig-aerolinea" style="width:100%;height:96px;display:block;touch-action:none;cursor:crosshair"></canvas>
                                                     </div>
                                                     <div style="font-size:.58rem;text-align:center;color:#bbb;letter-spacing:.06em;text-transform:uppercase;margin-top:2px">Firma</div>
                                                   </div>
@@ -37530,9 +37540,9 @@ FF
                                                       <div style="font-size:.6rem;font-weight:700;text-transform:uppercase;color:#888;letter-spacing:.07em">Nombre y Firma del Coordinador</div>
                                                       <button type="button" class="btn btn-link p-0 text-muted sig-clear-btn" data-sig="ao-sig-coordinador" style="font-size:.65rem" title="Borrar firma"><i class="fas fa-eraser"></i></button>
                                                     </div>
-                                                    <input type="text" class="form-control border-0 p-0 fw-semibold bg-transparent mb-1" id="ao-coordinador" readonly placeholder="(sesión activa)" style="font-size:.85rem">
-                                                    <div style="border:1px solid #d0d5dd;border-radius:6px;background:#fafafa;overflow:hidden;height:80px">
-                                                      <canvas id="ao-sig-coordinador" style="width:100%;height:80px;display:block;touch-action:none;cursor:crosshair"></canvas>
+                                                    <input type="text" class="form-control border-0 p-0 fw-semibold bg-transparent mb-1" id="ao-coordinador" placeholder="Escribe el nombre del coordinador" maxlength="80" autocomplete="off" style="font-size:.85rem">
+                                                    <div style="border:1px solid #d0d5dd;border-radius:6px;background:#fafafa;overflow:hidden;height:96px">
+                                                      <canvas id="ao-sig-coordinador" style="width:100%;height:96px;display:block;touch-action:none;cursor:crosshair"></canvas>
                                                     </div>
                                                     <div style="font-size:.58rem;text-align:center;color:#bbb;letter-spacing:.06em;text-transform:uppercase;margin-top:2px">Firma</div>
                                                   </div>
@@ -37573,29 +37583,6 @@ FF
                                             </div>
                                         </div>
                                     </div>
-                                <!-- MOCK DATA (catálogo estático anterior) hidden - now in Catálogo tab -->
-                                <!-- Dummy rows below kept only as structure reference, replaced by JS -->
-                                
-                                                     <tr>
-                                                        <td class="ps-4 text-muted">7</td>
-                                                        <td class="fw-bold text-dark">AFIFA-PR1</td>
-                                                        <td class="text-muted">25/11/2024</td>
-                                                        <td><span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 fw-normal"> Activo</span></td>
-                                                        <td class="text-end pe-4"><button class="btn btn-sm btn-light text-primary rounded-circle" aria-label="Opciones"><i class="fas fa-ellipsis-v"></i></button></td>
-                                                    </tr>
-                                                      <tr>
-                                                        <td class="ps-4 text-muted">8</td>
-                                                        <td class="fw-bold text-dark">AFA-PR2</td>
-                                                        <td class="text-muted">25/11/2024</td>
-                                                        <td><span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 fw-normal"> Activo</span></td>
-                                                        <td class="text-end pe-4"><button class="btn btn-sm btn-light text-primary rounded-circle" aria-label="Opciones"><i class="fas fa-ellipsis-v"></i></button></td>
-                                                    </tr>
-                                                       <tr>
-                                                        <td class="ps-4 text-muted">9</td>
-                                                        <td class="fw-bold text-dark">AIFA0119</td>
-                                                        <td class="text-muted">10/12/2024</td>
-                                                        <td><span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 fw-normal"> Activo</span></td>
-                                                        <td class="text-end pe-4"><button class="btn btn-sm btn-light text-primary rounded-circle" aria-label="Opciones"><i class="fas fa-ellipsis-v"></i></button></td>
                                 </div>
                                 <div class="tab-pane fade" id="pane-mech-aeropasillos" role="tabpanel">
                                     <!-- Sub-tabs: Nuevo Registro / Historial -->
@@ -37844,7 +37831,7 @@ FF
                                                         <div style="font-size:.6rem;font-weight:700;text-transform:uppercase;color:#92400e;letter-spacing:.05em">&#x2699; Coordinador Mecánico</div>
                                                         <button type="button" class="btn btn-link p-0 sig-clear-btn" data-sig="ap-sig-coordinador" style="font-size:.6rem;color:#aaa" title="Borrar"><i class="fas fa-eraser"></i></button>
                                                       </div>
-                                                      <input type="text" class="form-control border-0 border-bottom p-0 fw-semibold mb-2 rounded-0 bg-transparent" id="ap-coordinador" readonly placeholder="(sesión activa)" style="font-size:.8rem">
+                                                      <input type="text" class="form-control border-0 border-bottom p-0 fw-semibold mb-2 rounded-0 bg-transparent" id="ap-coordinador" placeholder="Nombre del coordinador" maxlength="80" autocomplete="off" style="font-size:.8rem">
                                                       <div style="border:1.5px solid #fbd38d;border-radius:6px;background:#fffdf5;overflow:hidden;height:64px">
                                                         <canvas id="ap-sig-coordinador" style="width:100%;height:64px;display:block;touch-action:none;cursor:crosshair"></canvas>
                                                       </div>
@@ -37864,37 +37851,39 @@ FF
                                 <!-- -- CATÁLOGO -- -->
                                 <div class="tab-pane fade" id="pane-mech-catalogo" role="tabpanel">
                                     <div class="card border-0">
-                                        <div class="card-header bg-white border-bottom-0">
+                                        <div class="card-header bg-white border-bottom-0 pt-3">
+                                            <!-- Resumen: se llena desde js/aerocares.js; cada tarjeta abre su catálogo -->
+                                            <div id="mech-cat-resumen" class="mc-resumen"></div>
                                             <ul class="nav nav-tabs card-header-tabs" id="mechCatalogsTabs" role="tablist">
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link active" id="tab-mech-cat-aerocares"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aerocares" type="button"
-                                                        role="tab" aria-selected="true">Aerocares</button>
+                                                        role="tab" aria-selected="true"><i class="fas fa-bus"></i>Aerocares <span class="mc-tab-n" data-n="aerocares"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-operadores"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-operadores" type="button"
-                                                        role="tab" aria-selected="false">Operadores Aerocares</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-id-card"></i>Operadores <span class="mc-tab-n" data-n="operadores"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-posiciones"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-posiciones" type="button"
-                                                        role="tab" aria-selected="false">Posiciones Aerocares</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-map-pin"></i>Posiciones <span class="mc-tab-n" data-n="posiciones"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-aeropuertos"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aeropuertos" type="button"
-                                                        role="tab" aria-selected="false"><i class="fas fa-plane-arrival me-1"></i>Aeropuertos</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-plane-arrival"></i>Aeropuertos <span class="mc-tab-n" data-n="aeropuertos"></span></button>
                                                 </li>
                                                 <li class="nav-item" role="presentation">
                                                     <button class="nav-link" id="tab-mech-cat-aerolineas"
                                                         data-bs-toggle="tab"
                                                         data-bs-target="#subpane-mech-cat-aerolineas" type="button"
-                                                        role="tab" aria-selected="false"><i class="fas fa-plane me-1"></i>Aerolíneas</button>
+                                                        role="tab" aria-selected="false"><i class="fas fa-plane"></i>Aerolíneas <span class="mc-tab-n" data-n="aerolineas"></span></button>
                                                 </li>
                                             </ul>
                                         </div>
@@ -37902,9 +37891,7 @@ FF
                                             <div class="tab-content" id="mechCatalogsTabsContent">
                                                 <!-- Aerocares -->
                                                 <div class="tab-pane fade show active" id="subpane-mech-cat-aerocares" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Aerocares</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Aerocares</h5><small>Unidades registradas para el servicio a aeronaves en posiciones remotas</small></div></div>
                                                     <div id="table-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Aerocares...
@@ -37913,9 +37900,7 @@ FF
                                                 </div>
                                                 <!-- Operadores -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-operadores" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Operadores</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Operadores de aerocares</h5><small>Personal con TIA para operar las unidades · la lista vigente aparece en verde</small></div></div>
                                                     <div id="table-operadores-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Operadores...
@@ -37924,9 +37909,7 @@ FF
                                                 </div>
                                                 <!-- Posiciones -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-posiciones" role="tabpanel">
-                                                    <div class="d-flex justify-content-between mb-3">
-                                                        <h5>Listado de Posiciones</h5>
-                                                    </div>
+                                                    <div class="mc-cab"><div><h5>Posiciones</h5><small>Posiciones atendidas con aerocar · aparecen como sugerencia al capturar una orden</small></div></div>
                                                     <div id="table-posiciones-aerocares-container" class="table-responsive">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando datos de Posiciones...
@@ -37935,11 +37918,12 @@ FF
                                                 </div>
                                                 <!-- Aeropuertos -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-aeropuertos" role="tabpanel">
-                                                    <div class="d-flex justify-content-between align-items-center mb-3">
-                                                        <h5>Catálogo de Aeropuertos</h5>
-                                                        <input type="text" id="mech-cat-aeropuertos-search" class="form-control form-control-sm" placeholder="Buscar IATA, nombre, ciudad..." style="width:220px" oninput="window.mechCatAeropuertosFilter && window.mechCatAeropuertosFilter()">
+                                                    <div class="mc-cab">
+                                                        <div><h5>Aeropuertos</h5><small>Origen y destino de los vuelos atendidos</small></div>
+                                                        <div class="mc-buscar"><i class="fas fa-search"></i>
+                                                            <input type="search" id="mech-cat-aeropuertos-search" class="form-control form-control-sm" placeholder="Buscar IATA, nombre, ciudad…" oninput="window.mechCatAeropuertosFilter && window.mechCatAeropuertosFilter()"></div>
                                                     </div>
-                                                    <div id="table-mech-cat-aeropuertos-container" class="table-responsive" style="max-height:460px;overflow-y:auto">
+                                                    <div id="table-mech-cat-aeropuertos-container">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando aeropuertos...
                                                         </div>
@@ -37947,10 +37931,11 @@ FF
                                                 </div>
                                                 <!-- Aerolíneas de pasajeros -->
                                                 <div class="tab-pane fade" id="subpane-mech-cat-aerolineas" role="tabpanel">
-                                                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                                                        <h5 class="mb-0">Aerolíneas de Pasajeros</h5>
-                                                        <div class="d-flex gap-2 align-items-center">
-                                                            <input type="text" id="mech-cat-aerolineas-search" class="form-control form-control-sm" placeholder="Nombre, IATA, ICAO..." style="width:200px" oninput="window.mechCatAerolineasFilter && window.mechCatAerolineasFilter()">
+                                                    <div class="mc-cab">
+                                                        <div><h5>Aerolíneas de pasajeros</h5><small>Nacionales e internacionales que operan en el AIFA</small></div>
+                                                        <div class="mc-herr">
+                                                            <div class="mc-buscar"><i class="fas fa-search"></i>
+                                                                <input type="search" id="mech-cat-aerolineas-search" class="form-control form-control-sm" placeholder="Nombre, IATA, ICAO…" oninput="window.mechCatAerolineasFilter && window.mechCatAerolineasFilter()"></div>
                                                             <div class="btn-group btn-group-sm">
                                                                 <button class="btn btn-outline-secondary active" id="mech-al-f-all" onclick="window.mechCatAerolineasSetFilter('all',this)">Todas</button>
                                                                 <button class="btn btn-outline-secondary" id="mech-al-f-nac" onclick="window.mechCatAerolineasSetFilter('nacional',this)">Nacional</button>
@@ -37958,7 +37943,7 @@ FF
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <div id="table-mech-cat-aerolineas-container" class="table-responsive" style="max-height:460px;overflow-y:auto">
+                                                    <div id="table-mech-cat-aerolineas-container">
                                                         <div class="text-center py-5 text-muted">
                                                             <i class="fas fa-spinner fa-spin me-2"></i>Cargando aerolíneas...
                                                         </div>
@@ -41914,6 +41899,7 @@ FF
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=20">
+    <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=22"></script>
     <script src="js/email-analisis.js"></script>
@@ -41963,8 +41949,10 @@ FF
     <script src="js/data-manager.js"></script>
     <script src="js/permissions.js?v=20261105-pull"></script>
     <script src="js/admin-ui.js"></script>
-    <script src="js/aerocares.js"></script>
-    <script src="js/abordadores-registro.js"></script>
+    <script src="js/aerocares.js?v=20261130e"></script>
+    <script src="js/firma-grande.js?v=20261130"></script>
+    <script src="js/abordadores-registro.js?v=20261130c"></script>
+    <script src="js/aerocares-colabora.js?v=20261130"></script>
     <script src="js/init-data.js"></script>
     <script src="js/data-management.js"></script>
     <script src="js/parte-ops-export.js?v=20260819-parte-ops-cuadricula"></script>
