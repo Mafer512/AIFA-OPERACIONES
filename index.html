@@ -13187,7 +13187,7 @@ FF
 
                     <!-- -- JAVASCRIPT DE LA SECCIÓN -- -->
                     <script src="js/colaboradores-directory-policy.js?v=20260924a"></script>
-                    <script src="js/combo-bonito.js?v=20261016a"></script>
+                    <script src="js/combo-bonito.js?v=20261130"></script>
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/employee-photo-upload.js?v=20260804"></script>
@@ -37423,8 +37423,10 @@ FF
                                                   </div>
                                                   <div class="col border-end p-2">
                                                     <div style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;margin-bottom:4px">Posición</div>
-                                                    <input type="text" class="form-control border-0 p-0 fw-semibold text-uppercase" id="ao-posicion" placeholder="115B" maxlength="20" autocomplete="off" list="ao-posicion-list">
-                                                    <datalist id="ao-posicion-list"></datalist>
+                                                    <select class="form-select form-select-sm ao-pos-sel" id="ao-posicion" aria-label="Posición">
+                                                      <option value="">Selecciona la posición</option>
+                                                      <option value="__otra" data-cb-siempre="1">Otra posición (escribir)…</option>
+                                                    </select>
                                                   </div>
                                                   <div class="col-auto p-2 d-flex align-items-center">
                                                     <div class="btn-group" role="group">
@@ -41913,7 +41915,7 @@ FF
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=20">
-    <link rel="stylesheet" href="aerocares.css?v=2">
+    <link rel="stylesheet" href="aerocares.css?v=3">
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=22"></script>
     <script src="js/email-analisis.js"></script>
@@ -41963,8 +41965,8 @@ FF
     <script src="js/data-manager.js"></script>
     <script src="js/permissions.js?v=20261105-pull"></script>
     <script src="js/admin-ui.js"></script>
-    <script src="js/aerocares.js?v=20261130c"></script>
-    <script src="js/abordadores-registro.js"></script>
+    <script src="js/aerocares.js?v=20261130d"></script>
+    <script src="js/abordadores-registro.js?v=20261130"></script>
     <script src="js/init-data.js"></script>
     <script src="js/data-management.js"></script>
     <script src="js/parte-ops-export.js?v=20260819-parte-ops-cuadricula"></script>

@@ -196,3 +196,26 @@ body.dark-mode #subpane-mech-cat-aerolineas .btn-group { background: #1e293b; }
 body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn { color: #cbd5e1; }
 body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn.active { background: #334155; color: #fff; }
 .mc-card .min-w-0 { min-width: 0; flex: 1; }
+
+/* ── Orden de servicio Aerocares ──────────────────────────── */
+/* Los ejemplos (placeholder) en gris claro: que no parezca boleta ya llenada. */
+#form-orden-aerocar input::placeholder,
+#form-orden-aerocar textarea::placeholder {
+  color: #b9c3d1 !important; opacity: 1; font-weight: 400 !important; letter-spacing: normal;
+}
+body.dark-mode #form-orden-aerocar input::placeholder,
+body.dark-mode #form-orden-aerocar textarea::placeholder { color: #5b6678 !important; }
+
+/* Combos (aerocar y posición) con el azul de la boleta. */
+#form-orden-aerocar {
+  --cb-acento: #2462af; --cb-acento-sombra: rgba(36, 98, 175, .18); --cb-hover: #93b4e0;
+  --cb-suave: #eaf1fb; --cb-grupo-fondo: #eef4fc; --cb-grupo-texto: #1a3a6b;
+}
+#form-orden-aerocar .ao-aerocar-sel { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) > .cb-btn { font-weight: 700; letter-spacing: .02em; }
+#form-orden-aerocar .cb-wrap:has(> .ao-aerocar-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) { min-height: 34px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn { font-weight: 700; }
+#form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+#form-orden-aerocar .cb-btn.cb-vacio .cb-txt { color: #b9c3d1; }

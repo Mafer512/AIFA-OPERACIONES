@@ -96,11 +96,42 @@
     const AO_TABLE = 'ordenes_servicio_aerocares';
     let aoRowCount = 0;
 
+    // Catálogo de aerocares para el combo de cada renglón: [{ valor, estado }].
+    // null = aún no se carga; [] = no se pudo cargar o está vacío.
+    let aoCatalogo = null;
+
+    const aoEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    /** Opciones del combo de aerocar, agrupadas por estado si el catálogo lo trae. */
+    function aoOpcionesAerocar(valor) {
+        if (aoCatalogo === null) return '<option value="">Cargando aerocares…</option>';
+        if (!aoCatalogo.length) return '<option value="">Sin catálogo de aerocares</option>';
+        const op = a => `<option value="${aoEsc(a.valor)}"${a.valor === valor ? ' selected' : ''}>${aoEsc(a.valor)}</option>`;
+        const grupos = [...new Set(aoCatalogo.map(a => a.estado || ''))];
+        const cuerpo = grupos.length > 1
+            ? grupos.map(g => `<optgroup label="${aoEsc(g || 'Sin estado')}">${aoCatalogo.filter(a => (a.estado || '') === g).map(op).join('')}</optgroup>`).join('')
+            : aoCatalogo.map(op).join('');
+        return `<option value="">Selecciona…</option>${cuerpo}`;
+    }
+
+    function aoMejorarCombo(sel) {
+        if (sel && window.ComboBonito) window.ComboBonito.mejorar(sel);
+    }
+
+    /** Vuelve a llenar los combos de los renglones (al terminar de cargar el catálogo). */
+    function aoRepintarCombosAerocar() {
+        document.querySelectorAll('#ao-operaciones-body select[name="ao-aerocar"]').forEach(sel => {
+            const valor = sel.value;
+            sel.innerHTML = aoOpcionesAerocar(valor);
+            sel.value = valor;
+        });
+    }
+
     function aoMakeRow(idx) {
         const i = idx;
         return `
         <tr id="ao-row-${i}">
-            <td class="ps-2"><input type="text" class="form-control" name="ao-aerocar" list="ao-aerocar-list" placeholder="AIFA-61" maxlength="30" autocomplete="off"></td>
+            <td class="ps-2" style="min-width:170px"><select class="form-select ao-aerocar-sel" name="ao-aerocar" required aria-label="Aerocar">${aoOpcionesAerocar('')}</select></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-sal-edif" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-abordaje" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
             <td><div class="input-group"><input type="text" class="form-control time-24h" name="ao-h-ter-serv" placeholder="HH:MM" maxlength="5" inputmode="numeric" autocomplete="off"><button type="button" class="btn btn-outline-secondary btn-now" tabindex="-1" title="Ahora"><i class="fas fa-clock"></i></button></div></td>
@@ -126,6 +157,32 @@
         if (!tbody) return;
         tbody.insertAdjacentHTML('beforeend', aoMakeRow(aoRowCount));
         initSigPad(`ao-sig-row-${aoRowCount}`);
+        aoMejorarCombo(tbody.querySelector(`#ao-row-${aoRowCount} select[name="ao-aerocar"]`));
+    }
+
+    /** Un renglón con cualquier dato capturado debe llevar su aerocar del catálogo. */
+    function aoValidarAerocares() {
+        const tbody = document.getElementById('ao-operaciones-body');
+        let faltan = 0, conAerocar = 0;
+        tbody?.querySelectorAll('tr').forEach(tr => {
+            const sel = tr.querySelector('[name="ao-aerocar"]');
+            const rowId = tr.id.replace('ao-row-', '');
+            const otros = ['ao-h-sal-edif', 'ao-h-abordaje', 'ao-h-ter-serv', 'ao-pax', 'ao-operador']
+                .some(n => (tr.querySelector(`[name="${n}"]`)?.value || '').trim() !== '') || !!getSigData(`ao-sig-row-${rowId}`);
+            const falta = !sel?.value && otros;
+            sel?.classList.toggle('is-invalid', falta);
+            if (falta) faltan++;
+            if (sel?.value) conAerocar++;
+        });
+        if (faltan) return `Selecciona el aerocar en ${faltan === 1 ? 'el renglón que llenaste' : `los ${faltan} renglones que llenaste`}.`;
+        if (!conAerocar) {
+            const primero = tbody?.querySelector('[name="ao-aerocar"]');
+            primero?.classList.add('is-invalid');
+            return aoCatalogo && !aoCatalogo.length
+                ? 'No se pudo cargar el catálogo de aerocares; recarga la página para poder elegirlo.'
+                : 'Selecciona al menos un aerocar.';
+        }
+        return '';
     }
 
     function aoCollectRows() {
@@ -202,9 +259,15 @@
             showFeedback('ao-form-feedback', 'warning', 'Completa los campos obligatorios: Fecha y No. de Vuelo.');
             return;
         }
-        const operaciones = aoCollectRows();
+        const faltaAerocar = aoValidarAerocares();
+        if (faltaAerocar) {
+            showFeedback('ao-form-feedback', 'warning', faltaAerocar);
+            document.querySelector('#ao-operaciones-body select.is-invalid')?.focus();
+            return;
+        }
+        const operaciones = aoCollectRows().filter(r => r.aerocar);
         if (operaciones.length === 0) {
-            showFeedback('ao-form-feedback', 'warning', 'Agrega al menos un aerocar asignado.');
+            showFeedback('ao-form-feedback', 'warning', 'Selecciona al menos un aerocar.');
             return;
         }
 
@@ -221,7 +284,7 @@
                 tipo_vuelo:        document.querySelector('[name="ao-tipo-vuelo"]:checked')?.value || 'nacional',
                 tipo_operacion:    document.querySelector('[name="ao-tipo-op"]:checked')?.value || 'llegada',
                 base:              document.getElementById('ao-base').value.trim() || null,
-                posicion:          document.getElementById('ao-posicion').value.trim() || null,
+                posicion:          (document.getElementById('ao-posicion').value || '').replace(/^__.*/, '').trim() || null,
                 no_vuelo:          noVuelo,
                 origen_destino:    document.getElementById('ao-origen-destino').value.trim() || null,
                 aerolinea:         document.getElementById('ao-aerolinea').value.trim() || null,
@@ -458,6 +521,15 @@
 
         datalist.dataset.loaded = '1';
         console.log(`[aerocares] datalist filled: ${datalist.options.length} options from column "${actualCol}"`);
+
+        // Combo de cada renglón: valor + estado (si el catálogo tiene columna de estado).
+        const colEstado = cols.find(c => /estado|estatus|status/i.test(c));
+        const vistos = new Set();
+        aoCatalogo = data
+            .map(r => ({ valor: String(r[actualCol] ?? '').trim(), estado: colEstado ? String(r[colEstado] ?? '').trim() : '' }))
+            .filter(a => a.valor && !vistos.has(a.valor) && vistos.add(a.valor))
+            .sort((a, b) => a.valor.localeCompare(b.valor, 'es', { numeric: true }));
+        aoRepintarCombosAerocar();
     }
 
     async function aoLoadAerocarCatalog() {
@@ -491,8 +563,10 @@
                 if (res.error) console.warn(`[aoLoadAerocarCatalog] table ${tbl}:`, res.error.message);
             }
             console.warn('[aoLoadAerocarCatalog] No data found in Aerocares table.');
+            if (aoCatalogo === null) { aoCatalogo = []; aoRepintarCombosAerocar(); }
         } catch (e) {
             console.warn('[aoLoadAerocarCatalog] fetch error:', e);
+            if (aoCatalogo === null) { aoCatalogo = []; aoRepintarCombosAerocar(); }
         }
     }
 
@@ -511,6 +585,29 @@
         form.addEventListener('submit', aoSubmit);
 
         document.getElementById('ao-btn-add-row')?.addEventListener('click', aoAddRow);
+
+        // Al elegir el aerocar se quita la marca de "falta".
+        document.getElementById('ao-operaciones-body')?.addEventListener('change', e => {
+            if (e.target.matches('select[name="ao-aerocar"]') && e.target.value) e.target.classList.remove('is-invalid');
+        });
+
+        // Posición: combo con el catálogo; "Otra posición" usa lo que se escribió en el buscador.
+        const posSel = document.getElementById('ao-posicion');
+        if (posSel && posSel.tagName === 'SELECT') {
+            aoMejorarCombo(posSel);
+            posSel.addEventListener('change', () => {
+                if (posSel.value !== '__otra') return;
+                let texto = (posSel.dataset.cbBuscado || '').trim();
+                if (!texto) texto = (window.prompt('Escribe la posición (p. ej. 115B):') || '').trim();
+                texto = texto.toUpperCase().replace(/[^0-9A-Z -]/g, '').slice(0, 20);
+                if (!texto) { posSel.value = ''; return; }
+                if (![...posSel.options].some(o => o.value === texto)) {
+                    const op = new Option(texto, texto);
+                    posSel.insertBefore(op, posSel.querySelector('option[value="__otra"]'));
+                }
+                posSel.value = texto;
+            });
+        }
 
         document.getElementById('ao-operaciones-body')?.addEventListener('click', e => {
             const btn = e.target.closest('.ao-btn-del-row');

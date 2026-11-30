@@ -372,11 +372,24 @@
         }).filter(r => r.posicion);
     }
 
+    // Combo "Posición" de la orden de aerocares (o datalist, si la página lo trae así).
     function llenarListaPosiciones(rows) {
+        const activas = rows.filter(r => r.activo !== false)
+            .sort((a, b) => a.posicion.localeCompare(b.posicion, 'es', { numeric: true }));
+        const sel = document.getElementById('ao-posicion');
+        if (sel && sel.tagName === 'SELECT') {
+            const valor = sel.value;
+            const propias = [...sel.options].filter(o => o.value && !o.value.startsWith('__') && !activas.some(r => r.posicion === o.value));
+            sel.innerHTML = '<option value="">Selecciona la posición</option>'
+                + activas.map(r => `<option value="${esc(r.posicion)}">${esc(r.posicion)}${r.tipo ? ` · ${esc(String(r.tipo).slice(0, 6))}` : ''}</option>`).join('')
+                + propias.map(o => `<option value="${esc(o.value)}">${esc(o.value)}</option>`).join('')
+                + '<option value="__otra" data-cb-siempre="1">Otra posición (escribir)…</option>';
+            sel.value = valor;
+            return;
+        }
         const dl = document.getElementById('ao-posicion-list');
         if (!dl) return;
-        dl.innerHTML = rows.filter(r => r.activo !== false)
-            .map(r => `<option value="${esc(r.posicion)}">${r.tipo ? esc(r.tipo) : ''}</option>`).join('');
+        dl.innerHTML = activas.map(r => `<option value="${esc(r.posicion)}">${r.tipo ? esc(r.tipo) : ''}</option>`).join('');
     }
 
     function pintarPosiciones() {
