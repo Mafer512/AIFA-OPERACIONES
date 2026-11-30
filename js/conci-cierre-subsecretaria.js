@@ -208,14 +208,25 @@
         });
     }
 
-    async function cargarResumenLote() {
+    // El resumen recorre el lote en la base: al refrescar la tabla se pide a
+    // lo más una vez por minuto (todas las computadoras lo piden). Al abrir el
+    // modal del cierre y después de cerrar se pide siempre.
+    const RESUMEN_VIGENCIA_MS = 60 * 1000;
+    let _resumenLeidoEn = 0;
+
+    async function cargarResumenLote({ siVencido = false } = {}) {
         if (!window.supabaseClient || _cargandoLote) return;
+        if (siVencido && _fijoData && !_errorResumen && Date.now() - _resumenLeidoEn < RESUMEN_VIGENCIA_MS) {
+            renderKpiCards();
+            return;
+        }
         _cargandoLote = true;
         try {
             const { data, error } = await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto');
             if (error) throw error;
             _fijoData = data;
             _errorResumen = '';
+            _resumenLeidoEn = Date.now();
         } catch (err) {
             _errorResumen = err?.message || String(err);
             console.warn('[Cierre Subsecretaría] No se pudo cargar el resumen del lote abierto:', err);
@@ -254,7 +265,7 @@
         // tarjetas se repintan cuando responda (o cuando falle:
         // cargarResumenLote repinta siempre).
         renderKpiCards();
-        cargarResumenLote();
+        cargarResumenLote({ siVencido: true });
     };
 
     // ¿Este manifiesto ya está cerrado? Lo usa "Limpiar registro" (script.js)
