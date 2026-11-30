@@ -303,3 +303,15 @@ body.dark-mode .ao-colab-compartir, body.dark-mode .ao-colab-boleta, body.dark-m
 body.dark-mode .ao-colab-titulo { color: #cbd5e1; }
 body.dark-mode .ao-colab-vivo { background: #064e3b; color: #d1fae5; }
 body.dark-mode .ao-colab-msg { background: #1e293b; color: #cbd5e1; }
+
+/* Folio: consecutivo automático, o escrito a mano. */
+#form-orden-aerocar .ao-folio-in { border-bottom: 2px dashed #c7d3e4 !important; border-radius: 0; background: transparent; cursor: text; }
+#form-orden-aerocar .ao-folio-in:hover { border-bottom-color: #93b4e0 !important; }
+#form-orden-aerocar .ao-folio-in:focus { border-bottom: 2px solid #2462af !important; box-shadow: none; }
+.ao-folio-lado { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ao-folio-modo { font-size: .7rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; white-space: nowrap; }
+.ao-folio-modo.is-manual { background: #fffbeb; color: #92400e; border-color: #fcd34d; }
+.ao-folio-auto { border: 0; background: transparent; padding: 2px 0; color: #2462af; font-size: .74rem; font-weight: 600; }
+.ao-folio-auto:hover { text-decoration: underline; }
+body.dark-mode .ao-folio-modo { background: #064e3b; color: #d1fae5; border-color: #065f46; }
+body.dark-mode .ao-folio-modo.is-manual { background: #451a03; color: #fde68a; border-color: #92400e; }

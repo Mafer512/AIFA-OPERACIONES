@@ -37407,9 +37407,13 @@ FF
                                                       <button type="button" class="btn btn-link p-0 text-secondary btn-now" data-target="ao-h-programada" tabindex="-1"><i class="fas fa-clock"></i></button>
                                                     </div>
                                                   </div>
-                                                  <div class="col-12 col-md-6 p-2 d-flex align-items-center gap-3">
-                                                    <span style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;letter-spacing:.06em">Folio</span>
-                                                    <input type="text" class="form-control border-0 p-0 fw-black text-primary" id="ao-folio" placeholder="AUTO" readonly style="font-size:2.2rem;letter-spacing:.18em;max-width:220px">
+                                                  <div class="col-12 col-md-6 p-2 d-flex align-items-center gap-3 flex-wrap">
+                                                    <label for="ao-folio" class="mb-0" style="font-size:.65rem;font-weight:700;text-transform:uppercase;color:#888;letter-spacing:.06em">Folio</label>
+                                                    <input type="text" class="form-control border-0 p-0 fw-black text-primary ao-folio-in" id="ao-folio" placeholder="------" maxlength="12" inputmode="numeric" autocomplete="off" data-auto="1" aria-describedby="ao-folio-modo" style="font-size:2.2rem;letter-spacing:.18em;max-width:220px">
+                                                    <div class="ao-folio-lado">
+                                                      <span id="ao-folio-modo" class="ao-folio-modo"><i class="fas fa-arrow-up-1-9 me-1"></i>Consecutivo automático</span>
+                                                      <button type="button" class="ao-folio-auto" id="ao-folio-auto" hidden><i class="fas fa-rotate-left me-1"></i>Volver al automático</button>
+                                                    </div>
                                                   </div>
                                                 </div>
                                                 <!-- FILA 2: NAL/INTER/MIXTO | BASE | POSICIÓN | SALIDA/LLEGADA -->
@@ -41918,7 +41922,7 @@ FF
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=20">
-    <link rel="stylesheet" href="aerocares.css?v=4">
+    <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=22"></script>
     <script src="js/email-analisis.js"></script>
@@ -41970,7 +41974,7 @@ FF
     <script src="js/admin-ui.js"></script>
     <script src="js/aerocares.js?v=20261130e"></script>
     <script src="js/firma-grande.js?v=20261130"></script>
-    <script src="js/abordadores-registro.js?v=20261130b"></script>
+    <script src="js/abordadores-registro.js?v=20261130c"></script>
     <script src="js/aerocares-colabora.js?v=20261130"></script>
     <script src="js/init-data.js"></script>
     <script src="js/data-management.js"></script>

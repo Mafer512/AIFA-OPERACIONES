@@ -15,6 +15,17 @@
         return new Date().toISOString().slice(0, 10);
     }
 
+    /** Folio que sigue: el número más alto + 1 (los folios vacíos o "AUTO"
+     *  no cuentan; ordenar el texto en la base los ponía primero). */
+    function siguienteFolioDe(rows) {
+        let max = 0;
+        (rows || []).forEach(r => {
+            const t = String(r?.folio ?? '').trim();
+            if (/^\d{1,12}$/.test(t)) max = Math.max(max, Number(t));
+        });
+        return String(max + 1).padStart(6, '0');
+    }
+
     /** Calculate difference in minutes between two HH:MM strings. Returns null if invalid. */
     function diffMinutes(start, end) {
         if (!start || !end) return null;
@@ -310,7 +321,10 @@
             aoRowCount = 0;
             // Pre-populate 3 empty rows
             aoAddRow(`${g}-1`); aoAddRow(`${g}-2`); aoAddRow(`${g}-3`);
-            document.getElementById('ao-folio').value = '';
+            const folioEl = document.getElementById('ao-folio');
+            folioEl.value = aoFolioSugerido;
+            folioEl.dataset.auto = '1';
+            aoPintarFolioModo();
             document.getElementById('ao-fecha').value = todayISO();
             aoFillCoordinador();
             const fb = document.getElementById('ao-form-feedback');
@@ -451,23 +465,67 @@
         if (hint && llenos.length) hint.textContent = `Se llenó ${llenos.join(' y ')} con la última boleta del vuelo ${vuelo}.`;
     }
 
+    // ── Folio ─────────────────────────────────────────────────────────────
+    // Consecutivo: con db/aerocares_folios.sql lo da la base de datos
+    // (aerocares_folio_sugerido) y, al guardar sin folio escrito a mano, la
+    // base asigna el siguiente, así dos tabletas nunca repiten número. Se
+    // puede escribir uno a mano (p. ej. el de una boleta en papel).
+    let aoFolioSugerido = '';
+    let aoFolioServidor = false;   // la base asigna el folio al guardar
+
+    function aoFolioManual() {
+        const el = document.getElementById('ao-folio');
+        return !!el && el.dataset.auto === '0';
+    }
+
+    function aoPintarFolioModo() {
+        const el = document.getElementById('ao-folio');
+        const modo = document.getElementById('ao-folio-modo');
+        const btn = document.getElementById('ao-folio-auto');
+        const manual = aoFolioManual();
+        if (modo) {
+            modo.classList.toggle('is-manual', manual);
+            modo.innerHTML = manual
+                ? '<i class="fas fa-pen me-1"></i>Escrito a mano'
+                : '<i class="fas fa-arrow-up-1-9 me-1"></i>Consecutivo automático';
+        }
+        if (btn) btn.hidden = !manual || !aoFolioSugerido;
+        if (el) el.title = manual ? 'Folio escrito a mano' : 'Folio consecutivo; tócalo para escribir otro';
+    }
+
+    /** Pone el folio que sigue (si no se escribió uno a mano). */
     async function aoLoadNextFolio() {
+        const el = document.getElementById('ao-folio');
+        if (!el) return;
+        let sug = '';
         try {
             const supabase = await window.ensureSupabaseClient();
-            const { data } = await supabase
-                .from(AO_TABLE)
-                .select('folio')
-                .order('folio', { ascending: false })
-                .limit(1);
-            if (data && data.length) {
-                const last = parseInt(data[0].folio) || 0;
-                document.getElementById('ao-folio').value = String(last + 1).padStart(6, '0');
-            } else {
-                document.getElementById('ao-folio').value = '000001';
+            try {
+                const { data, error } = await supabase.rpc('aerocares_folio_sugerido');
+                if (!error && data) sug = String(data);
+            } catch (_) { /* falta db/aerocares_folios.sql */ }
+            aoFolioServidor = !!sug;
+            if (!sug) {
+                const { data } = await supabase.from(AO_TABLE).select('folio').limit(5000);
+                sug = siguienteFolioDe(data);
             }
         } catch (_) {
-            document.getElementById('ao-folio').value = 'AUTO';
+            aoFolioServidor = false;
         }
+        aoFolioSugerido = sug;
+        if (!aoFolioManual() || !el.value) {
+            el.value = sug;
+            el.dataset.auto = '1';
+        }
+        aoPintarFolioModo();
+    }
+
+    function aoFolioEscrito() {
+        const el = document.getElementById('ao-folio');
+        const limpio = el.value.toUpperCase().replace(/[^0-9A-Z-]/g, '').slice(0, 12);
+        if (limpio !== el.value) el.value = limpio;
+        el.dataset.auto = (!limpio || limpio === aoFolioSugerido) ? '1' : '0';
+        aoPintarFolioModo();
     }
 
     async function aoSubmit(e) {
@@ -490,6 +548,14 @@
             return;
         }
 
+        const folioEl = document.getElementById('ao-folio');
+        const folioManual = aoFolioManual() ? folioEl.value.trim().toUpperCase() : '';
+        if (aoFolioManual() && !/^[0-9A-Z-]{1,12}$/.test(folioManual)) {
+            showFeedback('ao-form-feedback', 'warning', 'El folio sólo lleva números, letras o guion (máximo 12).');
+            folioEl.focus();
+            return;
+        }
+
         setLoadingBtn('ao-btn-guardar', true);
         aoAvisar('guardando');
         let guardada = false;
@@ -499,7 +565,8 @@
             const { data: { user } } = await supabase.auth.getUser();
 
             const payload = {
-                folio:             document.getElementById('ao-folio').value || null,
+                // Automático: la base pone el siguiente (si ya tiene db/aerocares_folios.sql).
+                folio:             folioManual || (aoFolioServidor ? null : (folioEl.value.trim() || null)),
                 fecha:             fecha,
                 h_programada:      document.getElementById('ao-h-programada').value || null,
                 tipo_vuelo:        document.querySelector('[name="ao-tipo-vuelo"]:checked')?.value || 'nacional',
@@ -522,8 +589,14 @@
                 created_by:        user?.id || null,
             };
 
-            const { data: aoInserted, error } = await supabase.from(AO_TABLE).insert([payload]).select('id').single();
-            if (error) throw error;
+            const { data: aoInserted, error } = await supabase.from(AO_TABLE).insert([payload]).select('id, folio').single();
+            if (error) {
+                if (error.code === '23505') {
+                    throw new Error(`el folio ${payload.folio} ya existe. Escribe otro o toca "Volver al automático".`);
+                }
+                throw error;
+            }
+            if (aoInserted?.folio) payload.folio = aoInserted.folio;
 
             // Generar PDF de la boleta y guardarlo en Storage. La orden ya quedó
             // guardada: si el PDF falla no se reporta como error (se duplicaría).
@@ -874,6 +947,19 @@
             aoPonerCampo(document.getElementById(cont?.dataset.para), chip.dataset.v);
         });
         document.getElementById('ao-no-vuelo')?.addEventListener('change', aoAutollenarVuelo);
+        document.getElementById('ao-folio')?.addEventListener('input', aoFolioEscrito);
+        document.getElementById('ao-folio')?.addEventListener('blur', e => {
+            if (e.target.value.trim()) return;
+            e.target.value = aoFolioSugerido;
+            aoFolioEscrito();
+            e.target.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        document.getElementById('ao-folio-auto')?.addEventListener('click', () => {
+            const el = document.getElementById('ao-folio');
+            el.value = aoFolioSugerido;
+            aoFolioEscrito();
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        });
 
         // Todo cambio del formulario se avisa (lo usa el modo "dos tabletas").
         const avisarCampo = e => {
@@ -924,7 +1010,7 @@
     // Claves: "f:<id>" campo del encabezado, "r:<name>" opción (radio),
     // "s:<canvas>" firma del encabezado, "row:<clave>:<name>" campo de un
     // renglón y "row:<clave>:firma" la firma del operador de ese renglón.
-    const AO_CAMPOS = ['ao-fecha', 'ao-h-programada', 'ao-base', 'ao-posicion', 'ao-no-vuelo', 'ao-origen-destino',
+    const AO_CAMPOS = ['ao-folio', 'ao-fecha', 'ao-h-programada', 'ao-base', 'ao-posicion', 'ao-no-vuelo', 'ao-origen-destino',
         'ao-aerolinea', 'ao-matricula', 'ao-h-solicitud', 'ao-h-entrega', 'ao-obs-aerolinea', 'ao-obs-operador',
         'ao-nombre-conformidad', 'ao-coordinador'];
     const AO_RADIOS = ['ao-tipo-vuelo', 'ao-tipo-op'];
@@ -989,6 +1075,10 @@
                 if (el.value === val) return;
                 el.value = val;
                 el.dispatchEvent(new CustomEvent('ao-refrescar'));
+                if (el.id === 'ao-folio') {
+                    el.dataset.auto = (!val || val === aoFolioSugerido) ? '1' : '0';
+                    aoPintarFolioModo();
+                }
             } else if (k.startsWith('r:')) {
                 if (!AO_RADIOS.includes(k.slice(2)) || !/^[a-z_]+$/.test(val)) return;
                 el = document.querySelector(`[name="${k.slice(2)}"][value="${val}"]`);
@@ -1046,7 +1136,7 @@
 
     function aoTieneDatos() {
         const { campos, firmas } = aoEstado();
-        const ignorar = new Set(['f:ao-fecha', 'f:ao-coordinador', 'r:ao-tipo-vuelo', 'r:ao-tipo-op']);
+        const ignorar = new Set(['f:ao-folio', 'f:ao-fecha', 'f:ao-coordinador', 'r:ao-tipo-vuelo', 'r:ao-tipo-op']);
         return Object.entries(campos).some(([k, v]) => !ignorar.has(k) && String(v || '').trim() !== '')
             || Object.values(firmas).some(Boolean);
     }
@@ -1110,17 +1200,8 @@
     async function apLoadNextFolio() {
         try {
             const supabase = await window.ensureSupabaseClient();
-            const { data } = await supabase
-                .from(AP_TABLE)
-                .select('folio')
-                .order('folio', { ascending: false })
-                .limit(1);
-            if (data && data.length) {
-                const last = parseInt(data[0].folio) || 0;
-                document.getElementById('ap-folio').value = String(last + 1).padStart(6, '0');
-            } else {
-                document.getElementById('ap-folio').value = '000001';
-            }
+            const { data } = await supabase.from(AP_TABLE).select('folio').limit(5000);
+            document.getElementById('ap-folio').value = siguienteFolioDe(data);
         } catch (_) {
             document.getElementById('ap-folio').value = 'AUTO';
         }

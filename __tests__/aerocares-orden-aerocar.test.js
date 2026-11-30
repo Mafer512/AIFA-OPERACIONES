@@ -91,7 +91,7 @@ async function pagina(opc = {}) {
     };
     return o;
   };
-  const cliente = { from: q, auth: { getUser: async () => ({ data: { user: { user_metadata: { username: 'cobus' } } } }) }, rpc: async () => ({ data: null, error: null }) };
+  const cliente = { from: q, auth: { getUser: async () => ({ data: { user: { user_metadata: { username: 'cobus' } } } }) }, rpc: async (fn) => (fn === 'aerocares_folio_sugerido' && opc.folioServidor ? { data: opc.folioServidor, error: null } : { data: null, error: { message: 'no existe' } }) };
   if (opc.hub) {
     cliente.channel = (n, cfg) => opc.hub.canal(n, cfg);
     cliente.removeChannel = async (c) => opc.hub.quitar(c);
@@ -332,3 +332,47 @@ test('si las dos tabletas cambian el mismo campo a la vez, ambas terminan con el
   await esperar(50);
   expect(B.w.aerocaresColabora.sesion).toBeNull();
 }, 10000);
+
+async function guardar(T) {
+  const sel = T.d.querySelector('#ao-operaciones-body select[name="ao-aerocar"]');
+  sel.value = 'AIFA-57';
+  T.d.getElementById('ao-no-vuelo').value = '7428';
+  T.d.getElementById('form-orden-aerocar').dispatchEvent(new T.w.Event('submit', { cancelable: true }));
+  for (let i = 0; i < 10; i++) await esperar();
+  return T.inserts.filter(([t]) => t === 'ordenes_servicio_aerocares').map(([, f]) => f[0]);
+}
+
+test('folio: sigue el consecutivo aunque haya folios vacíos o "AUTO" (antes siempre salía 000001)', async () => {
+  const T = await pagina({ historial: [{ folio: 'AUTO' }, { folio: null }, { folio: '000012' }, { folio: '000005' }] });
+  const f = T.d.getElementById('ao-folio');
+  expect(f.readOnly).toBe(false);
+  expect(f.value).toBe('000013');
+  expect(T.d.getElementById('ao-folio-modo').textContent).toContain('automático');
+});
+
+test('folio: con la función de la base, el automático lo asigna la base al guardar', async () => {
+  const T = await pagina({ folioServidor: '000001' });
+  expect(T.d.getElementById('ao-folio').value).toBe('000001');
+  const [p] = await guardar(T);
+  expect(p.folio).toBeNull();
+});
+
+test('folio: se puede escribir a mano y volver al automático', async () => {
+  const T = await pagina({ folioServidor: '000007' });
+  const f = T.d.getElementById('ao-folio');
+  f.value = '4521';
+  f.dispatchEvent(new T.w.Event('input', { bubbles: true }));
+  expect(f.dataset.auto).toBe('0');
+  expect(T.d.getElementById('ao-folio-modo').textContent).toContain('a mano');
+  expect(T.d.getElementById('ao-folio-auto').hidden).toBe(false);
+  const [p] = await guardar(T);
+  expect(p.folio).toBe('4521');
+
+  const T2 = await pagina({ folioServidor: '000007' });
+  const f2 = T2.d.getElementById('ao-folio');
+  f2.value = '99';
+  f2.dispatchEvent(new T2.w.Event('input', { bubbles: true }));
+  T2.d.getElementById('ao-folio-auto').click();
+  expect(f2.value).toBe('000007');
+  expect(f2.dataset.auto).toBe('1');
+});
