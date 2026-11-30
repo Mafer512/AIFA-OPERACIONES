@@ -119,15 +119,32 @@
      * después de "a." y "b." del día y de "A." y "B." de la variación vienen
      * del mensaje original, igual que el espacio sencillo de los demás.
      */
-    function componer({ fechaIso, cifras, anioAnterior }) {
+    /**
+     * `incluir` elige qué va en el mensaje: los dos (el de siempre), sólo
+     * pasajeros o sólo carga —para enviar lo de un cierre mientras falta el
+     * otro—. Con uno solo, sus renglones quedan como a. y b.
+     */
+    function componer({ fechaIso, cifras, anioAnterior }, incluir = { pax: true, carga: true }) {
+        const conPax = incluir.pax !== false;
+        const conCarga = incluir.carga !== false || !conPax;
         const [anio, mes, dia] = fechaIso.split('-').map(Number);
         const renglon = (inciso, etiqueta, c) => `${inciso}${etiqueta}: ${numero(c.total)} `
             + `(${numero(c.nacional)} Nacionales, ${numero(c.internacional)} Internacionales).`;
         const bloque = (alcance, separador) => {
             const c = cifras[alcance];
-            return [
+            const pax = [
                 renglon(`a.${separador}`, 'Pasajeros', c.pax),
-                renglon(`b.${separador}`, 'Operaciones', c.opsPax),
+                renglon(`b.${separador}`, 'Operaciones', c.opsPax)
+            ];
+            if (!conCarga) return pax;
+            if (!conPax) {
+                return [
+                    renglon(`a.${separador}`, 'Carga', c.carga),
+                    renglon(`b.${separador}`, 'Operaciones', c.opsCarga)
+                ];
+            }
+            return [
+                ...pax,
                 '',
                 renglon('c. ', 'Carga', c.carga),
                 renglon('d. ', 'Operaciones', c.opsCarga)
@@ -142,8 +159,12 @@
         // Como en los mensajes enviados: "del 1 de enero al 23 noviembre 2026".
         const periodo = `del 1 de enero al ${dia} ${MES_LARGO[mes - 1].toLowerCase()} ${anio}`;
 
+        const que = conPax && conCarga ? 'carga y pasajeros' : conPax ? 'pasajeros' : 'carga';
+        const variaciones = [];
+        if (conPax) variaciones.push(['Pasajeros', cifras.anio.pax.total, anioAnterior.pax]);
+        if (conCarga) variaciones.push(['Carga', cifras.anio.carga.total, anioAnterior.carga]);
         return [
-            'Se envía la información correspondiente (carga y pasajeros) al:',
+            `Se envía la información correspondiente (${que}) al:`,
             '',
             fechaCorta(fechaIso),
             '',
@@ -163,8 +184,8 @@
             '',
             `Porcentaje de variación en acumulados anuales (${anio - 1} vs ${anio}):`,
             '',
-            `A.\tAcumulado Pasajeros ${periodo}: ${numero(cifras.anio.pax.total)} ${variacion(cifras.anio.pax.total, anioAnterior.pax)}`,
-            `B.\tAcumulado Carga ${periodo}: ${numero(cifras.anio.carga.total)} ${variacion(cifras.anio.carga.total, anioAnterior.carga)}`
+            ...variaciones.map(([etiqueta, actual, previo], i) =>
+                `${'AB'[i]}.\tAcumulado ${etiqueta} ${periodo}: ${numero(actual)} ${variacion(actual, previo)}`)
         ].join('\n');
     }
 
@@ -197,6 +218,37 @@
         return ultimo;
     }
 
+    /* Qué lleva el mensaje: los dos botones junto a "Actualizar". Por omisión
+       los dos (el mensaje de siempre); al menos uno queda prendido. */
+    const incluir = { pax: true, carga: true };
+    const BOTON_TIPO = { pax: 'btn-conci-msg-pax', carga: 'btn-conci-msg-carga' };
+
+    function pintarBotonesTipo(faltan = []) {
+        for (const [clave, id] of Object.entries(BOTON_TIPO)) {
+            const b = el(id);
+            if (!b) continue;
+            b.classList.toggle('active', incluir[clave]);
+            b.setAttribute('aria-pressed', incluir[clave] ? 'true' : 'false');
+            const falta = faltan.includes(clave === 'pax' ? 'pasajeros' : 'carga');
+            b.classList.toggle('conci-msg-falta', falta);
+            b.title = falta
+                ? `Falta el Cierre de Subsecretaría de ${clave === 'pax' ? 'pasajeros' : 'carga'} de esta fecha`
+                : `Incluir ${clave === 'pax' ? 'pasajeros' : 'carga'} en el mensaje`;
+        }
+    }
+
+    function alternarTipo(clave) {
+        const otro = clave === 'pax' ? 'carga' : 'pax';
+        // Apagar el único prendido no deja el mensaje vacío: pasa al otro.
+        if (incluir[clave] && !incluir[otro]) incluir[otro] = true;
+        incluir[clave] = !incluir[clave];
+        pintarBotonesTipo(ultimosFaltantes);
+        recalcular();
+    }
+
+    let ultimosFaltantes = [];
+    let consultaCierres = 0;
+
     /** Vuelve a armar el texto con lo ya leído, para la fecha elegida. */
     function recalcular() {
         const campo = el('conci-msg-fecha');
@@ -204,14 +256,44 @@
         const fecha = campo && campo.value;
         if (!datos || !fecha || !texto) return;
         const resumen = calcular(datos, columnasCarga, fecha);
-        texto.value = componer(resumen);
+        texto.value = componer(resumen, incluir);
         const dia = resumen.cifras.dia;
-        const sinCierre = [dia.pax, dia.opsPax, dia.carga, dia.opsCarga].every(c => !c.total);
-        aviso(sinCierre
+        const cifrasDia = [
+            ...(incluir.pax ? [dia.pax, dia.opsPax] : []),
+            ...(incluir.carga ? [dia.carga, dia.opsCarga] : [])
+        ];
+        const sinCierre = cifrasDia.every(c => !c.total)
             ? `No hay manifiestos con CIERRE SUBSECRETARIA del ${fechaCorta(fecha)}.`
-            : '');
+            : '';
+        aviso(sinCierre);
         const copiar = el('btn-conci-msg-copiar');
         if (copiar) copiar.disabled = false;
+        avisarCierresFaltantes(fecha, sinCierre);
+    }
+
+    /**
+     * Avisa si falta el cierre de pasajeros o el de carga de la fecha. El
+     * mensaje sigue completo (si están los dos botones prendidos): sólo se
+     * avisa, y el botón del que falta se marca en ámbar.
+     */
+    async function avisarCierresFaltantes(fecha, sinCierre) {
+        const modulo = window.conciCierreSubsecretaria;
+        if (!modulo || typeof modulo.cierresDeFecha !== 'function') return;
+        const turno = ++consultaCierres;
+        const cierres = await modulo.cierresDeFecha(fecha);
+        if (turno !== consultaCierres) return;   // ya se pidió otra fecha
+        if (!cierres) { ultimosFaltantes = []; pintarBotonesTipo(); return; }
+        ultimosFaltantes = ['pasajeros', 'carga'].filter(t => !cierres[t]);
+        pintarBotonesTipo(ultimosFaltantes);
+        const tipos = [...(incluir.pax ? ['pasajeros'] : []), ...(incluir.carga ? ['carga'] : [])];
+        const falta = modulo.avisoCierreFaltante(cierres, fecha, tipos);
+        if (!falta) { aviso(sinCierre); return; }
+        const faltanIncluidos = tipos.filter(t => !cierres[t]);
+        const presente = ['pasajeros', 'carga'].find(t => cierres[t]);
+        const sugerencia = faltanIncluidos.length === 1 && presente
+            ? ` Sus cifras del día no están en el mensaje; si quieres enviar sólo lo cerrado, deja prendido únicamente ${presente === 'pasajeros' ? 'Pasajeros' : 'Carga'}.`
+            : '';
+        aviso(`⚠ ${falta}${sugerencia}`);
     }
 
     /**
@@ -324,6 +406,8 @@
         el('btn-conci-enviar-mensaje')?.addEventListener('click', abrir);
         el('btn-conci-msg-copiar')?.addEventListener('click', copiar);
         el('btn-conci-msg-actualizar')?.addEventListener('click', () => preparar({ forzar: true, conservarFecha: true }));
+        el('btn-conci-msg-pax')?.addEventListener('click', () => alternarTipo('pax'));
+        el('btn-conci-msg-carga')?.addEventListener('click', () => alternarTipo('carga'));
         // Cambiar la fecha no vuelve a leer: los manifiestos hasta hoy ya
         // incluyen cualquier cierre anterior.
         el('conci-msg-fecha')?.addEventListener('change', recalcular);
@@ -334,6 +418,7 @@
     });
 
     window.conciMensajeEnvio = {
-        abrir, preparar, copiar, calcular, componer, mismoDiaAnioAnterior, ultimoCierre, conCierre
+        abrir, preparar, copiar, calcular, componer, mismoDiaAnioAnterior, ultimoCierre, conCierre,
+        alternarTipo, incluir
     };
 })();

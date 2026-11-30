@@ -647,7 +647,8 @@ describe('No inventar operaciones: los agregadores respetan el signo', () => {
   test('carga: lee _signo y lo aplica a kilos Y al conteo de operaciones', () => {
     expect(carga).toMatch(/signo: claves\.find\(c => c === '_signo'\) \|\| null/);
     expect(carga).toMatch(/const signo = columnas\.signo \? \(Number\(fila\[columnas\.signo\]\) \|\| 1\) : 1;/);
-    expect(carga).toMatch(/const opDelta = cuentaSiHay\(bruto\) \? signo : 0;/);
+    // La carga mixta (074) suma kilos pero nunca operación.
+    expect(carga).toMatch(/const opDelta = cuentaSiHay\(bruto\) && !esCargaMixta \? signo : 0;/);
     expect(carga).toMatch(/nacKg \*= signo;/);
     expect(carga).toMatch(/intKg \*= signo;/);
     expect(carga).not.toMatch(/\.ops\+\+/);

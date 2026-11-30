@@ -147,6 +147,49 @@
         return filas;
     }
 
+    // Desde qué FECHA de vuelo el cierre de carga toma la carga de los
+    // manifiestos de pasajeros (conciliacion_cierre_config.carga_mixta_desde,
+    // migración 074).
+    const CARGA_MIXTA_DESDE = '2026-11-30';
+
+    /**
+     * La carga mixta que tomará el cierre de carga de las filas de pasajeros
+     * del lote (public._conci_carga_mixta_pendiente, 074): sus kilos como un
+     * renglón de carga sin pasajeros y sin operación (_carga_mixta). No se
+     * toma si el vuelo ya trae su renglón de carga aparte en el lote.
+     */
+    function filasCargaMixta(lote) {
+        const clave = f => [normaliza(f.AEROLINEA), btrim(String(f['# DE VUELO'] ?? '')),
+            normaliza(f['TIPO DE MANIFIESTO']).slice(0, 3), aIso(f.FECHA)].join('|');
+        const conRenglonCarga = new Set(lote
+            .filter(f => !esInformativo(f) && !(numeroSeguro(f['TOTAL PAX']) ?? 0) && kilosDe(f) > 0)
+            .map(clave));
+        const filas = [];
+        for (const f of lote) {
+            if (f.cierre_es_carga_reportado || esInformativo(f)) continue;
+            const fecha = aIso(f.FECHA);
+            if (!fecha || fecha < CARGA_MIXTA_DESDE || conRenglonCarga.has(clave(f))) continue;
+            let nac = numeroSeguro(f['KGS. DE CARGA NACIONAL']) ?? 0;
+            let int = numeroSeguro(f['KGS. DE CARGA INTERNACIONAL']) ?? 0;
+            if (!nac && !int) {
+                const total = numeroSeguro(f['KG DE CARGA TOTAL']) ?? 0;
+                if (esInternacional(f['TIPO DE OPERACIÓN'])) int = total; else nac = total;
+            }
+            if (!nac && !int) continue;
+            filas.push({
+                ...f,
+                'TOTAL PAX': 0,
+                'KGS. DE CARGA NACIONAL': nac,
+                'KGS. DE CARGA INTERNACIONAL': int,
+                'KG DE CARGA TOTAL': String(nac + int),
+                cierre_es_carga_reportado: true,
+                _carga_mixta: true,
+                _uid: uid('K', f.id)
+            });
+        }
+        return filas;
+    }
+
     /** Por qué una fila del lote no suma en el SWEAR ('' si sí suma). */
     function motivoNoCuenta(fila) {
         if (esInformativo(fila)) return 'INFORMATIVO: se cierra, pero no suma';
@@ -237,8 +280,10 @@
             else cuentan.push(fila);
         }
         const filasAjuste = filasDeAjustes(leido.ajustes, fechaCorte);
+        // Carga mixta: sólo si la base ya cierra por tipo (migración 074).
+        const cargaMixta = leido.servidor && leido.servidor.por_tipo ? filasCargaMixta(lote) : [];
         // Como la vista reportable: sin INFORMATIVOS en ningún bloque.
-        const cifras = cifrasDelDia([...lote.filter(f => !esInformativo(f)), ...filasAjuste], fechaCorte, P, C);
+        const cifras = cifrasDelDia([...lote.filter(f => !esInformativo(f)), ...filasAjuste, ...cargaMixta], fechaCorte, P, C);
         // Registros de carga que suman kilos pero no operación (aerolíneas mixtas).
         const cargaConAerolinea = cuentan.filter(f => f.cierre_es_carga_reportado && !vacio(f.AEROLINEA));
         const mixtas = cargaConAerolinea.length
@@ -254,6 +299,7 @@
             ajustes: [...(leido.ajustes || [])].sort((x, y) => Number(x.id) - Number(y.id)),
             cifras,
             mixtas,
+            cargaMixta,
             revisar: revisar(cuentan, rutaOperacion)
         };
     }
@@ -389,6 +435,10 @@
             ['Entran al cierre pero el SWEAR no los cuenta (lista abajo)', a.noCuentan.length]
         ];
         if (a.mixtas) renglones.push(['De la hoja Carga, aerolíneas mixtas: suman kilos, no cuentan como operación', a.mixtas]);
+        if (a.cargaMixta && a.cargaMixta.length) {
+            const kg = a.cargaMixta.reduce((s, f) => s + (Number(f['KGS. DE CARGA NACIONAL']) || 0) + (Number(f['KGS. DE CARGA INTERNACIONAL']) || 0), 0);
+            renglones.push([`De la hoja Pasajeros, con carga (mixta): el cierre de carga toma sus ${kg.toLocaleString('es-MX')} kg, sin operación`, a.cargaMixta.length]);
+        }
         if (a.ajustes.length) renglones.push(['Ajustes autorizados que se aplican en este cierre (hoja Ajustes)', a.ajustes.length]);
         n = escribirTabla(ws, n, ['', 'Cantidad'], renglones);
 
@@ -506,7 +556,7 @@
     }
 
     const api = {
-        clasificar, numeroSeguro, prepararLote, filasDeAjustes, motivoNoCuenta, revisar,
+        clasificar, numeroSeguro, prepararLote, filasDeAjustes, filasCargaMixta, motivoNoCuenta, revisar,
         cifrasDelDia, analizar, leerLote, armarLibro, exportarLoteCierre
     };
     root.ConciExportLoteCierre = api;

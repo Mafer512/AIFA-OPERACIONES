@@ -72,6 +72,11 @@ function cargarModulo() {
   document.dispatchEvent(new window.Event('DOMContentLoaded'));
 }
 
+/** Paso 0 del modal del cierre (074): elige Pasajeros, Carga o Ambos. */
+function elegirTipo(tipo = 'ambos') {
+  document.querySelector(`#modal-conci-cierre-subsecretaria [data-cierre-tipo="${tipo}"]`).click();
+}
+
 /** Espera a que se vacíe la cola de microtareas/temporizadores pendientes. */
 const esperar = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -158,6 +163,7 @@ describe('un solo Cierre de Subsecretaría por fecha', () => {
     window.supabaseClient = falso.cliente;
     cargarModulo();
     window.conciCierreSubsecretaria.abrirModalCierre();
+    elegirTipo();
     await esperar();
     await esperar();
     return falso;
@@ -231,6 +237,7 @@ describe('un solo Cierre de Subsecretaría por fecha', () => {
         : { data: null, error: null }
     ));
     window.conciCierreSubsecretaria.abrirModalCierre();
+    elegirTipo();
     await esperar();
     await esperar();
 
@@ -258,6 +265,7 @@ describe('un solo Cierre de Subsecretaría por fecha', () => {
     window.supabaseClient = falso.cliente;
     cargarModulo();
     window.conciCierreSubsecretaria.abrirModalCierre();
+    elegirTipo();
     await esperar();
 
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
@@ -286,6 +294,7 @@ describe('doble confirmación y contraseña del cierre', () => {
     window.supabaseClient = falso.cliente;
     cargarModulo();
     window.conciCierreSubsecretaria.abrirModalCierre();
+    elegirTipo();
     return falso;
   }
 
@@ -331,10 +340,10 @@ describe('doble confirmación y contraseña del cierre', () => {
     expect(falso.llamadas.signIn[0].email).toBe('usuario@aifa.test');
     const cierres = falso.llamadas.rpc.filter(r => r.nombre === 'conciliacion_cerrar_subsecretaria');
     expect(cierres).toHaveLength(1);
-    // El RPC ya no acepta fecha: no se le manda ningún argumento. Así no hay
-    // nada que un usuario con privilegio de cierre pueda alterar desde
-    // DevTools para fechar un corte en el pasado.
-    expect(cierres[0].params).toBeUndefined();
+    // El RPC no acepta fecha: sólo el tipo de cierre. Así no hay nada que un
+    // usuario con privilegio de cierre pueda alterar desde DevTools para
+    // fechar un corte en el pasado.
+    expect(cierres[0].params).toEqual({ p_tipo: 'ambos' });
   });
 
   test('contraseña incorrecta: no se llama al RPC de cierre y se avisa del error', async () => {
@@ -343,6 +352,7 @@ describe('doble confirmación y contraseña del cierre', () => {
     window.supabaseClient = falso.cliente;
     cargarModulo();
     window.conciCierreSubsecretaria.abrirModalCierre();
+    elegirTipo();
 
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     modal.querySelector('#conci-cierre-continuar').click();

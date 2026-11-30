@@ -299,11 +299,29 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body">
-                    <div id="conci-cierre-paso-1">
+                    <div id="conci-cierre-paso-0">
+                        <p class="mb-2">Fecha de corte <strong id="conci-cierre-fecha-0">—</strong>. ¿Qué cierre desea realizar?</p>
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-outline-primary text-start conci-cierre-tipo" data-cierre-tipo="pasajeros">
+                                <i class="fas fa-users me-2"></i><strong>Pasajeros</strong>
+                                <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-pasajeros"></span>
+                            </button>
+                            <button type="button" class="btn btn-outline-primary text-start conci-cierre-tipo" data-cierre-tipo="carga">
+                                <i class="fas fa-box me-2"></i><strong>Carga</strong>
+                                <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-carga"></span>
+                            </button>
+                            <button type="button" class="btn btn-warning text-start conci-cierre-tipo" data-cierre-tipo="ambos">
+                                <i class="fas fa-layer-group me-2"></i><strong>Ambos</strong>
+                                <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-ambos">Pasajeros y carga con una sola contraseña.</span>
+                            </button>
+                        </div>
+                        <div class="small text-muted mt-2 d-none" id="conci-cierre-tipos-aviso"></div>
+                    </div>
+                    <div id="conci-cierre-paso-1" class="d-none">
                         <div class="alert alert-secondary py-2 px-3 small d-none" id="conci-cierre-ya-cerrado"></div>
-                        <p>Está por realizar el <strong>Cierre de Subsecretaría</strong> con fecha de corte <strong id="conci-cierre-fecha-1">—</strong>.</p>
+                        <p>Está por realizar el <strong>Cierre de Subsecretaría <span id="conci-cierre-tipo-texto"></span></strong> con fecha de corte <strong id="conci-cierre-fecha-1">—</strong>.</p>
                         <p class="small text-muted mb-2" id="conci-cierre-detalle"></p>
-                        <p class="mb-0">Entran <strong>todos</strong> los manifiestos capturados que todavía no se han cerrado, sea cual sea la fecha de operación de cada vuelo. Quedarán cerrados con esa fecha de corte en <em>CIERRE SUBSECRETARIA</em>, y los informes generados no podrán modificarse posteriormente.</p>
+                        <p class="mb-0" id="conci-cierre-alcance">Entran <strong>todos</strong> los manifiestos capturados que todavía no se han cerrado, sea cual sea la fecha de operación de cada vuelo. Quedarán cerrados con esa fecha de corte en <em>CIERRE SUBSECRETARIA</em>, y los informes generados no podrán modificarse posteriormente.</p>
                     </div>
                     <div id="conci-cierre-paso-2" class="d-none">
                         <div class="alert alert-warning py-2 px-3 small mb-3">
@@ -318,13 +336,21 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light border" data-bs-dismiss="modal" id="conci-cierre-cancelar">Cancelar</button>
-                    <button type="button" class="btn btn-warning" id="conci-cierre-continuar">Continuar</button>
+                    <button type="button" class="btn btn-outline-secondary d-none" id="conci-cierre-regresar">Regresar</button>
+                    <button type="button" class="btn btn-warning d-none" id="conci-cierre-continuar">Continuar</button>
                     <button type="button" class="btn btn-danger d-none" id="conci-cierre-confirmar">Confirmar cierre</button>
                 </div>
             </div>
         </div>`;
         document.body.appendChild(modal);
 
+        modal.querySelectorAll('[data-cierre-tipo]').forEach(boton => {
+            boton.addEventListener('click', () => elegirTipoCierre(modal, boton.dataset.cierreTipo));
+        });
+        modal.querySelector('#conci-cierre-regresar').addEventListener('click', () => {
+            resetModalCierre(modal);
+            pintarEstadoModalCierre(modal);
+        });
         modal.querySelector('#conci-cierre-continuar').addEventListener('click', () => {
             modal.querySelector('#conci-cierre-paso-1').classList.add('d-none');
             modal.querySelector('#conci-cierre-paso-2').classList.remove('d-none');
@@ -337,14 +363,70 @@
         return modal;
     }
 
+    /* ── Tipo de cierre (migración 074): pasajeros, carga o ambos ── */
+    const TIPOS_CIERRE = {
+        pasajeros: { texto: 'de pasajeros', nombre: 'Pasajeros' },
+        carga: { texto: 'de carga', nombre: 'Carga' },
+        ambos: { texto: 'de pasajeros y carga', nombre: 'Ambos' }
+    };
+    let _tipoCierre = null;
+
+    /** Lo que dice el resumen del lote para un tipo; null si la base aún no separa por tipo. */
+    function datosDeTipo(tipo) {
+        const por = _fijoData && _fijoData.por_tipo;
+        if (!por) return null;
+        if (tipo === 'ambos') return null;
+        return por[tipo] || null;
+    }
+
+    const separaPorTipo = () => !!(_fijoData && _fijoData.por_tipo);
+
+    function horaDe(instante) {
+        if (!instante) return '';
+        const d = new Date(instante);
+        return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function textoPendiente(tipo, d) {
+        if (!d) return '';
+        const n = Number(d.total_manifiestos) || 0;
+        const aj = Number(d.ajustes_pendientes) || 0;
+        let t = `${fmt(n)} manifiesto(s) pendiente(s)` + (aj ? ` · ${fmt(aj)} ajuste(s)` : '');
+        const mixtos = Number(d.carga_mixta_manifiestos) || 0;
+        if (tipo === 'carga' && mixtos) {
+            t += ` · más la carga de ${fmt(mixtos)} vuelo(s) de pasajeros (${fmt(Math.round(Number(d.carga_mixta_kg) || 0))} kg)`;
+        }
+        return t;
+    }
+
+    function textoYaCerrado(d) {
+        const u = d && d.ultimo_cierre;
+        if (!u) return 'Ya se realizó hoy.';
+        const hora = horaDe(u.cerrado_en);
+        return `Ya se realizó hoy${u.cerrado_por_nombre ? `, por ${u.cerrado_por_nombre}` : ''}${hora ? ` a las ${hora}` : ''}.`;
+    }
+
+    function elegirTipoCierre(modal, tipo) {
+        if (!TIPOS_CIERRE[tipo]) return;
+        _tipoCierre = tipo;
+        modal.querySelector('#conci-cierre-paso-0').classList.add('d-none');
+        modal.querySelector('#conci-cierre-paso-1').classList.remove('d-none');
+        modal.querySelector('#conci-cierre-continuar').classList.remove('d-none');
+        modal.querySelector('#conci-cierre-regresar').classList.remove('d-none');
+        pintarPasoUno(modal);
+    }
+
     function resetModalCierre(modal) {
+        _tipoCierre = null;
         modal.querySelector('#conci-cierre-ya-cerrado')?.classList.add('d-none');
         modal.querySelector('#conci-cierre-continuar').disabled = false;
-        modal.querySelector('#conci-cierre-paso-1').classList.remove('d-none');
+        modal.querySelector('#conci-cierre-paso-0').classList.remove('d-none');
+        modal.querySelector('#conci-cierre-paso-1').classList.add('d-none');
         modal.querySelector('#conci-cierre-paso-2').classList.add('d-none');
         modal.querySelector('#conci-cierre-resultado').classList.add('d-none');
         modal.querySelector('#conci-cierre-resultado').innerHTML = '';
-        modal.querySelector('#conci-cierre-continuar').classList.remove('d-none');
+        modal.querySelector('#conci-cierre-continuar').classList.add('d-none');
+        modal.querySelector('#conci-cierre-regresar').classList.add('d-none');
         modal.querySelector('#conci-cierre-confirmar').classList.add('d-none');
         modal.querySelector('#conci-cierre-password').value = '';
         modal.querySelector('#conci-cierre-msg').innerHTML = '';
@@ -370,23 +452,24 @@
             await reautenticar(password);
 
             msgEl.innerHTML = '<span class="text-muted"><i class="fas fa-spinner fa-spin me-1"></i>Realizando el cierre…</span>';
-            // SIN parámetros. El RPC ya no acepta fecha: la pone el servidor
-            // (el día en curso en México, derivado del mismo instante lógico
-            // del corte). Así no hay nada que enviar desde DevTools para
-            // fechar un cierre en el pasado.
-            const { data, error } = await window.supabaseClient.rpc('conciliacion_cerrar_subsecretaria');
+            // Sólo el TIPO. La fecha no se manda: la pone el servidor (el día
+            // en curso en México, derivado del mismo instante lógico del
+            // corte). Así no hay nada que enviar desde DevTools para fechar un
+            // cierre en el pasado.
+            const tipo = _tipoCierre || 'ambos';
+            let respuesta = await window.supabaseClient.rpc('conciliacion_cerrar_subsecretaria', { p_tipo: tipo });
+            // Base sin la migración 074: el cierre de siempre (ambos).
+            if (respuesta.error && tipo === 'ambos' && funcionNoExiste(respuesta.error)) {
+                respuesta = await window.supabaseClient.rpc('conciliacion_cerrar_subsecretaria');
+            }
+            const { data, error } = respuesta;
             if (error) throw error;
 
-            const ajustes = Number(data.total_ajustes_consumidos) || 0;
             const resEl = modal.querySelector('#conci-cierre-resultado');
             resEl.classList.remove('d-none');
-            resEl.innerHTML = `<div class="alert alert-success py-2 px-3 small mb-0">
-                <i class="fas fa-check-circle me-1"></i>Cierre realizado con fecha <strong>${esc(data.fecha_corte)}</strong>:
-                <strong>${esc(data.total_manifiestos)}</strong> manifiestos quedaron cerrados${ajustes
-                    ? ` y se aplicaron <strong>${esc(ajustes)}</strong> ajuste(s) de cortes anteriores`
-                    : ''}.
-            </div>`;
+            resEl.innerHTML = htmlResultadoCierre(data, tipo);
             modal.querySelector('#conci-cierre-paso-2').classList.add('d-none');
+            modal.querySelector('#conci-cierre-regresar').classList.add('d-none');
             btnConfirmar.classList.add('d-none');
             modal.querySelector('#conci-cierre-cancelar').textContent = 'Cerrar';
 
@@ -406,33 +489,152 @@
         }
     }
 
+    const funcionNoExiste = e => /PGRST202|42883/.test(String(e?.code || ''))
+        || /could not find the function|does not exist/i.test(String(e?.message || ''));
+
+    /** El aviso verde después del cierre, con lo que hizo cada tipo. */
+    function htmlResultadoCierre(data, tipo) {
+        const fecha = esc(data.fecha_corte);
+        const lista = Array.isArray(data.cierres) ? data.cierres.filter(c => c && !c.vacio) : null;
+        if (!lista) {
+            const ajustes = Number(data.total_ajustes_consumidos) || 0;
+            return `<div class="alert alert-success py-2 px-3 small mb-0">
+                <i class="fas fa-check-circle me-1"></i>Cierre realizado con fecha <strong>${fecha}</strong>:
+                <strong>${esc(data.total_manifiestos)}</strong> manifiestos quedaron cerrados${ajustes
+                    ? ` y se aplicaron <strong>${esc(ajustes)}</strong> ajuste(s) de cortes anteriores`
+                    : ''}.
+            </div>`;
+        }
+        const renglones = lista.map(c => {
+            const n = Number(c.total_manifiestos) || 0;
+            const aj = Number(c.total_ajustes_consumidos) || 0;
+            const mixta = Number(c.total_carga_mixta) || 0;
+            const partes = [`<strong>${esc(fmt(n))}</strong> manifiesto(s) cerrado(s)`];
+            if (aj) partes.push(`<strong>${esc(fmt(aj))}</strong> ajuste(s) aplicado(s)`);
+            if (mixta) partes.push(`la carga de <strong>${esc(fmt(mixta))}</strong> vuelo(s) de pasajeros`);
+            return `<li><strong>${esc(TIPOS_CIERRE[c.tipo]?.nombre || c.tipo)}:</strong> ${partes.join(', ')}.</li>`;
+        }).join('');
+        const vacios = data.cierres.filter(c => c && c.vacio).map(c => TIPOS_CIERRE[c.tipo]?.texto || c.tipo);
+        const notaVacios = vacios.length
+            ? `<div class="mt-1">No había nada ${esc(vacios.join(' ni '))} por cerrar: ese cierre no se realizó.</div>`
+            : '';
+        const falta = tipo === 'pasajeros' ? 'carga' : tipo === 'carga' ? 'pasajeros' : null;
+        const notaFalta = falta
+            ? `<div class="mt-1">Falta el Cierre de Subsecretaría ${esc(TIPOS_CIERRE[falta].texto)} de hoy para el mensaje SWEAR completo.</div>`
+            : '';
+        return `<div class="alert alert-success py-2 px-3 small mb-0">
+            <i class="fas fa-check-circle me-1"></i>Cierre ${esc(TIPOS_CIERRE[tipo]?.texto || '')} realizado con fecha <strong>${fecha}</strong>:
+            <ul class="mb-0 ps-3">${renglones}</ul>${notaVacios}${notaFalta}
+        </div>`;
+    }
+
     /**
-     * Vuelca en el paso 1 del modal lo que dice el último resumen del lote: la
-     * fecha DEL CORTE (no la del filtro de la tabla), qué entrará, y —si el
-     * corte de hoy ya se hizo— que sólo se admite uno por fecha y a qué corte
-     * irá lo que quede pendiente. Bloquear "Continuar" ahí es sólo claridad:
-     * quien decide y rechaza sigue siendo la base de datos.
+     * Paso 0: los tres botones con lo que tiene pendiente cada tipo. Un tipo
+     * ya cerrado hoy queda deshabilitado (y Ambos, si cualquiera de los dos
+     * ya se cerró). Es sólo claridad: quien rechaza sigue siendo la base.
      */
     function pintarEstadoModalCierre(modal) {
-        modal.querySelector('#conci-cierre-fecha-1').textContent =
+        modal.querySelector('#conci-cierre-fecha-0').textContent =
             _fijoData?.siguiente_fecha_corte || new Date().toLocaleDateString('es-MX');
 
-        const n = Number(_fijoData?.total_manifiestos) || 0;
-        const ajustes = Number(_fijoData?.ajustes_pendientes) || 0;
+        const aviso = modal.querySelector('#conci-cierre-tipos-aviso');
+        const botones = {};
+        modal.querySelectorAll('[data-cierre-tipo]').forEach(b => { botones[b.dataset.cierreTipo] = b; });
+
+        if (!separaPorTipo()) {
+            // Base sin la migración 074: sólo el cierre de siempre.
+            ['pasajeros', 'carga'].forEach(t => {
+                if (!botones[t]) return;
+                botones[t].disabled = true;
+                modal.querySelector(`#conci-cierre-info-${t}`).textContent = 'Disponible cuando se corra la migración 074 en Supabase.';
+            });
+            if (botones.ambos) {
+                botones.ambos.disabled = false;
+                modal.querySelector('#conci-cierre-info-ambos').textContent = textoPendiente('ambos', {
+                    total_manifiestos: _fijoData?.total_manifiestos, ajustes_pendientes: _fijoData?.ajustes_pendientes
+                }) || 'Pasajeros y carga con una sola contraseña.';
+            }
+            aviso?.classList.add('d-none');
+            return;
+        }
+
+        const hechos = [];
+        for (const t of ['pasajeros', 'carga']) {
+            const d = datosDeTipo(t);
+            const hecho = d?.cierre_de_hoy_realizado === true;
+            if (hecho) hechos.push(t);
+            if (botones[t]) botones[t].disabled = hecho;
+            const info = modal.querySelector(`#conci-cierre-info-${t}`);
+            if (info) info.textContent = hecho ? textoYaCerrado(d) : textoPendiente(t, d);
+        }
+        if (botones.ambos) {
+            botones.ambos.disabled = hechos.length > 0;
+            modal.querySelector('#conci-cierre-info-ambos').textContent = hechos.length
+                ? `No disponible: el cierre ${TIPOS_CIERRE[hechos[0]].texto} ya se realizó hoy.`
+                : 'Pasajeros y carga con una sola contraseña.';
+        }
+        if (aviso) {
+            const texto = hechos.length === 2
+                ? 'Los dos cierres de hoy ya se realizaron. Lo capturado después entrará a los del día siguiente.'
+                : hechos.length === 1
+                    ? `Falta el cierre ${TIPOS_CIERRE[hechos[0] === 'pasajeros' ? 'carga' : 'pasajeros'].texto} de hoy.`
+                    : '';
+            aviso.textContent = texto;
+            aviso.classList.toggle('d-none', !texto);
+        }
+    }
+
+    /**
+     * Paso 1: la fecha DEL CORTE (no la del filtro de la tabla), qué entrará
+     * del tipo elegido y —si ese corte ya se hizo hoy— que sólo se admite uno
+     * por fecha y tipo, y a qué corte irá lo pendiente.
+     */
+    function pintarPasoUno(modal) {
+        const tipo = _tipoCierre || 'ambos';
+        const d = datosDeTipo(tipo);
+        const fuente = d || _fijoData || {};
+        modal.querySelector('#conci-cierre-tipo-texto').textContent = separaPorTipo() ? TIPOS_CIERRE[tipo].texto : '';
+        modal.querySelector('#conci-cierre-fecha-1').textContent =
+            fuente.siguiente_fecha_corte || _fijoData?.siguiente_fecha_corte || new Date().toLocaleDateString('es-MX');
+
+        let n = Number(fuente.total_manifiestos) || 0;
+        let ajustes = Number(fuente.ajustes_pendientes) || 0;
+        let mixtos = tipo === 'carga' ? Number(d?.carga_mixta_manifiestos) || 0 : 0;
+        if (tipo === 'ambos' && separaPorTipo()) {
+            const p = datosDeTipo('pasajeros') || {};
+            const c = datosDeTipo('carga') || {};
+            n = (Number(p.total_manifiestos) || 0) + (Number(c.total_manifiestos) || 0);
+            ajustes = Number(_fijoData?.ajustes_pendientes) || 0;
+            mixtos = Number(c.carga_mixta_manifiestos) || 0;
+        }
         const detalle = modal.querySelector('#conci-cierre-detalle');
         if (detalle) {
             detalle.textContent = `Entrarán al corte ${n} manifiesto(s) capturado(s) y aún no cerrado(s)`
-                + (ajustes ? `, más ${ajustes} ajuste(s) autorizado(s) de cortes anteriores.` : '.');
+                + (ajustes ? `, más ${ajustes} ajuste(s) autorizado(s) de cortes anteriores` : '')
+                + (mixtos ? `, y la carga nacional e internacional de ${mixtos} vuelo(s) de pasajeros (carga mixta)` : '')
+                + '.';
+        }
+        const alcance = modal.querySelector('#conci-cierre-alcance');
+        if (alcance && separaPorTipo()) {
+            const quienes = tipo === 'pasajeros' ? 'de pasajeros' : tipo === 'carga' ? 'de carga' : 'de pasajeros y de carga';
+            alcance.innerHTML = `Entran <strong>todos</strong> los manifiestos ${quienes} capturados que todavía no se han cerrado, sea cual sea la fecha de operación de cada vuelo.`
+                + (tipo !== 'pasajeros'
+                    ? ' La carga que traen los manifiestos de pasajeros (aerolíneas mixtas) se suma a la carga, sin contar como operación de carga.'
+                    : ' Su carga (aerolíneas mixtas) la toma el cierre de carga.')
+                + ' Quedarán cerrados con esa fecha de corte en <em>CIERRE SUBSECRETARIA</em>, y los informes generados no podrán modificarse posteriormente.';
         }
 
-        const yaCerradoHoy = _fijoData?.cierre_de_hoy_realizado === true;
+        const yaCerradoHoy = tipo === 'ambos' && separaPorTipo()
+            ? ['pasajeros', 'carga'].some(t => datosDeTipo(t)?.cierre_de_hoy_realizado === true)
+            : fuente.cierre_de_hoy_realizado === true;
         const aviso = modal.querySelector('#conci-cierre-ya-cerrado');
         if (aviso) {
             aviso.classList.toggle('d-none', !yaCerradoHoy);
             if (yaCerradoHoy) {
-                aviso.textContent = `El Cierre de Subsecretaría del ${_fijoData?.ultimo_cierre?.fecha_corte || 'día de hoy'}`
+                const ultimo = fuente.ultimo_cierre || _fijoData?.ultimo_cierre;
+                aviso.textContent = `El Cierre de Subsecretaría ${separaPorTipo() ? TIPOS_CIERRE[tipo].texto + ' ' : ''}del ${ultimo?.fecha_corte || 'día de hoy'}`
                     + ' ya se realizó, y sólo se admite uno por fecha. Lo capturado después y las correcciones'
-                    + ` autorizadas después entrarán al corte del ${_fijoData?.siguiente_fecha_corte || 'día siguiente'}.`;
+                    + ` autorizadas después entrarán al corte del ${fuente.siguiente_fecha_corte || 'día siguiente'}.`;
             }
         }
         modal.querySelector('#conci-cierre-continuar').disabled = yaCerradoHoy;
@@ -449,7 +651,10 @@
         // El resumen suele estar ya cargado (lo pide cada carga de la tabla),
         // pero si no, se repinta en cuanto responda: el aviso de "ya se cerró
         // hoy" no puede depender de haber abierto antes otra pantalla.
-        cargarResumenLote().then(() => pintarEstadoModalCierre(modal));
+        cargarResumenLote().then(() => {
+            pintarEstadoModalCierre(modal);
+            if (_tipoCierre && !modal.querySelector('#conci-cierre-paso-1').classList.contains('d-none')) pintarPasoUno(modal);
+        });
         bsModal('modal-conci-cierre-subsecretaria')?.show();
     }
 
@@ -828,5 +1033,46 @@
     }
 
     document.addEventListener('DOMContentLoaded', init);
-    window.conciCierreSubsecretaria = { abrirModalCierre, abrirModalCorreccion, abrirModalSolicitudes };
+    /**
+     * Qué cierres hay de una fecha: { pasajeros, carga } con el cierre de cada
+     * tipo o null. Un cierre 'ambos' (anteriores a la migración 074) cuenta
+     * para los dos. Lo usan el mensaje SWEAR y los reportes para avisar si
+     * falta uno. Devuelve null si no se pudo saber (sin conexión o base sin
+     * la columna tipo): entonces nadie avisa de más.
+     */
+    async function cierresDeFecha(fechaIso) {
+        const client = window.supabaseClient;
+        if (!client || typeof client.from !== 'function' || !fechaIso) return null;
+        try {
+            const { data, error } = await client
+                .from('conciliacion_cierres_subsecretaria')
+                .select('id, fecha_corte, tipo, cerrado_por_nombre, cerrado_en')
+                .eq('fecha_corte', fechaIso);
+            if (error) return null;
+            const res = { pasajeros: null, carga: null };
+            for (const c of data || []) {
+                const tipo = c.tipo || 'ambos';
+                if (tipo === 'ambos' || tipo === 'pasajeros') res.pasajeros = res.pasajeros || c;
+                if (tipo === 'ambos' || tipo === 'carga') res.carga = res.carga || c;
+            }
+            return res;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** "Falta el cierre de carga del 30/11/2026." o '' si están los dos (o no se sabe). */
+    function avisoCierreFaltante(cierres, fechaIso, que = ['pasajeros', 'carga']) {
+        if (!cierres) return '';
+        const faltan = que.filter(t => !cierres[t]);
+        if (!faltan.length) return '';
+        const [a, m, d] = String(fechaIso).split('-');
+        const fecha = `${d}/${m}/${a}`;
+        if (faltan.length === 2) return `No hay Cierre de Subsecretaría del ${fecha} (ni de pasajeros ni de carga).`;
+        return `Falta el Cierre de Subsecretaría ${TIPOS_CIERRE[faltan[0]].texto} del ${fecha}.`;
+    }
+
+    window.conciCierreSubsecretaria = {
+        abrirModalCierre, abrirModalCorreccion, abrirModalSolicitudes, cierresDeFecha, avisoCierreFaltante
+    };
 })();

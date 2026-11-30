@@ -127,7 +127,7 @@
         href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Roboto:wght@300;400;500;700&family=Roboto+Mono:wght@400;700&family=Roboto+Condensed:wght@400;500;700&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-    <link rel="stylesheet" href="style.css?v=20261125-mixtas-2">
+    <link rel="stylesheet" href="style.css?v=20261130-cierre-tipo">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
     <link rel="stylesheet" href="admin.css?v=20261012-director-general">
     <link rel="stylesheet" href="miscelanea.css?v=1">
@@ -43004,6 +43004,14 @@ FF
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-conci-msg-actualizar" title="Volver a leer los manifiestos para traer lo último capturado">
                         <i class="fas fa-rotate me-1" aria-hidden="true"></i>Actualizar
                     </button>
+                    <div class="btn-group btn-group-sm conci-msg-tipos" role="group" aria-label="Qué incluye el mensaje">
+                        <button type="button" class="btn btn-outline-primary active" id="btn-conci-msg-pax" aria-pressed="true" title="Incluir pasajeros en el mensaje">
+                            <i class="fas fa-users me-1" aria-hidden="true"></i>Pasajeros
+                        </button>
+                        <button type="button" class="btn btn-outline-primary active" id="btn-conci-msg-carga" aria-pressed="true" title="Incluir carga en el mensaje">
+                            <i class="fas fa-box me-1" aria-hidden="true"></i>Carga
+                        </button>
+                    </div>
                     <span class="conci-msg-estado" id="conci-msg-estado" aria-live="polite"></span>
                 </div>
                 <div class="alert alert-warning py-2 px-3 small d-none" id="conci-msg-aviso" role="status"></div>
@@ -43536,21 +43544,21 @@ FF
 <script src="js/conci-manifiestos-table.js?v=1" defer></script>
 <script src="js/conci-manifiestos-captura.js?v=20260727-v1" defer></script>
 <script src="js/conci-manifiestos-historial.js?v=20260727-insert-chips" defer></script>
-<script src="js/conci-cierre-subsecretaria.js?v=20261125-limpiar-registro" defer></script>
+<script src="js/conci-cierre-subsecretaria.js?v=20261130-cierre-tipo" defer></script>
 <script src="js/conci-alerta-30h.js?v=20260923-alerta30h" defer></script>
 <!-- Reportes de Conciliación (Carga / Pasajeros) -->
 <script src="js/conci-reportes.js?v=20260911-v1" defer></script>
 <script src="js/conci-reportes-edicion.js?v=20261012-director-general" defer></script>
 <!-- Saldos oficiales de los oficios (acumulados del mes, año e histórico) -->
 <script src="js/conci-saldos-oficio.js?v=20261130-oficios-2729" defer></script>
-<script src="js/conci-reportes-pasajeros.js?v=20261125-columnas" defer></script>
+<script src="js/conci-reportes-pasajeros.js?v=20261130-cierre-tipo" defer></script>
 <script src="js/conci-carga-catalogo.js?v=20261130-fly7" defer></script>
 <script src="js/conci-presentacion-carga.js?v=20260911-v1" defer></script>
-<script src="js/conci-reportes-carga.js?v=20261130-fly7" defer></script>
+<script src="js/conci-reportes-carga.js?v=20261130-cierre-tipo" defer></script>
 <!-- Mensaje para WhatsApp o Webex: usa las cifras de los dos reportes de arriba. -->
-<script src="js/conci-mensaje-envio.js?v=20261123-fecha-enero" defer></script>
+<script src="js/conci-mensaje-envio.js?v=20261130-cierre-tipo" defer></script>
 <!-- Exportar Excel › Próximo cierre: el lote del Cierre de Subsecretaría con las cifras del SWEAR. -->
-<script src="js/conci-export-lote-cierre.js?v=20261125-lote" defer></script>
+<script src="js/conci-export-lote-cierre.js?v=20261130-cierre-tipo" defer></script>
 <!-- Importar Excel: botón btn-conci-importar-excel de la barra de Conciliación. -->
 <script src="js/conci-importar-excel.js?v=20260930-boton" defer></script>
 <!-- Informe Estadístico (pestaña Estadística de Conciliación) -->

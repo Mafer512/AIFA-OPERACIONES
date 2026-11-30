@@ -248,7 +248,10 @@
             esAjuste: claves.find(c => c === '_es_ajuste') || null,
             uid: claves.find(c => c === '_uid') || null,
             esCargaReportado: claves.find(c => c === 'cierre_es_carga_reportado') || null,
-            aerolineaReportada: claves.find(c => c === 'cierre_aerolinea_reportada') || null
+            aerolineaReportada: claves.find(c => c === 'cierre_aerolinea_reportada') || null,
+            // Carga mixta (migración 074): kilos de un manifiesto de pasajeros
+            // que tomó un cierre de carga. Suman kilos, nunca operación.
+            cargaMixta: claves.find(c => c === '_carga_mixta') || null
         };
     }
 
@@ -426,7 +429,10 @@
             // un ajuste aplicado. opDelta es el mismo signo, y 0 si la fila no
             // cuenta como operación (sin AEROLINEA), igual que en el libro.
             const signo = columnas.signo ? (Number(fila[columnas.signo]) || 1) : 1;
-            const opDelta = cuentaSiHay(bruto) ? signo : 0;
+            const esCargaMixta = columnas.cargaMixta
+                ? (fila[columnas.cargaMixta] === true || fila[columnas.cargaMixta] === 'true')
+                : false;
+            const opDelta = cuentaSiHay(bruto) && !esCargaMixta ? signo : 0;
             const esAjuste = columnas.esAjuste
                 ? (fila[columnas.esAjuste] === true || fila[columnas.esAjuste] === 'true')
                 : false;
@@ -1391,7 +1397,17 @@
             pintar();
             const pax = ultimo.descartadosPax ? ` · ${entero(ultimo.descartadosPax)} de pasajeros descartados` : '';
             const invalidos = ultimo.invalidos ? ` · ${entero(ultimo.invalidos)} inválidos omitidos` : '';
-            estado(`${entero(ultimo.totalFilas)} manifiestos leídos${pax}${invalidos}`);
+            const leido = `${entero(ultimo.totalFilas)} manifiestos leídos${pax}${invalidos}`;
+            estado(leido);
+            // Sin el Cierre de Subsecretaría de carga de la fecha, el oficio y
+            // la presentación salen sin ese día: se avisa.
+            const modulo = window.conciCierreSubsecretaria;
+            if (modulo && typeof modulo.cierresDeFecha === 'function') {
+                modulo.cierresDeFecha(fechaIso).then(cierres => {
+                    const falta = modulo.avisoCierreFaltante(cierres, fechaIso, ['carga']);
+                    if (falta) estado(`${leido} · ⚠ ${falta}`);
+                });
+            }
         } catch (e) {
             console.error('[Reportes Carga]', e);
             error(`No se pudieron calcular los reportes: ${e.message || e}`);

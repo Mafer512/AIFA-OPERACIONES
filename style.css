@@ -18355,6 +18355,19 @@ body.dark-mode .conci-import-zona {
    background: #15803d;
 }
 
+/* Pasajeros / Carga: el que no tiene cierre en la fecha se marca en ámbar. */
+#modalConciMensaje .conci-msg-tipos .btn.conci-msg-falta {
+   border-color: #d97706;
+   color: #92400e;
+   background: #fef3c7;
+}
+
+#modalConciMensaje .conci-msg-tipos .btn.conci-msg-falta.active {
+   border-color: #d97706;
+   color: #fff;
+   background: #d97706;
+}
+
 body.dark-mode #modalConciMensaje .conci-msg-barra label,
 body.dark-mode #modalConciMensaje .conci-msg-estado,
 body.dark-mode #modalConciMensaje .conci-msg-nota {

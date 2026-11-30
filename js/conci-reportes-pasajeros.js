@@ -978,7 +978,17 @@
             pintar();
                 const carga = ultimo.descartadosCarga ? ` · ${numero(ultimo.descartadosCarga)} de carga descartados` : '';
                 const invalidos = ultimo.invalidos ? ` · ${numero(ultimo.invalidos)} inválidos omitidos` : '';
-                estado(`${numero(ultimo.totalFilas)} manifiestos leídos${carga}${invalidos}`);
+                const leido = `${numero(ultimo.totalFilas)} manifiestos leídos${carga}${invalidos}`;
+                estado(leido);
+                // Sin el Cierre de Subsecretaría de pasajeros de la fecha, el
+                // oficio del día sale sin ese día: se avisa.
+                const modulo = window.conciCierreSubsecretaria;
+                if (modulo && typeof modulo.cierresDeFecha === 'function') {
+                    modulo.cierresDeFecha(fechaIso).then(cierres => {
+                        const falta = modulo.avisoCierreFaltante(cierres, fechaIso, ['pasajeros']);
+                        if (falta) estado(`${leido} · ⚠ ${falta}`);
+                    });
+                }
         } catch (e) {
             console.error('[Reportes Pasajeros]', e);
             error(`No se pudieron calcular los reportes: ${e.message || e}`);
