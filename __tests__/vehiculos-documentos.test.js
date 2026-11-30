@@ -1,13 +1,14 @@
 /**
  * Catálogo de vehículos (Coordinación de Auditoría): Mantenimientos
- * realizados, Verificación vehicular y Mantenimientos programados, cada uno
- * con PDF + fecha e historial.
+ * realizados, Verificación vehicular y Cambio de neumáticos, cada uno con
+ * PDF + fecha e historial. Un PDF equivocado se puede quitar o reemplazar.
  *
  *  · Mantenimientos realizados es UN solo historial: vehiculo_mantenimientos
  *    (el de la ficha y el botón "Mantenimientos"), ahora con PDF
  *    (db/vehiculo_mantenimientos_pdf.sql).
- *  · Verificación y programados viven en vehiculo_documentos
- *    (db/vehiculo_documentos.sql). La verificación es semestral.
+ *  · Verificación y neumáticos viven en vehiculo_documentos
+ *    (db/vehiculo_documentos.sql, db/vehiculo_documentos_neumaticos.sql).
+ *    La verificación es semestral.
  *  · Se ven en la tabla, en la ficha del vehículo y en las tarjetas.
  */
 const fs = require('fs');
@@ -42,7 +43,7 @@ function pagina({ rol = 'admin', docs = [], mants = [], sinTabla = false } = {})
       return new Promise((ok) => { const fr = new w.FileReader(); fr.onload = () => ok(fr.result); fr.readAsArrayBuffer(this); });
     };
   }
-  const log = { subidas: [], inserts: [], borrados: [], deletes: [] };
+  const log = { subidas: [], inserts: [], borrados: [], deletes: [], updates: [] };
   const tablas = {
     vehiculo_documentos: docs.map((d, i) => ({ id: `d${i}`, vehiculo_id: VEH, pdf_path: null, pdf_nombre: null, notas: null, creado_por: null, created_at: `2026-01-0${i + 1}`, ...d })),
     vehiculo_mantenimientos: mants.map((m, i) => ({ id: `m${i}`, vehiculo_id: VEH, tipo: 'Preventivo', descripcion: 'Servicio', pdf_path: null, pdf_nombre: null, proximo_mantenimiento: null, created_at: `2026-01-0${i + 1}`, ...m })),
@@ -52,6 +53,7 @@ function pagina({ rol = 'admin', docs = [], mants = [], sinTabla = false } = {})
     const q = {
       select() { return q; }, order() { return q; }, eq(c, v) { st.filtros.push([c, v]); return q; }, single() { st.uno = true; return q; },
       insert(f) { st.op = 'insert'; st.fila = f; return q; }, delete() { st.op = 'delete'; return q; },
+      update(c) { st.op = 'update'; st.cambios = c; return q; },
       then(ok, ko) {
         return Promise.resolve().then(() => {
           if (nombre === 'catalogo_vehiculos') return { data: [{ id: VEH, codigo_aifa: 'AIFA-01', marca: 'Ford', submarca: 'Ranger', tipo_vehiculo: 'Camioneta', placas: 'NZV4425', estado: 'Activo' }], error: null };
@@ -59,6 +61,7 @@ function pagina({ rol = 'admin', docs = [], mants = [], sinTabla = false } = {})
           const filas = tablas[nombre];
           if (st.op === 'insert') { log.inserts.push([nombre, st.fila]); const r = { id: `nuevo${log.inserts.length}`, created_at: '2026-11-29', ...st.fila }; filas.push(r); return { data: r, error: null }; }
           if (st.op === 'delete') { log.deletes.push([nombre, st.filtros]); return { data: null, error: null }; }
+          if (st.op === 'update') { log.updates.push([nombre, st.cambios, st.filtros]); return { data: null, error: null }; }
           const res = filas.filter((r) => st.filtros.every(([c, v]) => r[c] === v));
           return { data: res.map((r) => ({ ...r })), error: null };
         }).then(ok, ko);
@@ -101,7 +104,8 @@ describe('en la tabla', () => {
   test('las tres columnas van después de Póliza', () => {
     const html = leer('index.html');
     const cab = html.slice(html.indexOf('<th scope="col">Póliza</th>'), html.indexOf('<tbody id="veh-table-body">'));
-    ['Mant. realizados', 'Verificación vehicular', 'Mant. programados'].forEach((t) => expect(cab).toContain(t));
+    ['Mant. realizados', 'Verificación vehicular', 'Cambio de neumáticos'].forEach((t) => expect(cab).toContain(t));
+    expect(cab).not.toContain('programados');
   });
 
   test('mantenimientos realizados salen del historial de siempre, con su PDF', async () => {
@@ -123,13 +127,16 @@ describe('en la tabla', () => {
     expect(vencida.celda('verificacion').textContent).toContain('Vencida');
   });
 
-  test('programados: el próximo, contando el "próximo mantenimiento" sugerido en un servicio', async () => {
-    const p = await abierta({
-      docs: [{ tipo: 'mant_programado', fecha: iso(-40) }, { tipo: 'mant_programado', fecha: iso(120) }],
-      mants: [{ fecha: iso(-30), proximo_mantenimiento: iso(10) }],
-    });
-    expect(p.celda('mant_programado').textContent).toContain('en 10d');
-    expect(p.celda('mant_programado').textContent).toContain('3');
+  test('cambio de neumáticos: el más reciente con su PDF', async () => {
+    const p = await abierta({ docs: [
+      { tipo: 'neumaticos', fecha: '2025-08-01', pdf_path: 'n1.pdf', pdf_nombre: 'llantas-2025.pdf' },
+      { tipo: 'neumaticos', fecha: '2026-10-15', pdf_path: 'n2.pdf', pdf_nombre: 'llantas-2026.pdf' },
+      { tipo: 'mant_programado', fecha: iso(10) },          // los programados anteriores ya no se muestran
+    ] });
+    expect(p.celda('neumaticos').textContent).toContain('15/10/26');
+    expect(p.celda('neumaticos').innerHTML).toContain('llantas-2026.pdf');
+    expect(p.celda('neumaticos').textContent).toContain('2');
+    expect(p.celda('mant_programado')).toBeNull();
   });
 
   test('quien sólo consulta ve los datos pero no puede agregar', async () => {
@@ -177,14 +184,18 @@ describe('verificación vehicular con PDF', () => {
     expect(p.log.inserts).toHaveLength(0);
   });
 
-  test('un mantenimiento programado puede ir sin PDF', async () => {
+  test('el cambio de neumáticos se registra con fecha y PDF', async () => {
     const p = await abierta();
-    p.m.openDocsModal(VEH, 'mant_programado');
-    p.w.document.getElementById('veh-doc-fecha').value = iso(30);
-    p.w.document.getElementById('veh-docs-form').dispatchEvent(new p.w.Event('submit', { cancelable: true }));
+    p.m.openDocsModal(VEH, 'neumaticos');
+    const d = p.w.document;
+    d.getElementById('veh-doc-fecha').value = iso(-1);
+    p.ponerArchivo('veh-doc-pdf', p.pdf('factura llantas.pdf'));
+    d.getElementById('veh-doc-notas').value = '4 llantas 265/70R16';
+    d.getElementById('veh-docs-form').dispatchEvent(new p.w.Event('submit', { cancelable: true }));
     await p.listo();
-    expect(p.log.subidas).toHaveLength(0);
-    expect(p.log.inserts[0][1]).toMatchObject({ tipo: 'mant_programado', fecha: iso(30), pdf_path: null });
+    expect(p.log.subidas[0].ruta).toMatch(new RegExp(`^documentos/${VEH}/neumaticos/\\d+-factura_llantas\\.pdf$`));
+    expect(p.log.inserts[0]).toEqual(['vehiculo_documentos', expect.objectContaining({ tipo: 'neumaticos', fecha: iso(-1), notas: '4 llantas 265/70R16' })]);
+    expect(p.celda('neumaticos').innerHTML).toContain('factura llantas.pdf');
   });
 
   test('eliminar quita el registro y su PDF', async () => {
@@ -213,7 +224,6 @@ describe('mantenimiento realizado con PDF', () => {
     expect(p.log.subidas[0].ruta).toMatch(new RegExp(`^documentos/${VEH}/mant_realizado/\\d+-orden_de_servicio\\.pdf$`));
     expect(p.log.inserts[0]).toEqual(['vehiculo_mantenimientos', expect.objectContaining({ descripcion: 'Cambio de aceite y filtros', pdf_nombre: 'orden de servicio.pdf', proximo_mantenimiento: iso(90) })]);
     expect(p.celda('mant_realizado').innerHTML).toContain('orden de servicio.pdf');
-    expect(p.celda('mant_programado').textContent).toContain('en 90d');   // su "próximo" ya cuenta como programado
   });
 
   test('un PDF falso no se sube', async () => {
@@ -240,7 +250,7 @@ describe('en la ficha y las tarjetas', () => {
     expect(body.textContent).toContain('Verificación vehicular');
     expect(body.textContent).toContain('Vigente');
     expect(body.textContent).toContain('Registrar verificación');
-    expect(body.textContent).toContain('Mantenimientos programados');
+    expect(body.textContent).toContain('Cambio de neumáticos');
     expect(p.w.document.getElementById('veh-mant-list').innerHTML).toContain('afinacion.pdf');
   });
 
@@ -265,4 +275,63 @@ test('el SQL pasa los PDF de mantenimiento a un solo historial', () => {
   expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS pdf_path/);
   expect(sql).toMatch(/INSERT INTO public\.vehiculo_mantenimientos[\s\S]*WHERE d\.tipo = 'mant_realizado'/);
   expect(sql).toMatch(/DELETE FROM public\.vehiculo_documentos d\s+WHERE d\.tipo = 'mant_realizado'/);
+});
+
+describe('un PDF equivocado se corrige sin borrar el registro', () => {
+  const entrada = (p, f) => ({ files: [f], value: 'x' });
+
+  test('quitar el PDF de una verificación deja la fecha y borra el archivo', async () => {
+    const p = await abierta({ docs: [{ tipo: 'verificacion', fecha: iso(-10), pdf_path: `documentos/${VEH}/verificacion/1-mal.pdf`, pdf_nombre: 'el-que-no-era.pdf' }] });
+    p.m.openDocsModal(VEH, 'verificacion');
+    expect(p.w.document.getElementById('veh-docs-list').innerHTML).toContain(`removePdf('doc','d0')`);
+    await p.m.removePdf('doc', 'd0');
+    expect(p.log.updates[0]).toEqual(['vehiculo_documentos', { pdf_path: null, pdf_nombre: null }, [['id', 'd0']]]);
+    expect(p.log.borrados[0]).toEqual([`documentos/${VEH}/verificacion/1-mal.pdf`]);
+    expect(p.log.deletes).toHaveLength(0);                       // el registro se queda
+    expect(p.celda('verificacion').innerHTML).not.toContain('el-que-no-era.pdf');
+    expect(p.w.document.getElementById('veh-docs-list').innerHTML).toContain(`attachPdf('doc','d0'`);  // y se puede adjuntar el bueno
+  });
+
+  test('reemplazar sube el nuevo y borra el anterior', async () => {
+    const p = await abierta({ docs: [{ tipo: 'neumaticos', fecha: iso(-10), pdf_path: `documentos/${VEH}/neumaticos/1-mal.pdf`, pdf_nombre: 'mal.pdf' }] });
+    await p.m.attachPdf('doc', 'd0', entrada(p, p.pdf('bueno.pdf')));
+    await p.listo();
+    expect(p.log.subidas[0].ruta).toMatch(new RegExp(`^documentos/${VEH}/neumaticos/\\d+-bueno\\.pdf$`));
+    expect(p.log.updates[0][1]).toMatchObject({ pdf_nombre: 'bueno.pdf' });
+    expect(p.log.borrados[0]).toEqual([`documentos/${VEH}/neumaticos/1-mal.pdf`]);
+    expect(p.celda('neumaticos').innerHTML).toContain('bueno.pdf');
+  });
+
+  test('a un mantenimiento sin PDF se le adjunta después, y también se le puede quitar', async () => {
+    const p = await abierta({ mants: [{ fecha: '2026-09-02', descripcion: 'Afinación' }] });
+    await p.m.attachPdf('mant', 'm0', entrada(p, p.pdf('afinacion.pdf')));
+    await p.listo();
+    expect(p.log.updates[0][0]).toBe('vehiculo_mantenimientos');
+    expect(p.log.subidas[0].ruta).toMatch(new RegExp(`^documentos/${VEH}/mant_realizado/`));
+    expect(p.celda('mant_realizado').innerHTML).toContain('afinacion.pdf');
+    await p.m.removePdf('mant', 'm0');
+    expect(p.log.updates[1]).toEqual(['vehiculo_mantenimientos', { pdf_path: null, pdf_nombre: null }, [['id', 'm0']]]);
+    expect(p.celda('mant_realizado').innerHTML).not.toContain('afinacion.pdf');
+  });
+
+  test('un archivo que no es PDF no reemplaza al bueno', async () => {
+    const p = await abierta({ docs: [{ tipo: 'verificacion', fecha: iso(-10), pdf_path: 'documentos/x/verificacion/1-b.pdf', pdf_nombre: 'b.pdf' }] });
+    await p.m.attachPdf('doc', 'd0', entrada(p, p.pdf('x.pdf', 'MZ nada')));
+    expect(p.log.subidas).toHaveLength(0);
+    expect(p.log.updates).toHaveLength(0);
+  });
+
+  test('quien sólo consulta no ve los botones para cambiar PDF', async () => {
+    const p = await abierta({ rol: 'viewer', docs: [{ tipo: 'verificacion', fecha: iso(-10), pdf_path: 'p.pdf', pdf_nombre: 'b.pdf' }] });
+    p.m.openDocsModal(VEH, 'verificacion');
+    const html = p.w.document.getElementById('veh-docs-list').innerHTML;
+    expect(html).not.toContain('removePdf');
+    expect(html).not.toContain('attachPdf');
+  });
+});
+
+test('el SQL agrega neumáticos y deja quitar el PDF', () => {
+  const sql = leer('db/vehiculo_documentos_neumaticos.sql');
+  expect(sql).toMatch(/'neumaticos'\)\);/);
+  expect(sql).toMatch(/DROP CONSTRAINT IF EXISTS veh_docs_pdf_chk;/);
 });
