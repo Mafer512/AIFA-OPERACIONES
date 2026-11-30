@@ -121,6 +121,57 @@
 .op-sec { font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mc-gris); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
 .op-sec::after { content: ""; flex: 1; height: 1px; background: var(--mc-borde); }
 
+/* ── Tarjetas de catálogo (Aerocares, Aeropuertos, Aerolíneas) ── */
+.mc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mc-cards--compactas { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mc-card {
+  background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-left: 5px solid #2462af; border-radius: 14px;
+  padding: 13px 14px; display: flex; flex-direction: column; gap: 10px; transition: box-shadow .12s, transform .12s;
+}
+.mc-card:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.mc-card--ok { border-left-color: var(--mc-verde); }
+.mc-card--warn { border-left-color: #f59e0b; }
+.mc-card--bad { border-left-color: #ef4444; }
+.mc-card--info { border-left-color: #2462af; }
+.mc-card--neutral { border-left-color: #94a3b8; }
+.mc-card__cab { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mc-card__ico { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; background: var(--c, #2462af); }
+.mc-card__tit { font-weight: 800; color: var(--mc-texto); line-height: 1.2; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mc-card__sub { font-size: .76rem; color: var(--mc-gris); margin-top: 2px; }
+.mc-card__cab .mc-pill { margin-left: auto; }
+.mc-card__datos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 0; }
+.mc-card__datos dt { font-size: .66rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--mc-gris); }
+.mc-card__datos dd { margin: 0; font-size: .84rem; color: var(--mc-texto); overflow-wrap: anywhere; }
+.mc-card__pie { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-nota { font-size: .78rem; color: var(--mc-gris); margin-top: 10px; }
+.mc-pill.info { background: #dbeafe; color: #1d4ed8; }
+.apt-iata {
+  flex: none; min-width: 54px; height: 44px; border-radius: 12px; display: grid; place-items: center; padding: 0 8px;
+  font-family: 'Roboto Mono', ui-monospace, monospace; font-weight: 800; font-size: 1.05rem; letter-spacing: .06em;
+  color: #fff; background: linear-gradient(135deg, #0e7490, #0891b2);
+}
+.al-logo { width: 54px; height: 44px; flex: none; border-radius: 12px; background: #fff; border: 1px solid var(--mc-borde); display: grid; place-items: center; overflow: hidden; color: #ea580c; }
+.al-logo img { max-width: 44px; max-height: 30px; object-fit: contain; }
+
+/* ── Posiciones ───────────────────────────────────────────── */
+.pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pos-tile {
+  position: relative; background: var(--mc-fondo); border: 1px solid var(--mc-borde); border-radius: 14px; padding: 14px 12px 12px;
+  text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; transition: box-shadow .12s, transform .12s;
+  overflow: hidden;
+}
+.pos-tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+.pos-tile:hover { box-shadow: 0 8px 22px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+.pos-tile__ico { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #ede9fe; color: #7c3aed; font-size: .9rem; }
+.pos-tile__cod { font-family: 'Roboto Mono', ui-monospace, monospace; font-size: 1.5rem; font-weight: 800; letter-spacing: .04em; color: var(--mc-texto); line-height: 1; }
+.pos-tile__extra { font-size: .72rem; color: var(--mc-gris); line-height: 1.35; }
+.pos-tile__extra span { font-weight: 700; }
+
+/* Filtro de aerolíneas con el mismo estilo de segmentos */
+#subpane-mech-cat-aerolineas .btn-group { background: #f1f5f9; border-radius: 999px; padding: 3px; gap: 2px; }
+#subpane-mech-cat-aerolineas .btn-group .btn { border: 0 !important; border-radius: 999px !important; font-weight: 600; color: #475569; background: transparent; }
+#subpane-mech-cat-aerolineas .btn-group .btn.active { background: #fff; color: var(--mc-azul); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
 @media (max-width: 1199.98px) { .mc-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767.98px) {
   .mc-resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -139,3 +190,9 @@ body.dark-mode .mc-tabla tbody td { border-bottom-color: #1e293b; }
 body.dark-mode .mc-tabla tbody tr:hover td { background: #16233a; }
 body.dark-mode .mc-seg button.is-on { background: #334155; color: #fff; }
 body.dark-mode #mechCatalogsTabs .nav-link { color: #cbd5e1; }
+body.dark-mode .pos-tile__ico { background: rgba(124, 58, 237, .2); }
+body.dark-mode .al-logo { background: #e2e8f0; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group { background: #1e293b; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn { color: #cbd5e1; }
+body.dark-mode #subpane-mech-cat-aerolineas .btn-group .btn.active { background: #334155; color: #fff; }
+.mc-card .min-w-0 { min-width: 0; flex: 1; }
