@@ -219,3 +219,87 @@ body.dark-mode #form-orden-aerocar textarea::placeholder { color: #5b6678 !impor
 #form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn { font-weight: 700; }
 #form-orden-aerocar .cb-wrap:has(> .ao-pos-sel) > .cb-btn.cb-vacio { font-weight: 400; }
 #form-orden-aerocar .cb-btn.cb-vacio .cb-txt { color: #b9c3d1; }
+#form-orden-aerocar .ao-oper-sel { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) { min-height: 42px; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) > .cb-btn { font-weight: 600; font-size: .9rem; }
+#form-orden-aerocar .cb-wrap:has(> .ao-oper-sel) > .cb-btn.cb-vacio { font-weight: 400; }
+
+/* Accesos rápidos: lo más usado, a un toque. */
+.ao-accesos { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.ao-chip {
+  min-height: 30px; padding: 2px 11px; border-radius: 999px; border: 1px solid #cfdcf0; background: #f3f7fd;
+  color: #1a3a6b; font-size: .74rem; font-weight: 700; letter-spacing: .02em; line-height: 1.1; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; transition: background .12s, border-color .12s, transform .08s;
+}
+.ao-chip:hover { background: #e4eefb; border-color: #93b4e0; }
+.ao-chip:active { transform: scale(.96); }
+.ao-chip.is-on { background: #2462af; border-color: #2462af; color: #fff; }
+.ao-vuelo-hint { font-size: .66rem; color: #2462af; line-height: 1.3; margin-top: 3px; }
+.ao-vuelo-hint:empty { display: none; }
+body.dark-mode .ao-chip { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+body.dark-mode .ao-chip.is-on { background: #2462af; border-color: #2462af; color: #fff; }
+
+/* Recuadros de firma: se tocan y abre la firma grande. */
+.sig-caja { position: relative; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.sig-caja:hover, .sig-caja:focus-visible { outline: 0; border-color: #2462af !important; box-shadow: 0 0 0 .2rem rgba(36, 98, 175, .15); }
+.sig-caja[data-vacia="1"]::after {
+  content: "✍  Toca para firmar"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #94a3b8; font-size: .78rem; font-weight: 600; pointer-events: none;
+}
+#ao-operaciones-body .sig-caja[data-vacia="1"]::after { content: "✍ Firmar"; font-size: .72rem; }
+
+/* Lo que llega de la otra tableta se ilumina un momento. */
+@keyframes ao-remoto { 0% { box-shadow: 0 0 0 .25rem rgba(16, 185, 129, .45); background-color: #ecfdf5; } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+.ao-remoto { animation: ao-remoto 1.5s ease-out; }
+
+/* Dos tabletas en la misma boleta. */
+.ao-colab-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .12); color: #fff; font-size: .78rem; font-weight: 700;
+  letter-spacing: .02em; white-space: nowrap; transition: background .15s;
+}
+.ao-colab-btn:hover, .ao-colab-btn[aria-expanded="true"] { background: rgba(255, 255, 255, .24); }
+.ao-colab-btn.is-vivo { background: #10b981; border-color: #10b981; }
+.ao-colab-btn.is-vivo::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: ao-latido 1.6s infinite; }
+@media (max-width: 575.98px) { .ao-colab-btn-txt { display: none; } }
+@keyframes ao-latido { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+#ao-colab:not([hidden]) { border-bottom: 1px solid #dbe4f0; }
+.ao-colab-vivo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 14px; background: #ecfdf5; color: #065f46; font-size: .85rem; }
+.ao-colab-vivo.is-caido { background: #fffbeb; color: #92400e; }
+.ao-colab-punto { width: 10px; height: 10px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 4px rgba(16, 185, 129, .2); animation: ao-latido 1.6s infinite; }
+.ao-colab-vivo.is-caido .ao-colab-punto { background: #f59e0b; box-shadow: 0 0 0 4px rgba(245, 158, 11, .2); }
+.ao-colab-codigo { font-size: 1.05rem; font-weight: 800; letter-spacing: .22em; padding: 1px 10px; border-radius: 8px; background: #fff; border: 1px solid #a7f3d0; color: #047857; }
+.ao-colab-estado { color: inherit; opacity: .85; }
+.ao-colab-salir { margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; font-weight: 600; font-size: .8rem; }
+.ao-colab-panel { padding: 12px 14px 14px; background: #f6f9fe; }
+.ao-colab-titulo { display: flex; align-items: center; justify-content: space-between; font-weight: 700; color: #1a3a6b; margin-bottom: 10px; }
+.ao-colab-x { width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: #64748b; font-size: 1.4rem; line-height: 1; }
+.ao-colab-x:hover { background: #e2e8f0; }
+.ao-colab-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.ao-colab-col { display: flex; flex-direction: column; gap: 8px; }
+.ao-colab-paso { font-size: .66rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #64748b; }
+.ao-colab-compartir, .ao-colab-boleta {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid #cfdcf0; background: #fff; color: #0f172a; transition: border-color .15s, box-shadow .15s;
+}
+.ao-colab-compartir:hover, .ao-colab-boleta:hover { border-color: #2462af; box-shadow: 0 6px 18px -10px rgba(36, 98, 175, .55); }
+.ao-colab-compartir > i { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #2462af; color: #fff; font-size: 1.05rem; }
+.ao-colab-compartir b, .ao-colab-boleta b { display: block; font-size: .92rem; }
+.ao-colab-compartir small, .ao-colab-boleta small { display: block; color: #64748b; font-size: .74rem; }
+.ao-colab-lista { display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+.ao-colab-boleta-cod { flex: none; font-weight: 800; letter-spacing: .15em; font-size: .95rem; padding: 6px 9px; border-radius: 10px; background: #eaf1fb; color: #1a3a6b; }
+.ao-colab-boleta-txt { flex: 1; min-width: 0; }
+.ao-colab-boleta-ir { flex: none; color: #2462af; font-weight: 700; font-size: .8rem; }
+.ao-colab-nada { padding: 12px; border: 1px dashed #cbd5e1; border-radius: 12px; color: #64748b; font-size: .82rem; text-align: center; background: #fff; }
+.ao-colab-cod { display: flex; gap: 6px; }
+.ao-colab-cod input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid #cbd5e1; font-size: 1.1rem; font-weight: 700; letter-spacing: .3em; text-align: center; }
+.ao-colab-cod input::placeholder { letter-spacing: normal; font-weight: 400; }
+.ao-colab-cod input:focus { outline: 0; border-color: #2462af; box-shadow: 0 0 0 .2rem rgba(36, 98, 175, .15); }
+.ao-colab-cod button { height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: #2462af; color: #fff; font-weight: 700; }
+.ao-colab-msg { padding: 7px 14px; font-size: .8rem; color: #1a3a6b; background: #eef4fc; }
+body.dark-mode .ao-colab-panel { background: #0f172a; }
+body.dark-mode .ao-colab-compartir, body.dark-mode .ao-colab-boleta, body.dark-mode .ao-colab-nada { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+body.dark-mode .ao-colab-titulo { color: #cbd5e1; }
+body.dark-mode .ao-colab-vivo { background: #064e3b; color: #d1fae5; }
+body.dark-mode .ao-colab-msg { background: #1e293b; color: #cbd5e1; }

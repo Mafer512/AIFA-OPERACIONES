@@ -801,6 +801,14 @@
             }
         });
 
+        // Valor puesto desde un acceso rápido o desde la otra tableta: sólo la ficha, sin lista.
+        input.addEventListener('ao-refrescar', async () => {
+            const q = input.value.trim().toUpperCase();
+            if (!q) { showInfo(null); return; }
+            const data = await getAirlineData();
+            showInfo(data.find(a => (a.icao || a.iata)?.toUpperCase() === q) || null);
+        });
+
         input.addEventListener('blur',    () => setTimeout(() => { dropdown.style.display = 'none'; }, 150));
         input.addEventListener('keydown', e => { if (e.key === 'Escape') dropdown.style.display = 'none'; });
     };
@@ -881,6 +889,13 @@
             } else {
                 showInfo(null);
             }
+        });
+
+        input.addEventListener('ao-refrescar', async () => {
+            const q = input.value.trim().toUpperCase();
+            if (!q) { showInfo(null); return; }
+            await loadAirportData();
+            showInfo((window._aeropuertosData || []).find(r => r.iata?.toUpperCase() === q) || null);
         });
 
         input.addEventListener('blur',    () => setTimeout(() => { dropdown.style.display = 'none'; }, 150));
