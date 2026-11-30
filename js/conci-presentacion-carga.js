@@ -29,7 +29,7 @@
             tops: [1.968, 3.093, 4.218, 5.339, 6.464], logoAlto: 0.48, puntos: 9 },
         4: { columnas: [0.366, 2.742, 5.121, 7.502], primerRenglon: 2, ancho: 2.128, alto: 0.510,
             tops: [1.921, 3.053, 4.185, 5.314, 6.447], logoAlto: 0.48, puntos: 9 },
-        5: { columnas: [0.336, 2.720, 5.106, 7.495], primerRenglon: 2, ancho: 2.135, alto: 0.509,
+        5: { columnas: [0.336, 2.720, 5.106, 7.495], primerRenglon: 3, ancho: 2.135, alto: 0.509,
             tops: [1.966, 3.195, 4.327, 5.463, 6.599], logoAlto: 0.48, puntos: 9 },
         6: { columnas: [0.519, 3.622, 6.734], primerRenglon: 3, ancho: 2.787, alto: 0.667,
             tops: [3.238, 4.718], logoAlto: 0.60, puntos: 12 }

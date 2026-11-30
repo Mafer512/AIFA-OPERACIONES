@@ -377,14 +377,14 @@ describe('Hoja 2 y la presentación, con el template', () => {
 
   test('las tarjetas de la baraja llevan un logotipo cada una', () => {
     const salida = pintar('presentacion');
-    expect(salida.querySelectorAll('.cp-card')).toHaveLength(59);
-    expect(salida.querySelectorAll('.cp-logo img')).toHaveLength(59);
+    expect(salida.querySelectorAll('.cp-card')).toHaveLength(60);
+    expect(salida.querySelectorAll('.cp-logo img')).toHaveLength(60);
   });
 
   test('Hoja 2 son las mismas tarjetas, en los cuatro grupos, con logotipo', () => {
     const salida = pintar('hoja2');
     expect(salida.querySelectorAll('.cc-grupo')).toHaveLength(4);
-    expect(salida.querySelectorAll('.cc-tarjeta')).toHaveLength(59);
+    expect(salida.querySelectorAll('.cc-tarjeta')).toHaveLength(60);
     const estafeta = [...salida.querySelectorAll('.cc-tarjeta')].find(t => t.title === 'ESTAFETA');
     expect(estafeta.querySelector('img').getAttribute('src')).toBe('images/presentacion-carga/logos/estafeta.png');
     expect(estafeta.textContent).toContain('1,709.34');

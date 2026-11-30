@@ -60,12 +60,20 @@ describe('el catálogo de la presentación', () => {
     expect(C.conteos()).toEqual({ regular: 18, fletamento: 37, mixta: 5 });
   });
 
-  test('cada aerolínea sale en una sola tarjeta, salvo FLY 7 AIR (la lámina 5 está llena)', () => {
+  test('cada aerolínea sale en una sola tarjeta; FLY 7 AIR tercera de la lámina 5 (baraja del 29/11)', () => {
     const enTarjetas = [3, 4, 5, 6].flatMap(n => C.TARJETAS[n].nombres);
-    expect(enTarjetas).toHaveLength(59);
-    expect(new Set(enTarjetas).size).toBe(59);
+    expect(enTarjetas).toHaveLength(60);
+    expect(new Set(enTarjetas).size).toBe(60);
     enTarjetas.forEach(nombre => expect(C.porNombre.has(nombre)).toBe(true));
-    expect(C.AEROLINEAS.filter(a => !enTarjetas.includes(a.nombre)).map(a => a.nombre)).toEqual(['FLY 7 AIR']);
+    expect(C.AEROLINEAS.filter(a => !enTarjetas.includes(a.nombre))).toEqual([]);
+    expect(C.TARJETAS[5].nombres.slice(0, 3)).toEqual(['CHINA CARGO AIRLINES', 'AIR ATLANTA EUROPE', 'FLY 7 AIR']);
+    // Sin el avión, el primer renglón de la lámina 5 lleva tres tarjetas.
+    const w = cargar();
+    expect(w.ConciPresentacionCarga.CUADRICULAS[5].primerRenglon).toBe(3);
+    expect(C.TARJETAS[5].nombres).toHaveLength(19);
+    // Y es la número 37 de fletamento en la lámina 9.
+    expect(C.RAZONES.fletamento).toHaveLength(37);
+    expect(C.RAZONES.fletamento[36]).toBe('FLY 7 AIR');
   });
 
   test('cada aerolínea con tarjeta tiene su logotipo en el repo', () => {

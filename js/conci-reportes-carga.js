@@ -1183,8 +1183,10 @@
         // corrija a mano aquí llega también al .pptx (aplicarEdicionesPresentacion).
         const ph = clave => `<span data-ph="${clave}">${escapar(t[clave])}</span>`;
 
-        const cabecera = `${img('fondo.svg', 0, 0, 10.04, 7.5)}${img('encabezado.svg', -0.02, 0, 10.04, 1.76)}`
-            + `${img('avion.jpg', 4.90, 0.92, 5.10, 1.34)}${img('logo-defensa.svg', 7.18, 0.33, 2.29, 0.57)}`;
+        // La lámina 5 ya no lleva el avión (baraja del 29/11): en su lugar va
+        // la tarjeta de FLY 7 AIR.
+        const cabecera = n => `${img('fondo.svg', 0, 0, 10.04, 7.5)}${img('encabezado.svg', -0.02, 0, 10.04, 1.76)}`
+            + `${n === 5 ? '' : img('avion.jpg', 4.90, 0.92, 5.10, 1.34)}${img('logo-defensa.svg', 7.18, 0.33, 2.29, 0.57)}`;
 
         const tarjetas = n => {
             const cuad = P.CUADRICULAS[n];
@@ -1199,7 +1201,7 @@
                     + `<span>Total de carga en Tn.</span><b data-tj-campo="ton">${escapar(c.ton)}</b></div>`;
             }).join('');
         };
-        const laminaTarjetas = n => lamina(n, cabecera
+        const laminaTarjetas = n => lamina(n, cabecera(n)
             + txt(0.30, 0.30, 6.10, 0.95, `<b>${escapar(C.TARJETAS[n].titulo)}</b>`, `${pt(24)};text-align:center`)
             + tarjetas(n));
 
@@ -1274,9 +1276,11 @@
                 + txt(0.52, 6.10, 8.87, 0.57, 'Las aerolíneas <b>Volaris, Conviasa, Mexicana, Viva Aerobús y Aeroméxico</b> '
                     + 'realizan operaciones mixtas <b>(pasajeros y carga)</b>.', `${pt(14)};color:#000;text-align:justify`)),
 
-            lamina(9, img('fondo.svg', 0, 0.02, 10, 7.5) + img('logo-defensa.svg', 7.18, 0.18, 2.29, 0.57)
-                + txt(0.20, 0.27, 6.89, 0.50, '<b>Aerolíneas de carga que operan en el AIFA</b>', pt(24))
-                + `<div class="cp-abs" style="${caja(0.20, 0.79, 9.61, 6.31)}">${tablaCatalogo(C.RAZONES.fletamento,
+            // Con FLY 7 AIR son 37: título, logotipo y tabla más arriba, como
+            // la baraja del 29/11.
+            lamina(9, img('fondo.svg', 0, 0.02, 10, 7.5) + img('logo-defensa.svg', 7.18, 0.11, 2.29, 0.57)
+                + txt(0.20, 0.18, 6.89, 0.50, '<b>Aerolíneas de carga que operan en el AIFA</b>', pt(24))
+                + `<div class="cp-abs" style="${caja(0.11, 0.68, 9.61, 6.52)}">${tablaCatalogo(C.RAZONES.fletamento,
                     '<b>Fletamento de Carga,</b><br>(no necesitan contrato)', 9.5)}</div>`),
 
             lamina(10, img('recuadro-fecha.svg', 0, 2.69, 6.13, 1.49) + img('fondo.svg', 0, 0.02, 10, 7.5)
@@ -1449,7 +1453,7 @@
     /** Lee un archivo del sitio: la plantilla y los logotipos. */
     // Sube con cada cambio de la plantilla o de los logotipos: se piden con
     // force-cache y, sin esto, el navegador seguiría usando los anteriores.
-    const VERSION_RECURSOS = '20261130-fly7';
+    const VERSION_RECURSOS = '20261130-7air';
     async function leerDelSitio(ruta) {
         const r = await fetch(`${ruta}?v=${VERSION_RECURSOS}`, { cache: 'force-cache' });
         if (!r.ok) throw new Error(`No se pudo leer ${ruta} (${r.status})`);

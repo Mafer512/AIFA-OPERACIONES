@@ -47,6 +47,20 @@ describe('plantilla de la presentación de carga (baraja del 26/11)', () => {
     expect(t).toMatch(/\|36\|Air Class \|?Lineas\|? \|?Aereas/);
   });
 
+  test('lámina 9: FLY 7 AIR es la número 37 y las columnas combinadas cubren los 37', async () => {
+    const xml = await lamina(zip, 9);
+    expect(textos(xml).join('|')).toMatch(/\|37\|FLY 7 AIR(\||$)/);
+    expect(xml).toContain('rowSpan="37"');
+    expect(xml).not.toContain('rowSpan="35"');
+  });
+
+  test('lámina 5: sin el avión (en su lugar va la tarjeta de FLY 7 AIR)', async () => {
+    const xml = await lamina(zip, 5);
+    expect(xml).not.toMatch(/name="Picture 6"/);
+    expect(await zip.file('ppt/slides/_rels/slide5.xml.rels').async('string')).not.toContain('image11.jpeg');
+    expect(fs.existsSync(path.join(raiz, 'images', 'presentacion-carga', 'logos', 'fly-7-air.png'))).toBe(true);
+  });
+
   test('lámina 5: el título dice fletamento de carga', async () => {
     expect(textos(await lamina(zip, 5))[0]).toBe('Aerolíneas que operan en la modalidad de fletamento de carga: ');
   });

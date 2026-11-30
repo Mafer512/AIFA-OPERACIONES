@@ -99,7 +99,7 @@
         },
         5: {
             titulo: 'Aerolíneas que operan en la modalidad de fletamento de carga:',
-            nombres: ['CHINA CARGO AIRLINES', 'AIR ATLANTA EUROPE', 'AEROLINEAS ARGENTINAS CARGO', 'LATAM CARGO',
+            nombres: ['CHINA CARGO AIRLINES', 'AIR ATLANTA EUROPE', 'FLY 7 AIR', 'AEROLINEAS ARGENTINAS CARGO', 'LATAM CARGO',
                 'WESTERN GLOBAL', 'LEGENDS AIRWAYS', 'LAN CARGO', 'AIR EXPRESS', 'EVERST AIR CARGO', 'IFL GROUP',
                 'ABX AIR', 'GLOBAL CROSSING AIRLINES', 'SKY LEASE CARGO', 'AERO SUCRE', 'ABSA', 'SAUDI CARGO',
                 'AMERISTAR AIR CARGO', 'AIR CLASS LINEAS AEREAS']
@@ -130,7 +130,8 @@
             'Lynden Air Cargo', 'Air Express', 'Everts Air Cargo', 'Kalitta Charters', 'Aero Sucre, S.A.',
             'Uniworld Air Cargo', 'Latam Cargo', 'Aerolíneas Argentinas Cargo', 'Global Crossing Airlines',
             'Saudía Cargo', 'IFL Group', 'Suparna Airlines', 'Legends Airways', 'Cavok Air',
-            'China Cargo Airlines', 'Air Atlanta Europe', 'Ameristar Air Cargo', 'Air Class Lineas Aereas'
+            'China Cargo Airlines', 'Air Atlanta Europe', 'Ameristar Air Cargo', 'Air Class Lineas Aereas',
+            'FLY 7 AIR'
         ]
     };
 
@@ -248,8 +249,7 @@
     }
 
     // "OPERANDO ACTUALMENTE" de la lámina 2: las aerolíneas de la tabla por
-    // modalidad, como el libro (30/11: 18 / 37 / 5 con FLY 7 AIR, que todavía
-    // no tiene razón social en la lámina 9).
+    // modalidad, como el libro (30/11: 18 / 37 / 5 con FLY 7 AIR).
     const cuenta = grupo => AEROLINEAS.filter(a => a.grupo === grupo).length;
     const conteos = () => ({ regular: cuenta('regular'), fletamento: cuenta('fletamento'), mixta: cuenta('mixta') });
 
