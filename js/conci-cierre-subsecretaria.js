@@ -82,6 +82,7 @@
     let _previoPax = 0;
     let _fijoData = null;            // último resultado de conciliacion_resumen_lote_abierto
     let _cargandoLote = false;       // evita pedir el mismo resumen dos veces a la vez
+    let _errorResumen = '';          // por qué falló el último resumen (se muestra en el modal)
 
     /* ── Privilegios (solo UX — la BD vuelve a exigirlos siempre) ── */
     // Editor, admin y superadmin (071): cierran el día y resuelven
@@ -214,7 +215,9 @@
             const { data, error } = await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto');
             if (error) throw error;
             _fijoData = data;
+            _errorResumen = '';
         } catch (err) {
+            _errorResumen = err?.message || String(err);
             console.warn('[Cierre Subsecretaría] No se pudo cargar el resumen del lote abierto:', err);
         } finally {
             _cargandoLote = false;
@@ -540,6 +543,22 @@
         const aviso = modal.querySelector('#conci-cierre-tipos-aviso');
         const botones = {};
         modal.querySelectorAll('[data-cierre-tipo]').forEach(b => { botones[b.dataset.cierreTipo] = b; });
+
+        if (_errorResumen) {
+            // Sin resumen no se sabe qué hay pendiente ni qué ya se cerró:
+            // se dice por qué en vez de mostrar ceros. Los botones siguen
+            // activos: el servidor vuelve a revisar todo al cerrar.
+            Object.values(botones).forEach(b => { b.disabled = false; });
+            ['pasajeros', 'carga', 'ambos'].forEach(t => {
+                const info = modal.querySelector(`#conci-cierre-info-${t}`);
+                if (info) info.textContent = 'No se pudo leer lo pendiente.';
+            });
+            if (aviso) {
+                aviso.textContent = `No se pudo leer el lote pendiente del servidor: ${_errorResumen}`;
+                aviso.classList.remove('d-none');
+            }
+            return;
+        }
 
         if (!separaPorTipo()) {
             // Base sin la migración 074: sólo el cierre de siempre.
