@@ -149,8 +149,8 @@
 
     // Desde qué FECHA de vuelo el cierre de carga toma la carga de los
     // manifiestos de pasajeros (conciliacion_cierre_config.carga_mixta_desde,
-    // migración 074).
-    const CARGA_MIXTA_DESDE = '2026-11-30';
+    // migración 076: piso de noviembre; ya no sólo desde el 30/11).
+    const CARGA_MIXTA_DESDE = '2026-11-01';
 
     /**
      * La carga mixta que tomará el cierre de carga de las filas de pasajeros

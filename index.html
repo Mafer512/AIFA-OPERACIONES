@@ -26424,6 +26424,8 @@ FF
                                                                 <li><hr class="dropdown-divider my-1"></li>
                                                                 <li><h6 class="dropdown-header py-1" style="font-size:0.72rem;line-height:1.25;font-weight:600;">Cierre de Subsecretaría<br><span class="fw-normal text-muted">Solo lo que entrará al próximo cierre,<br>lo mismo que contará el SWEAR</span></h6></li>
                                                                 <li><a class="dropdown-item" href="#" id="btn-conci-export-lote-cierre" onclick="window.conciExportLoteCierre &amp;&amp; window.conciExportLoteCierre(); return false;"><i class="fas fa-lock text-warning me-2"></i>Próximo cierre</a></li>
+                                                                <!-- El mes del filtro, sólo lo que ya tiene cierre, con las correcciones marcadas (js/conci-export-mes-cierre.js). -->
+                                                                <li><a class="dropdown-item" href="#" id="btn-conci-export-mes-cierre" title="El mes del filtro, en hojas Pasajeros y Carga, sólo con lo que ya tiene Cierre de Subsecretaría; marca las correcciones a cierres anteriores" onclick="window.conciExportMesCierre &amp;&amp; window.conciExportMesCierre(); return false;"><i class="fas fa-calendar-check text-success me-2"></i>Mes con cierre</a></li>
                                                             </ul>
                                                         </div>
                                                         <!-- Mismo formato de Exportar Excel › Pasajeros/Carga, con una hoja por capturista. -->
@@ -42103,7 +42105,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261127-excel-releer" defer></script>
+    <script src="script.js?v=20261130-mes-cierre-2" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->
@@ -43532,7 +43534,7 @@ FF
 <script src="js/conci-manifiestos-table.js?v=1" defer></script>
 <script src="js/conci-manifiestos-captura.js?v=20260727-v1" defer></script>
 <script src="js/conci-manifiestos-historial.js?v=20260727-insert-chips" defer></script>
-<script src="js/conci-cierre-subsecretaria.js?v=20261130-cierre-tipo-4" defer></script>
+<script src="js/conci-cierre-subsecretaria.js?v=20261130-mixta-076" defer></script>
 <script src="js/conci-alerta-30h.js?v=20260923-alerta30h" defer></script>
 <!-- Reportes de Conciliación (Carga / Pasajeros) -->
 <script src="js/conci-reportes.js?v=20260911-v1" defer></script>
@@ -43546,7 +43548,9 @@ FF
 <!-- Mensaje para WhatsApp o Webex: usa las cifras de los dos reportes de arriba. -->
 <script src="js/conci-mensaje-envio.js?v=20261130-cierre-tipo-4" defer></script>
 <!-- Exportar Excel › Próximo cierre: el lote del Cierre de Subsecretaría con las cifras del SWEAR. -->
-<script src="js/conci-export-lote-cierre.js?v=20261130-cierre-tipo" defer></script>
+<script src="js/conci-export-lote-cierre.js?v=20261130-mixta-076" defer></script>
+<!-- Exportar Excel › Mes con cierre: el mes en Pasajeros y Carga, sólo lo cerrado, con las correcciones marcadas. -->
+<script src="js/conci-export-mes-cierre.js?v=20261130-mes" defer></script>
 <!-- Importar Excel: botón btn-conci-importar-excel de la barra de Conciliación. -->
 <script src="js/conci-importar-excel.js?v=20260930-boton" defer></script>
 <!-- Informe Estadístico (pestaña Estadística de Conciliación) -->

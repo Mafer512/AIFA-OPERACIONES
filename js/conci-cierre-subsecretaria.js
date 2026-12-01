@@ -214,16 +214,41 @@
     const RESUMEN_VIGENCIA_MS = 60 * 1000;
     let _resumenLeidoEn = 0;
 
-    async function cargarResumenLote({ siVencido = false } = {}) {
-        if (!window.supabaseClient || _cargandoLote) return;
+    // La carga mixta pendiente (076) sólo se calcula cuando la pide el modal
+    // del cierre (conMixta): recorre más tabla que el resto del resumen.
+    let _cargaEnCurso = null;
+
+    async function cargarResumenLote({ siVencido = false, conMixta = false } = {}) {
+        if (!window.supabaseClient) return;
+        if (_cargandoLote) {
+            // El modal necesita la carga mixta: espera la lectura en curso y pide la suya.
+            if (!conMixta) return;
+            try { await _cargaEnCurso; } catch (_) { /* se vuelve a pedir abajo */ }
+        }
         if (siVencido && _fijoData && !_errorResumen && Date.now() - _resumenLeidoEn < RESUMEN_VIGENCIA_MS) {
             renderKpiCards();
             return;
         }
         _cargandoLote = true;
+        let fin;
+        _cargaEnCurso = new Promise(resolve => { fin = resolve; });
         try {
-            const { data, error } = await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto');
+            let respuesta = conMixta
+                ? await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto', { p_con_mixta: true })
+                : await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto');
+            // Base sin la migración 076: el resumen sin parámetro.
+            if (conMixta && respuesta.error && funcionNoExiste(respuesta.error)) {
+                respuesta = await window.supabaseClient.rpc('conciliacion_resumen_lote_abierto');
+            }
+            const { data, error } = respuesta;
             if (error) throw error;
+            // Sin conMixta la carga mixta viene vacía: se conserva la última leída.
+            const previa = _fijoData?.por_tipo?.carga;
+            const nueva = data?.por_tipo?.carga;
+            if (!conMixta && previa && nueva && (nueva.carga_mixta_manifiestos === null || nueva.carga_mixta_manifiestos === undefined)) {
+                nueva.carga_mixta_manifiestos = previa.carga_mixta_manifiestos;
+                nueva.carga_mixta_kg = previa.carga_mixta_kg;
+            }
             _fijoData = data;
             _errorResumen = '';
             _resumenLeidoEn = Date.now();
@@ -232,6 +257,7 @@
             console.warn('[Cierre Subsecretaría] No se pudo cargar el resumen del lote abierto:', err);
         } finally {
             _cargandoLote = false;
+            fin();
             // Aunque el lado servidor falle, PREVIO se calcula en el cliente:
             // se pintan las tarjetas igual para no dejar la fila en blanco.
             renderKpiCards();
@@ -491,7 +517,7 @@
                 window.loadConciliacionManifiestos({ forceRefresh: true, allowLocalEditsReplace: true });
             }
             notificarManifiestosCambiaron();
-            cargarResumenLote();
+            cargarResumenLote({ conMixta: true });
         } catch (err) {
             msgEl.innerHTML = `<span class="text-danger">${esc(err.message || String(err))}</span>`;
         } finally {
@@ -681,7 +707,7 @@
         // El resumen suele estar ya cargado (lo pide cada carga de la tabla),
         // pero si no, se repinta en cuanto responda: el aviso de "ya se cerró
         // hoy" no puede depender de haber abierto antes otra pantalla.
-        cargarResumenLote().then(() => {
+        cargarResumenLote({ conMixta: true }).then(() => {
             pintarEstadoModalCierre(modal);
             if (_tipoCierre && !modal.querySelector('#conci-cierre-paso-1').classList.contains('d-none')) pintarPasoUno(modal);
         });

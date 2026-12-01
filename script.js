@@ -24029,6 +24029,9 @@ async function _conciExportToExcel(kind, targetWb, opts = {}) {
 
     // Data
     dataRows.forEach((row) => {
+        // Marca opcional del renglón (Exportar › Mes con cierre): relleno de
+        // todo el renglón, celdas a resaltar por encabezado y una nota.
+        const marca = typeof opts.estiloFila === 'function' ? opts.estiloFila(row) : null;
         // Sobre la fila tal como está en la tabla, antes de la proyección de Carga.
         const tipoOperacion = tipoOperacionDe(row);
         if (isCarga) row = _conciExportCargoRow(row, year);
@@ -24048,6 +24051,14 @@ async function _conciExportToExcel(kind, targetWb, opts = {}) {
             cell.alignment = meta.align || { vertical: 'middle', horizontal: 'center' };
             cell.border = border;
             if (meta.fill) cell.fill = meta.fill;
+            if (marca) {
+                const resaltar = marca.celdas && marca.celdas.has(headers[colNumber - 1]);
+                // Las celdas con color propio (la aerolínea) conservan el suyo.
+                const color = resaltar ? (marca.colorCelda || 'FFFFC000') : (meta.fill ? null : marca.relleno);
+                if (color) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: color } };
+                if (resaltar) cell.font = { ...cell.font, bold: true };
+                if (colNumber === 1 && marca.nota) cell.note = marca.nota;
+            }
             const len = String(cell.value ?? '').length;
             if (len > maxLen[colNumber - 1]) maxLen[colNumber - 1] = len;
         });

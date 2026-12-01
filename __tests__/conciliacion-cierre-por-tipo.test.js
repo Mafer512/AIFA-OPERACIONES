@@ -66,6 +66,34 @@ describe('migración 074', () => {
   });
 });
 
+describe('migración 076: carga mixta de cualquier día, sin contarla doble', () => {
+  const sql076 = leer('supabase/migrations/076_carga_mixta_cualquier_fecha.sql');
+
+  test('piso de noviembre, no sólo desde el 30/11', () => {
+    expect(sql076).toMatch(/SET carga_mixta_desde = DATE '2026-11-01'/);
+  });
+
+  test('no toma lo que ya registró un archivo de carga mixta ni lo que tiene renglón de carga aparte en toda la tabla', () => {
+    expect(sql076).toMatch(/WHERE NOT \(x\.datos \? '_origen'\)/);
+    expect(sql076).toMatch(/WHERE x\.datos \? '_origen'/);
+    expect(sql076).toMatch(/OR \(e\.vuelo = c\.vuelo AND e\.sentido = c\.sentido AND e\.fecha = c\.fecha AND e\.grupo = c\.grupo\)/);
+    const aparte = sql076.slice(sql076.indexOf('aparte AS MATERIALIZED'), sql076.indexOf('con_kilos AS'));
+    // En toda la tabla (también lo del libro), no sólo lo capturado desde el baseline.
+    expect(aparte).not.toMatch(/cierre_capturado_en/);
+    expect(aparte).toMatch(/IN \(SELECT c\.vuelo FROM candidatos c/);
+  });
+
+  test('la aerolínea se compara sin importar cómo venga escrita', () => {
+    expect(sql076).toMatch(/WHEN t ~ '\(\^\| \)Y4\( \|\$\)' OR t LIKE '%VOLARIS%' THEN 'VOLARIS'/);
+    expect(sql076).toMatch(/WHEN t ~ '\(\^\| \)XN\( \|\$\)' OR t LIKE '%MEXICANA%' THEN 'MEXICANA'/);
+  });
+
+  test('el resumen calcula la carga mixta sólo a pedido', () => {
+    expect(sql076).toMatch(/CREATE FUNCTION public\.conciliacion_resumen_lote_abierto\(p_con_mixta boolean DEFAULT false\)/);
+    expect(sql076).toMatch(/IF coalesce\(p_con_mixta, false\) THEN/);
+  });
+});
+
 describe('reportes de carga: la carga mixta suma kilos, no operaciones', () => {
   let C;
   beforeAll(() => {
@@ -298,6 +326,17 @@ describe('el botón del cierre: Pasajeros, Carga o Ambos', () => {
     expect(modal().querySelector('#conci-cierre-resultado').textContent).toMatch(/5\s*manifiestos quedaron cerrados/);
   });
 
+  test('al abrir el cierre se pide el resumen con la carga mixta; al refrescar la tabla, sin ella', async () => {
+    const llamadas = montar({ conciliacion_resumen_lote_abierto: { data: { total_manifiestos: 132, por_tipo: POR_TIPO }, error: null } });
+    window._conciCierreOnSummaryData([]);
+    await esperar();
+    window.conciCierreSubsecretaria.abrirModalCierre();
+    await esperar(); await esperar();
+    const resumenes = llamadas.filter(l => l.nombre === 'conciliacion_resumen_lote_abierto').map(l => l.params);
+    expect(resumenes[0]).toBeUndefined();
+    expect(resumenes).toContainEqual({ p_con_mixta: true });
+  });
+
   test('Regresar vuelve a los tres botones', async () => {
     montar({ conciliacion_resumen_lote_abierto: { data: { total_manifiestos: 132, por_tipo: POR_TIPO }, error: null } });
     window.conciCierreSubsecretaria.abrirModalCierre();
@@ -318,9 +357,9 @@ describe('Exportar › Próximo cierre: la carga mixta del lote', () => {
     'KG DE CARGA TOTAL': null, cierre_es_carga_reportado: false, ...extra
   });
 
-  test('toma los kilos de pasajeros desde el 30/11 como carga sin pasajeros', () => {
-    const filas = api.filasCargaMixta([pax(), pax({ id: 11, FECHA: '29/11/2026' })]);
-    expect(filas).toHaveLength(1);
+  test('toma los kilos de pasajeros de cualquier día desde noviembre (076) como carga sin pasajeros', () => {
+    const filas = api.filasCargaMixta([pax(), pax({ id: 11, FECHA: '29/11/2026', '# DE VUELO': 'Y4 101' }), pax({ id: 12, FECHA: '31/10/2026' })]);
+    expect(filas.map(f => f.id)).toEqual([10, 11]);
     expect(filas[0]).toMatchObject({ id: 10, 'TOTAL PAX': 0, 'KGS. DE CARGA NACIONAL': 300, cierre_es_carga_reportado: true, _carga_mixta: true });
   });
 
