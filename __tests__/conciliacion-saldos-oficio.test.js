@@ -601,4 +601,18 @@ B.\tAcumulado Carga del 1 de enero al 29 noviembre 2026: 394,754`;
     const suma = lado => r.LLEGADA[lado].pax + r.SALIDA[lado].pax;
     expect(suma('NACIONAL') + suma('INTERNACIONAL')).toBe(5759386);
   });
+
+  test('el promedio anual de la Plantilla 2 sale como la hoja ACUMULADO del libro (30/11: 20,893 pax y 156 op)', () => {
+    // Noviembre al 30/11 en la base: 651,522 pax en 4,834 operaciones.
+    const nov = [];
+    for (let i = 0; i < 4834; i++) nov.push(pax({ cierre: '2026-11-30', pax: i ? 0 : 651522 }));
+    // Un vuelo de octubre en la base no cambia nada: octubre va con su Numeralia oficial.
+    nov.push(pax({ cierre: '2026-10-15', pax: 999 }));
+    const r = P.agregar({ filas: nov, columnas: COLUMNAS }, '2026-11-30');
+    expect(r.anioPlantillas).toMatchObject({ pax: 6305694 + 651522, ops: 47066 + 4834 });
+    const dias = Math.round((new Date(2026, 10, 30) - new Date(2026, 0, 1)) / 86400000);
+    expect(dias).toBe(333);
+    expect(Math.round(r.anioPlantillas.pax / dias)).toBe(20893);
+    expect(Math.round(r.anioPlantillas.ops / dias)).toBe(156);
+  });
 });

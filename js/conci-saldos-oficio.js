@@ -399,7 +399,27 @@
         return false;
     }
 
+    /**
+     * Numeralia del libro (hoja ACUMULADO): pasajeros y operaciones de cada
+     * mes cerrado de 2026, por FECHA. El promedio anual de la Plantilla 2 es
+     * =E20/DAYS(HOY; 1-ene) sobre estos meses más el mes en curso; la base no
+     * trae enero a julio. Libro "TUA y REPORTE GENERAL NOVIEMBRE 2026" del 30/11.
+     */
+    const NUMERALIA_MESES = {
+        2026: {
+            1: { pax: 601184, ops: 4643 }, 2: { pax: 514583, ops: 4113 }, 3: { pax: 593095, ops: 4609 },
+            4: { pax: 639049, ops: 4786 }, 5: { pax: 670381, ops: 4757 }, 6: { pax: 593921, ops: 4590 },
+            7: { pax: 712027, ops: 5054 }, 8: { pax: 730001, ops: 5147 }, 9: { pax: 595874, ops: 4597 },
+            10: { pax: 655579, ops: 4770 }
+        }
+    };
+    /** { pax, ops } oficiales de un mes cerrado, o null si no está registrado. */
+    function numeraliaMes(anio, mes) {
+        const t = NUMERALIA_MESES[anio] && NUMERALIA_MESES[anio][mes];
+        return t ? { ...t } : null;
+    }
+
     // fecha / pasajeros / carga: los del primer saldo, como antes de haber varios.
-    root.ConciSaldosOficio = { ...CORTES[0], cortes: CORTES, enviados: ENVIADOS, vigente, aplica, acumuladoAnioAnterior };
+    root.ConciSaldosOficio = { ...CORTES[0], cortes: CORTES, enviados: ENVIADOS, vigente, aplica, acumuladoAnioAnterior, numeraliaMes };
     if (typeof module !== 'undefined' && module.exports) module.exports = root.ConciSaldosOficio;
 })(typeof window !== 'undefined' ? window : globalThis);

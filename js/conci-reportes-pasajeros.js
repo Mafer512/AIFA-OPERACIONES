@@ -369,6 +369,7 @@
         // el día pedido: el promedio anual de la Plantilla 2 no depende de los
         // cierres de la Subsecretaría.
         const anioPlantillas = cubo();
+        const anioPorMes = new Map();
 
         const porAerolinea = { dia: new Map(), mes: new Map() };
 
@@ -479,8 +480,14 @@
             const opsFila = edicionPosterior && pax < 0 ? -signo : signo;
 
             if (fecha.startsWith(prefijoAnio)) {
+                const opsAnio = cuentaSiHay(tipo) ? opsFila : 0;
                 anioPlantillas.pax += pax;
-                anioPlantillas.ops += cuentaSiHay(tipo) ? opsFila : 0;
+                anioPlantillas.ops += opsAnio;
+                const m = Number(fecha.slice(5, 7));
+                const delMes = anioPorMes.get(m) || cubo();
+                delMes.pax += pax;
+                delMes.ops += opsAnio;
+                anioPorMes.set(m, delMes);
             }
 
             if (fecha === fechaIso || fecha.startsWith(prefijoMes)) {
@@ -519,6 +526,22 @@
         }
 
         if (saldos) aplicarSaldos(sub, cierres, saldos);
+
+        // El promedio anual de la Plantilla 2, como la hoja ACUMULADO del
+        // libro: cada mes cerrado con su Numeralia oficial (la base no trae
+        // enero a julio; sin ellos el promedio salía a un tercio) y el resto,
+        // como el mes en curso, con lo que da la base.
+        const numeraliaMes = window.ConciSaldosOficio && typeof window.ConciSaldosOficio.numeraliaMes === 'function'
+            ? window.ConciSaldosOficio.numeraliaMes : null;
+        if (numeraliaMes) {
+            for (let m = 1; m < mes; m++) {
+                const oficial = numeraliaMes(anio, m);
+                if (!oficial) continue;
+                const base = anioPorMes.get(m) || cubo();
+                anioPlantillas.pax += oficial.pax - base.pax;
+                anioPlantillas.ops += oficial.ops - base.ops;
+            }
+        }
 
         return {
             sub, cierres, anioSub, mesSub,
@@ -846,9 +869,9 @@
         const opsTotal = d => d.ops.llegada + d.ops.salida;
 
         // Promedio anual: acumulado del año entre los días transcurridos, igual
-        // que =E25/DAYS(HOY; 1-ene) en el libro.
+        // que =E20/DAYS(HOY; 1-ene) en el libro (30/11 → 333 días).
         const inicio = new Date(anio, 0, 1);
-        const corte = new Date(`${fechaIso}T12:00:00`);
+        const corte = new Date(anio, mes - 1, Number(fechaIso.slice(8, 10)));
         const diasTranscurridos = Math.max(1, Math.round((corte - inicio) / 86400000));
         const anual = anioPlantillas;
 
@@ -1067,7 +1090,7 @@
         const opsTotal = d => d.ops.llegada + d.ops.salida;
 
         const inicio = new Date(anio, 0, 1);
-        const corte = new Date(`${fechaIso}T12:00:00`);
+        const corte = new Date(anio, mes - 1, Number(fechaIso.slice(8, 10)));
         const dias = Math.max(1, Math.round((corte - inicio) / 86400000));
         const anual = anioPlantillas;
 
