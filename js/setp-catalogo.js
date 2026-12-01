@@ -79,7 +79,8 @@
         normativa: 'Fuera de normativa', incidente: 'Con incidente',
         oscilando: 'Oscilando', bloqueado: ['Bloqueado', 'Bloqueada'], malFunc: 'Con mal funcionamiento', estrellado: ['Estrellado', 'Estrellada'],
         desgastado: ['Desgastado', 'Desgastada'], malEstado: 'En mal estado', malProg: ['Mal programado', 'Mal programada'],
-        sinSistema: 'Sin sistema', insuficiente: 'Insuficiente',
+        sinSistema: 'Sin sistema', insuficiente: 'Insuficiente', vencido: ['Vencido', 'Vencida'],
+        congelado: ['Congelado', 'Congelada'],
         otro: 'Otro'
     };
 
@@ -111,7 +112,7 @@
         TIC: { nombre: 'Subdirección de Tecnologías de la Información y Comunicación', corto: 'TIC', color: '#4f46e5', icono: 'fa-laptop-code',
             medios: [['fa-phone', 'Vía telefónica (Webex)']],
             responsables: [['Responsable', 'Ing. Cristian Fabian Delgado Alcantar'], ['Canal', 'Reportes Tecnologías APOC']],
-            atiende: 'E-Gates y V-Desk, quioscos informativos e interactivos, sistema de voceo (P.A.V.A.) y red Wi-Fi.' },
+            atiende: 'E-Gates y V-Desk, quioscos informativos e interactivos, sistema de voceo (P.A.V.A.), red Wi-Fi y la publicidad que se reproduce en el videowall.' },
         COM: { nombre: 'Gerencia Comercial y de Servicios', corto: 'Comercial y Servicios', color: '#db2777', icono: 'fa-store',
             medios: [['fa-phone', 'Vía telefónica (Webex)']],
             responsables: [['Gerenta', 'Miroslawa Gordillo Clemente']],
@@ -119,7 +120,12 @@
         MKT: { nombre: 'Gerencia de Mercadotecnia · Taller de Impresión', corto: 'Mercadotecnia', color: '#e11d48', icono: 'fa-print',
             medios: [['fa-envelope', 'Formato de solicitud de impresión por correo (folio y firma del subdirector)']],
             responsables: [['Jefe de Taller de Impresión', 'Roberto Alejandro Vázquez']],
-            atiende: 'Solicitud de señalética y su colocación.' }
+            atiende: 'Solicitud de señalética y su colocación.' },
+        // Medio de contacto y responsables: pendientes de que el área los confirme.
+        PCIV: { nombre: 'Gerencia de Protección Civil', corto: 'Protección Civil', color: '#dc2626', icono: 'fa-shield-heart',
+            medios: [['fa-circle-info', 'Medio de contacto por confirmar']],
+            responsables: [],
+            atiende: 'Equipo y señalización de emergencia: extintores, gabinetes contra incendio, salidas y rutas de evacuación, alarmas, detectores de humo, botiquines y puntos de reunión.' }
     };
 
     // Items: [nombre, género ('m' | 'f'), icono Font Awesome]. "Otro" siempre al final.
@@ -132,6 +138,8 @@
     // tensión: apagado, oscilando o fuera de servicio); puerta, cerradura y
     // cortina a Ing. Civil (infraestructura); torniquete a Electromecánica.
     // A consideración: banda transportadora, objetos y equipaje, y Otro.
+    // Protección civil (extintores, salidas y rutas de evacuación, alarmas…)
+    // va a la Gerencia de Protección Civil.
     const ETIQUETAS = [
         { key: 'MOBILIARIO', nombre: 'Mobiliario', icono: 'fa-chair', color: '#2563eb', area: 'RMAT',
             items: [['Butaca', 'f', 'fa-couch'], ['Banca', 'f', 'fa-chair'], ['Mesa', 'f', 'fa-table'], ['Bote de basura', 'm', 'fa-trash-can'],
@@ -173,10 +181,19 @@
             items: [['Contacto', 'm', 'fa-plug'], ['Tablero', 'm', 'fa-bolt'], ['Cableado', 'm', 'fa-network-wired'], ['Apagador', 'm', 'fa-toggle-on'],
                 ['Sistema de alta tensión', 'm', 'fa-bolt'], ['Sistema de media tensión', 'm', 'fa-bolt'], ['Sistema de baja tensión', 'm', 'fa-bolt']],
             condiciones: ['apagado', 'oscilando', 'fuera', 'sinEnergia', 'expuesto', 'danado'] },
+        // Tecnología se divide en dos: TIC (equipos) y Publicidad en videowall.
+        // En la captura sale un solo botón "Tecnología" y luego se elige cuál
+        // (subtipos); VIDEOWALL es su propia etiqueta (padre: TECNOLOGIA).
         { key: 'TECNOLOGIA', nombre: 'Tecnología', icono: 'fa-laptop-code', color: '#4f46e5', area: 'TIC',
+            subtipos: ['TECNOLOGIA', 'VIDEOWALL'], sub: 'TIC · equipos', subDesc: 'E-Gate, V-Desk, quioscos, voceo y Wi-Fi',
             items: [['E-Gate', 'm', 'fa-id-card'], ['V-Desk', 'm', 'fa-desktop'], ['Quiosco informativo', 'm', 'fa-display'], ['Quiosco interactivo', 'm', 'fa-hand-pointer'],
                 ['Sistema de voceo', 'm', 'fa-bullhorn'], ['Red Wi-Fi', 'f', 'fa-wifi']],
             condiciones: ['apagado', 'desconf', 'malProg', 'fuera', 'sinSistema', 'sinSenal'] },
+        // El videowall también lo atiende TIC.
+        { key: 'VIDEOWALL', nombre: 'Publicidad en videowall', icono: 'fa-rectangle-ad', color: '#0d9488', area: 'TIC',
+            padre: 'TECNOLOGIA', sub: 'Publicidad · videowall', subDesc: 'Publicidad que se reproduce en el videowall',
+            items: [['Videowall', 'm', 'fa-tv'], ['Pantalla del videowall', 'f', 'fa-display'], ['Contenido publicitario', 'm', 'fa-rectangle-ad'], ['Audio del videowall', 'm', 'fa-volume-high']],
+            condiciones: ['apagado', 'fuera', 'falla', 'congelado', 'malProg', 'desact', 'sinSenal'] },
         { key: 'OPERACION', nombre: 'Operación (CCO)', icono: 'fa-tower-broadcast', color: '#0e7490', area: 'CCO',
             items: [['Pantalla de información de vuelos', 'f', 'fa-tv'], ['Bahía de documentación', 'f', 'fa-suitcase'], ['Sistema de anuncios', 'm', 'fa-bullhorn'],
                 ['Cambio de posición', 'm', 'fa-right-left'], ['Personal de aerolínea en sala', 'm', 'fa-user-tie'], ['Demora o cancelación de vuelo', 'f', 'fa-plane-circle-exclamation'],
@@ -189,6 +206,11 @@
             items: [['Maleta', 'f', 'fa-suitcase-rolling', true], ['Mochila', 'f', 'fa-briefcase', true], ['Bolsa', 'f', 'fa-bag-shopping', true],
                 ['Carrito portaequipaje', 'm', 'fa-cart-flatbed-suitcase', true], ['Objeto olvidado', 'm', 'fa-box-open', true]],
             condiciones: ['abandonado', 'olvidado'] },
+        { key: 'PROTECCION_CIVIL', nombre: 'Protección civil', icono: 'fa-fire-extinguisher', color: '#dc2626', area: 'PCIV',
+            items: [['Extintor', 'm', 'fa-fire-extinguisher'], ['Gabinete contra incendio', 'm', 'fa-fire'], ['Salida de emergencia', 'f', 'fa-person-running'],
+                ['Ruta de evacuación', 'f', 'fa-route'], ['Alarma', 'f', 'fa-bell'], ['Detector de humo', 'm', 'fa-smog'], ['Botiquín', 'm', 'fa-kit-medical'],
+                ['Punto de reunión', 'm', 'fa-people-group']],
+            condiciones: ['danado', 'faltante', 'vencido', 'obstruido', 'bloqueado', 'fuera', 'requerido'] },
         { key: 'OTRO', nombre: 'Otro', icono: 'fa-tag', color: '#64748b', area: null, items: [], condiciones: ['danado', 'fuera', 'otro'] }
     ];
 
@@ -196,6 +218,26 @@
 
     function etiqueta(key) {
         return ETIQUETAS.find(function (e) { return e.key === key; }) || null;
+    }
+
+    // Botón del que sale la etiqueta en la captura (VIDEOWALL → TECNOLOGIA).
+    function etiquetaPadre(key) {
+        var e = etiqueta(key);
+        return e ? (e.padre || e.key) : '';
+    }
+
+    // Opciones a elegir bajo un botón con subtipos (null si no tiene).
+    function subtipos(key) {
+        var e = etiqueta(key);
+        return e && e.subtipos ? e.subtipos.map(etiqueta).filter(Boolean) : null;
+    }
+
+    // Texto completo para listas: "Tecnología · TIC · equipos".
+    function etiquetaTexto(key) {
+        var e = etiqueta(key);
+        if (!e) return key || '';
+        var p = e.padre ? etiqueta(e.padre) : (e.subtipos ? e : null);
+        return p ? p.nombre + ' · ' + e.sub : e.nombre;
     }
 
     // Items de la etiqueta como objetos { nombre, genero, icono, mov }; "Otro" al final.
@@ -347,6 +389,9 @@
         OTRO: OTRO,
         etiquetas: ETIQUETAS,
         etiqueta: etiqueta,
+        etiquetaPadre: etiquetaPadre,
+        subtipos: subtipos,
+        etiquetaTexto: etiquetaTexto,
         items: items,
         item: item,
         condiciones: condiciones,

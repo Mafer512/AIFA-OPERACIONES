@@ -64,14 +64,21 @@
         box.innerHTML = message;
     }
 
-    // Nivel del módulo "setp" que el administrador asigna en Vistas (section_levels).
+    // Qué puede hacer cada quien dentro de SETP: lo decide SÓLO su ROL en el
+    // aplicativo. Vistas sólo decide quién ve el módulo (script.js ›
+    // puedeVerSetp); el nivel de SETP en Vistas (Solo ver / Captura / Edición)
+    // no se usa aquí.
+    //   admin / superadmin            → 'admin'   gestionan todo y hacen sus recorridos
+    //   editor                        → 'edit'    supervisor
+    //   capturista / gso              → 'capture' supervisor
+    //   cualquier otro rol            → 'read'    sólo consulta
     function accessLevel() {
         try {
-            var role = sessionStorage.getItem('user_role') || '';
+            var role = String(sessionStorage.getItem('user_role') || '').trim().toLowerCase();
             if (role === 'admin' || role === 'superadmin') return 'admin';
-            var level = (window.dataManager && window.dataManager.sectionLevels || {})[SECTION_KEY];
-            if (level) return level;
-            return ['editor', 'gso'].indexOf(role) >= 0 ? 'capture' : 'read';
+            if (role === 'editor') return 'edit';
+            if (role === 'capturista' || role === 'gso') return 'capture';
+            return 'read';
         } catch (_) {
             return 'read';
         }
@@ -290,31 +297,37 @@
         supSel.innerHTML = '<option value=""></option>' + list.map(function (s) {
             return '<option value="' + esc(s.no_empleado) + '">' + esc(s.nombre) + '</option>';
         }).join('');
-        // Superadmin: administra el módulo completo sin ser supervisor (modo
-        // administración de js/setp-recorridos.js): ve y gestiona a todos.
-        if (esSuperadmin()) propio = '';
+        // Admin y superadmin: administran el módulo completo sin ser supervisor
+        // (modo administración de js/setp-recorridos.js): ven y gestionan a todos.
+        if (esGestor()) propio = '';
         supSel.value = propio;
         fillUsuarioDetalle(list, detalleNo || propio);
         if (window.setpRecorridos) window.setpRecorridos.select(propio);
     }
 
-    function esSuperadmin() {
-        try { return sessionStorage.getItem('user_role') === 'superadmin'; } catch (_) { return false; }
+    // Admin o superadmin (rol del aplicativo).
+    function esGestor() {
+        return accessLevel() === 'admin';
     }
 
     // "Detalle de registros" tiene su propio selector de usuario: cualquiera
     // puede consultar el historial de otro (Luis el de Tania y viceversa) sin
     // cambiar el supervisor que captura en "Supervisor × turno".
     // Arranca en el propio usuario.
+    // Registro de gestor (admin / superadmin): No. de empleado SA-… o ADM-….
+    // No cuenta como supervisor en listas ni en el ranking.
+    function esRegistroGestor(noEmpleado) {
+        return /^(SA|ADM)-/i.test(String(noEmpleado || ''));
+    }
+
     function fillUsuarioDetalle(list, valor) {
         var sel = $('setp-detail-usuario');
         if (!sel) return;
         list = list || (window.setpRecorridos ? window.setpRecorridos.supervisores() : []);
-        // Sólo supervisores: el registro que se generaba al superadmin (No. de
-        // empleado SA-…, cargo Superadmin) no es de un supervisor y no se lista.
-        list = list.filter(function (s) {
-            return !/^SA-/i.test(String(s.no_empleado || '')) && String(s.cargo || '').trim().toLowerCase() !== 'superadmin';
-        });
+        // Sólo supervisores: el registro de un superadmin o admin (No. de
+        // empleado SA-… / ADM-…) no se lista. Se filtra sólo por prefijo para no
+        // ocultar a un supervisor real capturado a mano con cargo «Admin».
+        list = list.filter(function (s) { return !esRegistroGestor(s.no_empleado); });
         sel.innerHTML = '<option value="">Todos los usuarios</option>' + list.map(function (s) {
             return '<option value="' + esc(s.no_empleado) + '">' + esc(s.nombre) + '</option>';
         }).join('');
@@ -499,7 +512,11 @@
         var nombres = {};
         (rec.supervisores() || []).forEach(function (s) { nombres[s.no_empleado] = s.nombre; });
         var porSup = {};
-        lista.forEach(function (r) { porSup[r.no_empleado] = (porSup[r.no_empleado] || 0) + 1; });
+        // Los recorridos de admin / superadmin no entran al conteo ni al ranking.
+        lista.forEach(function (r) {
+            if (esRegistroGestor(r.no_empleado)) return;
+            porSup[r.no_empleado] = (porSup[r.no_empleado] || 0) + 1;
+        });
         var ranking = Object.keys(porSup).map(function (no) { return { nombre: nombres[no] || no, n: porSup[no] }; })
             .sort(function (a, b) { return b.n - a.n || a.nombre.localeCompare(b.nombre, 'es'); });
         var top = ranking[0];

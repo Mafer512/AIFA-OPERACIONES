@@ -98,11 +98,20 @@
         try { return sessionStorage.getItem('user_role') === 'superadmin'; } catch (_) { return false; }
     }
 
-    // Modo administración: un superadmin no es supervisor ni elige a ninguno.
-    // Ve y gestiona los recorridos de todos (área, turno, evidencia, finalizar
-    // y borrar), pero no hace recorridos.
+    // Admin o superadmin por su ROL en el aplicativo (nivel 'admin' de
+    // js/setp-reportes.js › setpAccessLevel).
+    function esGestor() {
+        var level = typeof window.setpAccessLevel === 'function' ? window.setpAccessLevel() : 'read';
+        return level === 'admin';
+    }
+
+    // Modo administración: un admin o superadmin no es supervisor ni elige a
+    // ninguno. Ve y gestiona los recorridos de todos (área, turno, evidencia y
+    // finalizar; borrar sólo el superadmin) y también hace sus propios
+    // recorridos con el botón de inicio: quedan a su nombre (ver
+    // miSupervisorSa / asegurarSupervisor).
     function modoGestion() {
-        return esSuperadmin() && !(state.selected && supervisor(state.selected));
+        return esGestor() && !(state.selected && supervisor(state.selected));
     }
 
     function palabrasNombre(v) {
@@ -114,10 +123,9 @@
         try { return String(sessionStorage.getItem('user_fullname') || '').trim().replace(/\s+/g, ' '); } catch (_) { return ''; }
     }
 
-    // ¿Hace recorridos por su nivel en SETP (interfaz de permisos › Vistas)?
-    // Captura o Edición = supervisor; "Solo ver" consulta. Los admin y
-    // superadmin (nivel 'admin') no entran aquí: el superadmin sólo gestiona
-    // y el admin captura sólo si ya está dado de alta como supervisor.
+    // ¿Es supervisor por su ROL? Editor, Capturista o GSO (niveles 'edit' /
+    // 'capture' de setpAccessLevel); los demás roles sólo consultan. Admin y
+    // superadmin (nivel 'admin') no entran aquí: inician desde modo administración.
     function esSupervisorPorNivel() {
         var level = typeof window.setpAccessLevel === 'function' ? window.setpAccessLevel() : 'read';
         return level === 'capture' || level === 'edit';
@@ -127,18 +135,32 @@
     function miSupervisorSa() {
         var yo = palabrasNombre(nombreSesion());
         if (!yo.length) return null;
+        var gestor = esGestor();
         var mejor = null, largo = 0;
         state.supervisores.forEach(function (x) {
+            // Gestor: sólo sus registros SA-/ADM-, para no tomar el de otra
+            // persona con nombre parecido (p. ej. una supervisora «Ana Ruiz»).
+            if (gestor && !/^(SA|ADM)-/i.test(String(x.no_empleado || ''))) return;
             var p = palabrasNombre(x.nombre);
             if (p.length > largo && p.every(function (w) { return yo.indexOf(w) >= 0; })) { mejor = x; largo = p.length; }
         });
-        return mejor;
+        if (mejor || !gestor) return mejor;
+        // Sin registro SA-/ADM-: sólo se acepta uno con el nombre EXACTO del perfil;
+        // si no, asegurarSupervisor da de alta uno nuevo.
+        var exacto = null;
+        state.supervisores.forEach(function (x) {
+            var p = palabrasNombre(x.nombre);
+            if (!exacto && p.length === yo.length && p.every(function (w) { return yo.indexOf(w) >= 0; }) &&
+                yo.every(function (w) { return p.indexOf(w) >= 0; })) exacto = x;
+        });
+        return exacto;
     }
 
-    // Al iniciar su primer recorrido, quien tiene nivel de Captura/Edición en
-    // SETP queda dado de alta solo en setp_supervisores (No. de empleado
-    // SETP-…, cargo Supervisor): nadie tiene que crearle el usuario a mano.
-    async function asegurarSupervisor(sb) {
+    // Al iniciar su primer recorrido, un supervisor por rol queda dado de alta
+    // solo en setp_supervisores (No. de empleado SETP-…, cargo Supervisor):
+    // nadie tiene que crearle el usuario a mano. En modo administración queda
+    // como SA-… / Superadmin o ADM-… / Admin (el selector del Detalle no los lista).
+    async function asegurarSupervisor(sb, comoGestor) {
         var ya = miSupervisorSa();
         if (ya) return ya;
         var nombre = nombreSesion();
@@ -146,7 +168,12 @@
         var u = await sb.auth.getUser();
         var uid = u && u.data && u.data.user ? u.data.user.id : '';
         if (!uid) throw new Error('no se pudo identificar tu sesión. Vuelve a iniciar sesión.');
-        var datos = { no_empleado: 'SETP-' + uid.replace(/-/g, '').slice(0, 8).toUpperCase(), nombre: nombre, cargo: 'Supervisor' };
+        var clave = uid.replace(/-/g, '').slice(0, 8).toUpperCase();
+        var datos = !comoGestor
+            ? { no_empleado: 'SETP-' + clave, nombre: nombre, cargo: 'Supervisor' }
+            : esSuperadmin()
+                ? { no_empleado: 'SA-' + clave, nombre: nombre, cargo: 'Superadmin' }
+                : { no_empleado: 'ADM-' + clave, nombre: nombre, cargo: 'Admin' };
         var res = await sb.from(T_SUPERVISORES).insert([datos]).select('no_empleado, nombre, cargo').single();
         if (res.error && res.error.code === '23505') res = await sb.from(T_SUPERVISORES).select('no_empleado, nombre, cargo').eq('no_empleado', datos.no_empleado).single();
         if (res.error) throw res.error;
@@ -423,7 +450,7 @@
 
     function avisoPendiente(r, p) {
         return '<span class="setp-rec-dia setp-rec-pend">Sin guardar · presiona ✓</span>' +
-            (p.esFoto && p.descripcion ? '<span class="setp-rec-dia">' + esc(p.descripcion) + (p.mismoQue ? ' · se une a <b>' + esc(p.mismoQue.folio || 'un hallazgo registrado') + '</b>' : '') + '</span>' : '') +
+            (p.esFoto && p.descripcion ? '<span class="setp-rec-dia">' + (p.tipo === 'GENERAL' ? '<b>Reporte general:</b> ' : '') + esc(p.descripcion) + (p.mismoQue ? ' · se une a <b>' + esc(p.mismoQue.folio || 'un hallazgo registrado') + '</b>' : '') + '</span>' : '') +
             (p.esFoto
             ? '<button type="button" class="btn btn-link p-0 setp-rec-desc-btn" data-rec="descripcion" data-id="' + esc(r.id) + '"><i class="fas fa-pen me-1"></i>' +
               (p.descripcion ? 'Editar descripción' : 'Agregar descripción') + '</button>'
@@ -595,13 +622,15 @@
                 body += hint(state.error);
             } else if (modoGestion()) {
                 body += hint('<i class="fas fa-user-shield me-1"></i><b>Administración:</b> ves y gestionas los recorridos, hallazgos y formatos de todos los supervisores.');
+                // Renglón para iniciar su propio recorrido (si no tiene uno en curso).
+                if (canEdit() && !recorridoEnCurso()) body += nuevoRow(miSupervisorSa() || { nombre: nombreSesion(), cargo: esSuperadmin() ? 'Superadmin' : 'Admin' });
             } else if (!s && esSupervisorPorNivel()) {
                 // Supervisor por permisos aún sin registro: se da de alta al iniciar.
                 body += nuevoRow({ nombre: nombreSesion(), cargo: 'Supervisor' });
             } else if (!s) {
                 body += hint('<i class="fas fa-circle-info me-1"></i>' + (canEdit()
                     ? 'No estás dado de alta como supervisor, así que no registras recorridos.'
-                    : 'Tu nivel en SETP es de consulta: ves los recorridos, pero no los registras.'));
+                    : 'Tu rol en el aplicativo es de consulta: ves los recorridos, pero no los registras.'));
             } else if (canEdit() && !lista.some(function (r) { return !r.hora_termino; })) {
                 body += nuevoRow(s);
             }
@@ -620,12 +649,13 @@
     // ---------- botón flotante ----------
     // Botón fijo en la esquina inferior derecha para iniciar el recorrido propio
     // o, si hay uno en curso, finalizarlo. Vive dentro de #setp-section, así que
-    // sólo se ve en SETP. Lo ven los supervisores: quien tiene nivel de
-    // Captura/Edición en SETP o ya está dado de alta como supervisor.
+    // sólo se ve en SETP. Lo ven los supervisores (por rol: Editor, Capturista
+    // o GSO, o ya dados de alta) y los admin / superadmin.
     var FAB_ID = 'setp-rec-fab';
 
     function recorridoEnCurso() {
         var s = state.selected ? supervisor(state.selected) : null;
+        if (!s && modoGestion()) s = miSupervisorSa();
         if (!s) return null;
         return state.recorridos.find(function (r) { return r.no_empleado === s.no_empleado && !r.hora_termino; }) || null;
     }
@@ -635,9 +665,9 @@
         if (!host) return;
         var fab = $(FAB_ID);
         var visible = state.loaded && (typeof window.puedeVerSetp !== 'function' || window.puedeVerSetp()) &&
-            // El superadmin sólo gestiona; "Solo ver" sólo consulta.
-            !modoGestion() && canEdit() &&
-            !!((state.selected && supervisor(state.selected)) || esSupervisorPorNivel());
+            // "Solo ver" sólo consulta.
+            canEdit() &&
+            (modoGestion() || !!(state.selected && supervisor(state.selected)) || esSupervisorPorNivel());
         if (!visible) { if (fab) fab.remove(); return; }
         if (!fab) {
             fab = document.createElement('button');
@@ -663,14 +693,13 @@
         if (!wrap) return;
         var ver = function (el) { (el || wrap).scrollIntoView({ behavior: 'smooth', block: 'center' }); };
         var s = state.selected ? supervisor(state.selected) : null;
-        if (modoGestion()) return;
-        if (!s && !esSupervisorPorNivel()) {
+        if (!s && !modoGestion() && !esSupervisorPorNivel()) {
             setStatus('No estás dado de alta como supervisor, así que no puedes iniciar recorridos.', 'warning');
             ver();
             return;
         }
         if (!canEdit()) {
-            setStatus('Tu nivel en SETP es de consulta. Para iniciar recorridos pide el nivel de captura en Vistas.', 'warning');
+            setStatus('Tu rol en el aplicativo es de consulta: no puedes iniciar recorridos.', 'warning');
             ver();
             return;
         }
@@ -698,12 +727,12 @@
     // ---------- acciones ----------
 
     async function iniciar() {
-        if (modoGestion()) return;
-        var s = supervisor(state.selected);
-        var alta = !s && esSupervisorPorNivel();
+        var gestion = modoGestion();
+        var s = gestion ? null : supervisor(state.selected);
+        var alta = !gestion && !s && esSupervisorPorNivel();
         var area = ($('setp-rec-area-nueva') || {}).value || '';
         area = area.trim().replace(/\s+/g, ' ');
-        if ((!s && !alta) || !canEdit() || state.busy.new) return;
+        if ((!s && !alta && !gestion) || !canEdit() || state.busy.new) return;
         if (!area) {
             setStatus('Elige el área de recorrido antes de iniciar.', 'warning');
             var input = $('setp-rec-area-nueva');
@@ -722,7 +751,10 @@
         render();
         try {
             var sb = await getClient();
-            if (alta) {
+            if (gestion) {
+                // Admin o superadmin: el recorrido queda a su nombre; sigue en administración.
+                s = await asegurarSupervisor(sb, true);
+            } else if (alta) {
                 s = await asegurarSupervisor(sb);
                 state.selected = s.no_empleado;
             }
@@ -949,7 +981,7 @@
         var previa = state.pending[id];
         var captura = {};
         if (previa && previa.extra === !!extra) {
-            ['descripcion', 'etiqueta', 'item', 'condicion', 'cantidad', 'area', 'modulo', 'local', 'localOtro', 'detalle', 'mismoQue'].forEach(function (k) { captura[k] = previa[k]; });
+            ['tipo', 'grupo', 'descripcion', 'etiqueta', 'item', 'condicion', 'cantidad', 'area', 'modulo', 'local', 'localOtro', 'detalle', 'mismoQue'].forEach(function (k) { captura[k] = previa[k]; });
         }
         soltarPendiente(id);
         state.pending[id] = Object.assign(captura, { file: file, blob: blob, esFoto: esFoto, extra: !!extra, url: esFoto ? URL.createObjectURL(blob) : '' });
@@ -1072,12 +1104,63 @@
         return { ym: fechaRep.slice(0, 7), fecha: fechaRep, folio: p.mismoQue.folio, mismo: true, hallazgo: null };
     }
 
-    // ✓ de una foto: crea el hallazgo o, si se eligió "Es el mismo", lo suma al existente.
+    // Reporte general (no es incidencia): va a su propia tabla
+    // (db/setp_reportes_generales.sql), no a setp_hallazgos, para no tocar
+    // folios, estatus, oficios ni la búsqueda de duplicados.
+    const T_REPORTES_GENERALES = 'setp_reportes_generales';
+
+    async function crearReporteGeneral(sb, r, p) {
+        var fechaRep = fechaLocal(r.registrado_en);
+        var path = rutaEvidencia('reportes/' + fechaRep.slice(0, 7), 'rec-' + r.id + (p.extra ? '-x' : '') + '.jpg');
+        var up = await sb.storage.from(BUCKET).upload(path, p.blob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) throw up.error;
+        var pub = sb.storage.from(BUCKET).getPublicUrl(path);
+        var actor = sessionStorage.getItem('user_role') || 'authenticated';
+        var cat = catalogo();
+        var etq = cat && p.etiqueta ? cat.etiqueta(p.etiqueta) : null;
+        var fila = {
+            tipo: 'GENERAL',
+            recorrido_id: r.id,
+            no_empleado: r.no_empleado,
+            fecha: fechaRep,
+            nivel: r.area_recorrido || null,
+            modulo: p.modulo || null,
+            local: p.local || null,
+            descripcion: p.descripcion,
+            evidencia_url: pub && pub.data ? pub.data.publicUrl : null,
+            evidencia_path: path,
+            // Etiqueta opcional: el área responsable se asigna sola (o la elegida).
+            etiqueta: etq ? etq.key : null,
+            item: etq && p.item ? p.item : null,
+            area: etq ? (p.area || cat.areaRegla(etq.key, p.item) || null) : null,
+            created_by: actor
+        };
+        var res = await sb.from(T_REPORTES_GENERALES).insert([fila]).select('id').single();
+        // Tabla creada antes de agregar etiqueta, item y área: se guarda sin ellas.
+        if (res.error && /etiqueta|item|area/.test(String(res.error.message || ''))) {
+            delete fila.etiqueta; delete fila.item; delete fila.area;
+            res = await sb.from(T_REPORTES_GENERALES).insert([fila]).select('id').single();
+        }
+        if (res.error) {
+            try { await sb.storage.from(BUCKET).remove([path]); } catch (_) { /* sin efecto */ }
+            var msg = String(res.error.message || '');
+            if (res.error.code === '42P01' || res.error.code === 'PGRST205' || msg.indexOf(T_REPORTES_GENERALES) >= 0) {
+                throw new Error('falta crear la tabla de reportes generales en Supabase (db/setp_reportes_generales.sql)');
+            }
+            throw res.error;
+        }
+        return { general: true, fecha: fechaRep, hallazgo: null };
+    }
+
+    // ✓ de una foto: reporte general, o crea el hallazgo o, si se eligió
+    // "Es el mismo", lo suma al existente.
     function registrarHallazgo(sb, r, p) {
+        if (p.tipo === 'GENERAL') return crearReporteGeneral(sb, r, p);
         return p.mismoQue ? sumarAHallazgo(sb, r, p) : crearHallazgoDetectado(sb, r, p);
     }
 
     function avisoRegistrado(out) {
+        if (out.general) return 'Se guardó como <b>reporte general</b> (no es incidencia).';
         return out.mismo
             ? 'Tu foto se agregó al hallazgo <b>' + esc(out.folio || 'registrado') + '</b> (no se creó otro).'
             : 'El hallazgo' + (out.folio ? ' <b>' + esc(out.folio) + '</b>' : '') + ' se agregó a <b>Hallazgos detectados</b> de ' + esc(mesDe(out.ym)) + '.';
@@ -1103,7 +1186,7 @@
             if (out.hallazgo) state.extras[r.id] = (state.extras[r.id] || []).concat([out.hallazgo]);
             soltarPendiente(r.id);
             setStatus('Evidencia agregada. ' + avisoRegistrado(out), 'success');
-            mostrarEnReporte(out.fecha);
+            if (!out.general) mostrarEnReporte(out.fecha);
         } catch (error) {
             setStatus('No se pudo guardar la evidencia adicional: ' + errText(error), 'danger');
         } finally {
@@ -1152,9 +1235,10 @@
             try {
                 var out = await registrarHallazgo(sb, r, p);
                 setStatus('Evidencia guardada. ' + avisoRegistrado(out) + ' Usa <b>+</b> si hay más evidencias.', 'success');
-                mostrarEnReporte(out.fecha);
+                if (!out.general) mostrarEnReporte(out.fecha);
             } catch (error) {
-                setStatus('La evidencia se guardó en el recorrido, pero no se pudo agregar a Hallazgos detectados: ' + errText(error), 'warning');
+                setStatus('La evidencia se guardó en el recorrido, pero no se pudo ' +
+                    (p.tipo === 'GENERAL' ? 'guardar el reporte general' : 'agregar a Hallazgos detectados') + ': ' + errText(error), 'warning');
             }
         }
         delete state.busy[id];
@@ -1374,7 +1458,11 @@
             D + ' .sd-area-h .h{color:var(--text-muted-color);}',
             D + ' .sd-area-btn{background:rgba(255,255,255,.04);border-color:var(--border-color);color:#c3c9d2;}',
             D + ' .sd-area-nota{color:#6ee7b7;}',
-            D + ' .sd-area-nota.is-man{color:#fcd34d;}'
+            D + ' .sd-area-nota.is-man{color:#fcd34d;}',
+            D + ' .sd-tabs{background:rgba(255,255,255,.04);border-color:var(--border-color);}',
+            D + ' .sd-tab{color:#c3c9d2;}',
+            D + ' .sd-tab[aria-selected="true"]{background:rgba(77,171,247,.18);color:#8cc8ff;box-shadow:none;}',
+            D + ' .sd-tab[data-tipo="GENERAL"][aria-selected="true"]{background:rgba(16,185,129,.18);color:#6ee7b7;}'
         ];
     }
 
@@ -1419,6 +1507,10 @@
             M + ' .sd-items .sd-chip i{font-size:1.05rem;width:auto;}',
             M + ' .sd-chip:hover{background:#f1f5f9;}',
             M + ' .sd-chip[aria-checked="true"]{background:color-mix(in srgb,var(--c) 12%,#fff);border-color:var(--c);color:#0f172a;font-weight:700;}',
+            M + ' .sd-sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;}',
+            M + ' .sd-sub .sd-chip{flex-direction:column;align-items:flex-start;gap:3px;padding:10px 12px;}',
+            M + ' .sd-sub .sd-chip span{display:flex;align-items:center;gap:7px;font-size:.84rem;}',
+            M + ' .sd-sub .sd-chip small{font-weight:500;font-size:.72rem;opacity:.8;}',
             M + ' .sd-cond{display:flex;flex-wrap:wrap;gap:6px;}',
             M + ' .sd-cond button{font:inherit;font-size:.78rem;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer;}',
             M + ' .sd-cond button:hover{background:#f1f5f9;}',
@@ -1453,6 +1545,13 @@
             M + ' :is(.sd-chip,.sd-cond button,.sd-loc,.sd-mod-item,.sd-cant button):focus-visible{outline:3px solid rgba(37,99,235,.45);outline-offset:1px;}',
             '@media (pointer:coarse){' + M + ' .sd-loc,' + M + ' .sd-cond button{min-height:40px;padding:6px 12px;}' + M + ' .sd-mod-item,' + M + ' .sd-chip{min-height:40px;}' + M + ' .sd-cant button{width:44px;height:40px;}}',
             M + ' .sd-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e2e8f0;background:#f8fafc;flex:none;}',
+            // Pestañas Incidencia | Reporte general.
+            M + ' .sd-tabs{display:flex;gap:4px;padding:4px;margin:12px 18px 0;border-radius:12px;background:#f1f5f9;border:1px solid #e2e8f0;flex:none;}',
+            M + ' .sd-tabs[hidden]{display:none;}',
+            M + ' .sd-tab{flex:1 1 0;display:flex;align-items:center;justify-content:center;gap:7px;font:inherit;font-size:.84rem;font-weight:700;padding:8px 10px;min-height:40px;border:0;border-radius:9px;background:transparent;color:#475569;cursor:pointer;}',
+            M + ' .sd-tab[aria-selected="true"]{background:#fff;color:#1d4ed8;box-shadow:0 1px 3px rgba(15,23,42,.15);}',
+            M + ' .sd-tab[data-tipo="GENERAL"][aria-selected="true"]{color:#047857;}',
+            M + ' .sd-tab:focus-visible{outline:3px solid rgba(37,99,235,.45);outline-offset:1px;}',
             '@media (prefers-reduced-motion:reduce){' + M + ',' + M + ' .sd-card{transition:none;}}'
         ].concat(descEstilosOscuros('body.dark-mode ' + M)).join('');
         document.head.appendChild(style);
@@ -1462,27 +1561,38 @@
         var wrap = document.createElement('div');
         wrap.innerHTML = '<div id="' + DESC_ID + '" role="dialog" aria-modal="true" aria-labelledby="setp-desc-title" hidden>' +
             '<form class="sd-card" id="setp-desc-form" novalidate>' +
-            '<div class="sd-head"><div class="sd-icon"><i class="fas fa-magnifying-glass"></i></div>' +
-            '<div><div class="sd-kicker">Hallazgos detectados</div><h3 class="sd-title" id="setp-desc-title">Descripción del hallazgo</h3></div>' +
+            '<div class="sd-head"><div class="sd-icon"><i class="fas fa-magnifying-glass" id="setp-desc-icono"></i></div>' +
+            '<div><div class="sd-kicker" id="setp-desc-kicker">Hallazgos detectados</div><h3 class="sd-title" id="setp-desc-title">Descripción del hallazgo</h3></div>' +
             '<button type="button" class="btn-close" data-desc="cerrar" aria-label="Cerrar"></button></div>' +
+            // Reporte general: lo que se observa y no es incidencia (no va a
+            // Hallazgos detectados ni pide etiqueta, condición ni área).
+            '<div class="sd-tabs" id="setp-desc-tabs" role="tablist" aria-label="Tipo de reporte">' +
+            '<button type="button" class="sd-tab" role="tab" data-tipo="INCIDENCIA" aria-selected="true"><i class="fas fa-triangle-exclamation"></i>Incidencia</button>' +
+            '<button type="button" class="sd-tab" role="tab" data-tipo="GENERAL" aria-selected="false"><i class="fas fa-clipboard-list"></i>Reporte general</button></div>' +
             '<div class="sd-body">' +
             '<div class="sd-info"><img id="setp-desc-foto" alt="Foto del hallazgo">' +
             '<div><div class="sd-lbl">Ubicación</div><div class="sd-val" id="setp-desc-area"></div>' +
             '<div class="sd-lbl">Recorrido</div><div class="sd-val mb-0" id="setp-desc-fecha"></div></div></div>' +
             '<div id="setp-desc-aviso" class="d-none"></div>' +
             '<div id="setp-desc-captura">' +
+            '<div id="setp-desc-hallazgo">' +
             paso(1, 'Etiqueta *', 'tipo de hallazgo', 'setp-desc-et-lbl') +
             '<div class="sd-et" id="setp-desc-et" role="radiogroup" aria-labelledby="setp-desc-et-lbl"></div>' +
+            // Botón con subtipos (Tecnología → TIC o Publicidad en videowall).
+            '<div id="setp-desc-sub-wrap" hidden><div class="sd-paso" id="setp-desc-sub-lbl"><span class="n"><i class="fas fa-code-branch"></i></span>¿Qué vas a reportar? *</div>' +
+            '<div class="sd-sub" id="setp-desc-sub" role="radiogroup" aria-labelledby="setp-desc-sub-lbl"></div></div>' +
             '<div id="setp-desc-item-wrap" hidden>' + paso(2, 'Item *', '¿qué elemento?', 'setp-desc-item-lbl') +
             '<div class="sd-items" id="setp-desc-item" role="radiogroup" aria-labelledby="setp-desc-item-lbl"></div>' +
             // Etiqueta "Otro": la descripción se escribe aquí, justo después del item.
             '<div id="setp-desc-otro-slot"></div>' +
+            // Condición y cantidad: sólo en Incidencia (el reporte general no las pide).
+            '<div id="setp-desc-condcant">' +
             paso(3, 'Condición *', '', 'setp-desc-cond-lbl') +
             '<div class="sd-cond" id="setp-desc-cond" role="radiogroup" aria-labelledby="setp-desc-cond-lbl"></div>' +
             paso(4, 'Cantidad', 'piezas') +
-            '<div class="sd-cant"><button type="button" data-cant="-1" aria-label="Menos">−</button><span id="setp-desc-cant" aria-live="polite">1</span><button type="button" data-cant="1" aria-label="Más">+</button></div>' +
+            '<div class="sd-cant"><button type="button" data-cant="-1" aria-label="Menos">−</button><span id="setp-desc-cant" aria-live="polite">1</span><button type="button" data-cant="1" aria-label="Más">+</button></div></div>' +
             // Área responsable: sale sola de la etiqueta y el item (js/setp-catalogo.js).
-            '<div class="sd-areabox" id="setp-desc-areabox" aria-live="polite"></div></div>' +
+            '<div class="sd-areabox" id="setp-desc-areabox" aria-live="polite"></div></div></div>' +
             paso(5, 'Módulo *', '', 'setp-desc-mod-lbl').replace('</div>', '<span class="h" id="setp-desc-mod-nivel"></span></div>') +
             '<ul class="sd-mod-lista" id="setp-desc-mod" role="radiogroup" aria-labelledby="setp-desc-mod-lbl"></ul>' +
             '<div id="setp-desc-loc-wrap" hidden>' + paso(6, 'Local *', '', 'setp-desc-loc-lbl').replace('</div>', '<span class="h" id="setp-desc-loc-mod"></span></div>') +
@@ -1496,7 +1606,7 @@
             '<label for="setp-desc-text" class="mt-2" id="setp-desc-text-lbl">Detalle <span class="fw-normal text-muted">(opcional)</span></label>' +
             '<textarea id="setp-desc-text" class="form-control" maxlength="' + DESC_MAX + '" rows="2" placeholder="Ej. Respaldo roto en la fila 3"></textarea>' +
             '<div class="sd-count"><span id="setp-desc-n">0</span>/' + DESC_MAX + '</div></div>' +
-            '<div class="sd-note"><i class="fas fa-circle-info me-1"></i>Al guardar se revisa si ya está reportado y se cierra esta ventana. Después presiona <b>✓</b> para confirmar el hallazgo.</div>' +
+            '<div class="sd-note"><i class="fas fa-circle-info me-1"></i><span id="setp-desc-nota">Al guardar se revisa si ya está reportado y se cierra esta ventana. Después presiona <b>✓</b> para confirmar el hallazgo.</span></div>' +
             '</div>' +
             '<div id="setp-desc-dup" hidden></div>' +
             '</div>' +
@@ -1511,10 +1621,36 @@
             if (!p) return;
             var b;
             // Al elegir algo se quita el aviso de "Falta elegir…".
-            if (e.target.closest('[data-etq], [data-item], [data-cond], [data-modulo], [data-local]')) descAviso('');
-            if ((b = e.target.closest('[data-etq]'))) {
+            if (e.target.closest('[data-etq], [data-sub], [data-item], [data-cond], [data-modulo], [data-local], [data-tipo]')) descAviso('');
+            if ((b = e.target.closest('[data-tipo]'))) {
+                // Incidencia | Reporte general: lo capturado (módulo, local, texto) se conserva.
+                var tipo = b.getAttribute('data-tipo') === 'GENERAL' ? 'GENERAL' : '';
+                if ((p.tipo || '') !== tipo) { p.tipo = tipo; p.mismoQue = null; }
+                pintarCaptura();
+                var sig = $(DESC_ID).querySelector(tipo ? '.sd-mod-item' : '.sd-chip');
+                if (sig) sig.focus({ preventScroll: true });
+            } else if ((b = e.target.closest('[data-etq]'))) {
                 var etq = b.getAttribute('data-etq');
+                var catE = catalogo();
+                var actual = p.grupo || (catE ? catE.etiquetaPadre(p.etiqueta) : p.etiqueta);
+                // En el reporte general la etiqueta es opcional: tocarla otra vez la quita.
+                if (p.tipo === 'GENERAL' && actual === etq) { p.grupo = ''; etq = ''; }
+                else if (catE && catE.subtipos(etq)) {
+                    // Botón con subtipos: primero se elige cuál (TIC o videowall);
+                    // si ya había uno elegido de este botón, se conserva.
+                    p.grupo = etq;
+                    if (actual === etq) etq = p.etiqueta;
+                    else etq = '';
+                } else p.grupo = '';
                 if (p.etiqueta !== etq) { p.etiqueta = etq; p.item = ''; p.condicion = ''; p.area = ''; state.areaElegir = false; }
+                pintarCaptura();
+                if (p.grupo && !p.etiqueta && $('setp-desc-sub')) {
+                    var s0 = $('setp-desc-sub').querySelector('button');
+                    if (s0) s0.focus({ preventScroll: true });
+                }
+            } else if ((b = e.target.closest('[data-sub]'))) {
+                var sub = b.getAttribute('data-sub');
+                if (p.etiqueta !== sub) { p.etiqueta = sub; p.item = ''; p.condicion = ''; p.area = ''; state.areaElegir = false; }
                 pintarCaptura();
             } else if ((b = e.target.closest('[data-item]'))) {
                 p.item = p.item === b.getAttribute('data-item') ? '' : b.getAttribute('data-item');
@@ -1622,11 +1758,39 @@
         var cat = catalogo();
         if (!r || !p || !cat || !$('setp-desc-et')) return;
         var radio = function (on) { return ' role="radio" aria-checked="' + !!on + '"'; };
+        // Incidencia o Reporte general (sin etiqueta, item, condición ni área).
+        var general = p.tipo === 'GENERAL';
+        Array.prototype.forEach.call(document.querySelectorAll('#' + DESC_ID + ' [data-tipo]'), function (t) {
+            t.setAttribute('aria-selected', String((t.getAttribute('data-tipo') === 'GENERAL') === general));
+        });
+        // Reporte general: etiqueta e item opcionales, sólo para asignar el área
+        // responsable automáticamente; sin condición ni cantidad.
+        $('setp-desc-condcant').hidden = general;
+        $('setp-desc-et-lbl').innerHTML = '<span class="n">1</span>Etiqueta ' +
+            (general ? '<span class="h">· opcional: asigna el área responsable</span>' : '* <span class="h">· tipo de hallazgo</span>');
+        $('setp-desc-item-lbl').innerHTML = '<span class="n">2</span>Item ' +
+            (general ? '<span class="h">· opcional</span>' : '* <span class="h">· ¿qué elemento?</span>');
+        $('setp-desc-kicker').textContent = general ? 'Reporte general' : 'Hallazgos detectados';
+        $('setp-desc-icono').className = 'fas ' + (general ? 'fa-clipboard-list' : 'fa-magnifying-glass');
+        if ($('setp-desc-dup').hidden) $('setp-desc-title').textContent = general ? 'Descripción del reporte' : 'Descripción del hallazgo';
+        $('setp-desc-mod-lbl').querySelector('.n').textContent = general ? '3' : '5';
+        $('setp-desc-loc-lbl').querySelector('.n').textContent = general ? '4' : '6';
+        $('setp-desc-nota').innerHTML = general
+            ? 'No es incidencia: no pasa a <b>Hallazgos detectados</b> ni se revisa si ya está reportado. Al guardar se cierra esta ventana; después presiona <b>✓</b> para confirmar.'
+            : 'Al guardar se revisa si ya está reportado y se cierra esta ventana. Después presiona <b>✓</b> para confirmar el hallazgo.';
         // 1 · Etiqueta
-        $('setp-desc-et').innerHTML = cat.etiquetas.map(function (e) {
-            return '<button type="button" class="sd-chip" style="--c:' + e.color + '" data-etq="' + e.key + '"' + radio(p.etiqueta === e.key) + '>' +
+        // Las etiquetas hijas (VIDEOWALL) no tienen botón: salen bajo su padre.
+        var padreSel = p.grupo || (cat.etiquetaPadre ? cat.etiquetaPadre(p.etiqueta) : p.etiqueta);
+        $('setp-desc-et').innerHTML = cat.etiquetas.filter(function (e) { return !e.padre; }).map(function (e) {
+            return '<button type="button" class="sd-chip" style="--c:' + e.color + '" data-etq="' + e.key + '"' + radio(padreSel === e.key) + '>' +
                 '<i class="fas ' + e.icono + '"></i>' + esc(e.nombre) + '</button>';
         }).join('');
+        var subs = padreSel && cat.subtipos ? cat.subtipos(padreSel) : null;
+        $('setp-desc-sub-wrap').hidden = !subs;
+        $('setp-desc-sub').innerHTML = subs ? subs.map(function (s) {
+            return '<button type="button" class="sd-chip" style="--c:' + s.color + '" data-sub="' + s.key + '"' + radio(p.etiqueta === s.key) + '>' +
+                '<span><i class="fas ' + s.icono + '"></i>' + esc(s.sub) + '</span><small>' + esc(s.subDesc || '') + '</small></button>';
+        }).join('') : '';
         // 2 · Item, 3 · Condición, 4 · Cantidad
         var etq = cat.etiqueta(p.etiqueta);
         $('setp-desc-item-wrap').hidden = !etq;
@@ -1667,13 +1831,14 @@
         // Etiqueta "Otro" o item "Otro" de cualquier etiqueta: la casilla de
         // descripción sube justo debajo del item (con la etiqueta "Otro", sale
         // hasta elegir el item); en lo demás va al final, como siempre.
-        var etqOtro = p.etiqueta === 'OTRO';
+        var etqOtro = !general && p.etiqueta === 'OTRO';
+        if (general) otro = false;
         var caja = $('setp-desc-text-wrap');
         if (etqOtro || otro) { if (caja.parentNode !== $('setp-desc-otro-slot')) $('setp-desc-otro-slot').appendChild(caja); }
         else if (caja.previousElementSibling !== $('setp-desc-text-home')) $('setp-desc-text-home').after(caja);
         caja.hidden = etqOtro && !p.item;
-        $('setp-desc-text-lbl').innerHTML = etqOtro ? 'Descripción *' : (otro ? 'Describe el elemento *' : 'Detalle <span class="fw-normal text-muted">(opcional)</span>');
-        $('setp-desc-text').placeholder = etqOtro ? 'Describe el hallazgo: qué es y qué tiene (ej. Cartel del evento desprendido)' : (otro ? 'Ej. Cartel del evento desprendido' : 'Ej. Respaldo roto en la fila 3');
+        $('setp-desc-text-lbl').innerHTML = general ? '¿Qué se observa? *' : (etqOtro ? 'Descripción *' : (otro ? 'Describe el elemento *' : 'Detalle <span class="fw-normal text-muted">(opcional)</span>'));
+        $('setp-desc-text').placeholder = general ? 'Ej. Sala con flujo normal de pasajeros; limpieza programada en proceso' : (etqOtro ? 'Describe el hallazgo: qué es y qué tiene (ej. Cartel del evento desprendido)' : (otro ? 'Ej. Cartel del evento desprendido' : 'Ej. Respaldo roto en la fila 3'));
         $('setp-desc-area').textContent = ubicacionTexto(r, p);
         pintarResumen();
     }
@@ -1725,13 +1890,26 @@
         var cat = catalogo();
         var box = $('setp-desc-resumen');
         if (!r || !p || !cat || !box) return;
+        if (p.tipo === 'GENERAL') {
+            var obs = String(p.detalle || '').trim();
+            box.classList.toggle('d-none', !obs);
+            if (obs) {
+                var etqG = cat.etiqueta(p.etiqueta);
+                var areaG = etqG ? cat.area(p.area || cat.areaRegla(p.etiqueta, p.item)) : null;
+                var tags = [etqG ? cat.etiquetaTexto(etqG.key) : '', etqG && p.item ? p.item : '', areaG ? 'Área: ' + areaG.corto : (etqG ? 'Área: a consideración' : '')].filter(Boolean).join(' · ');
+                box.innerHTML = '<i class="fas fa-clipboard-list"></i><div>Se registrará como <b>reporte general</b> (no es incidencia)' +
+                    (tags ? '<div class="small">' + esc(tags) + '</div>' : '') +
+                    '<div class="small">' + esc(p.local ? ubicacionTexto(r, p) : 'Falta elegir módulo y local') + '</div></div>';
+            }
+            return;
+        }
         var etq = cat.etiqueta(p.etiqueta);
         var texto = p.item && p.condicion ? cat.componer(p) : '';
         box.classList.toggle('d-none', !texto);
         if (!texto) return;
         var lugar = p.local ? ubicacionTexto(r, p) : '';
         box.innerHTML = '<i class="fas fa-clipboard-check"></i><div>Se registrará: <b>' + esc(texto) + '</b>' +
-            '<div class="small">' + esc(etq ? etq.nombre : '') + (lugar ? ' · ' + esc(lugar) : '') + '</div></div>';
+            '<div class="small">' + esc(etq ? cat.etiquetaTexto(etq.key) : '') + (lugar ? ' · ' + esc(lugar) : '') + '</div></div>';
     }
 
     function descAviso(html, tipo) {
@@ -1742,6 +1920,7 @@
 
     function vistaDuplicados(on) {
         $('setp-desc-captura').hidden = !!on;
+        $('setp-desc-tabs').hidden = !!on;
         $('setp-desc-dup').hidden = !on;
         $('setp-desc-foot').hidden = !!on;
         $('setp-desc-title').textContent = on ? '¿Es el mismo hallazgo?' : 'Descripción del hallazgo';
@@ -1774,7 +1953,9 @@
         document.body.style.overflow = 'hidden';
         requestAnimationFrame(function () { modal.classList.add('is-open'); });
         setTimeout(function () {
-            var foco = modal.querySelector('.sd-chip[aria-checked="true"]') || modal.querySelector('.sd-chip');
+            var foco = p.tipo === 'GENERAL'
+                ? modal.querySelector('.sd-mod-item[aria-checked="true"]') || modal.querySelector('.sd-mod-item')
+                : modal.querySelector('.sd-chip[aria-checked="true"]') || modal.querySelector('.sd-chip');
             if (foco) foco.focus();
         }, 30);
     }
@@ -1796,7 +1977,17 @@
     function faltantes(p) {
         var cat = catalogo();
         var f = [];
-        if (!p.etiqueta) f.push(['etiqueta', '#setp-desc-et']);
+        // Tecnología: falta elegir si es TIC o Publicidad en videowall.
+        var subFalta = p.grupo && !p.etiqueta ? ['si es TIC o publicidad en videowall', '#setp-desc-sub'] : null;
+        if (p.tipo === 'GENERAL') {
+            if (subFalta) f.push(subFalta);
+            if (!p.modulo) f.push(['módulo', '#setp-desc-mod']);
+            else if (!p.local) f.push(p.localOtro ? ['el lugar (Otro lugar)', '#setp-desc-loc-otro'] : ['local', '#setp-desc-loc']);
+            if (!String(p.detalle || '').trim()) f.push(['qué se observa', '#setp-desc-text']);
+            return f;
+        }
+        if (subFalta) f.push(subFalta);
+        else if (!p.etiqueta) f.push(['etiqueta', '#setp-desc-et']);
         else if (!p.item) f.push(['item', '#setp-desc-item']);
         if (p.etiqueta && !p.condicion) f.push(['condición', '#setp-desc-cond']);
         if (!p.modulo) f.push(['módulo', '#setp-desc-mod']);
@@ -1852,6 +2043,8 @@
         }
         descAviso('');
         p.mismoQue = null;
+        // Reporte general: no se buscan duplicados (no es incidencia).
+        if (p.tipo === 'GENERAL') return terminarDescripcion();
         var btn = $('setp-desc-guardar');
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Revisando…';
@@ -1866,6 +2059,12 @@
     function terminarDescripcion() {
         var p = state.descFor && state.pending[state.descFor];
         if (!p) return cerrarDescripcion();
+        if (p.tipo === 'GENERAL') {
+            p.descripcion = p.detalle;
+            render();
+            cerrarDescripcion();
+            return setStatus('Reporte general listo. Presiona <b>✓</b> para guardarlo (no se agrega a <b>Hallazgos detectados</b>).', 'info');
+        }
         p.descripcion = catalogo().componer(p);
         render();
         cerrarDescripcion();

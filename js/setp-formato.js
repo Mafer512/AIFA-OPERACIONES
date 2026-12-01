@@ -1700,7 +1700,7 @@
             return '<textarea class="form-control form-control-sm" rows="3" data-f="desc" placeholder="Descripción de la incidencia" aria-label="Descripción de incidencia">' + esc(h ? h.descripcion : '') + '</textarea>';
         }
         return '<div class="setp-rep-cap">' +
-            '<select class="form-select form-select-sm full" data-f="etiqueta" aria-label="Etiqueta">' + repOpciones(cat.etiquetas.map(function (e) { return [e.key, e.nombre]; }), etq, 'Etiqueta (opcional)…') + '</select>' +
+            '<select class="form-select form-select-sm full" data-f="etiqueta" aria-label="Etiqueta">' + repOpciones(cat.etiquetas.map(function (e) { return [e.key, cat.etiquetaTexto ? cat.etiquetaTexto(e.key) : e.nombre]; }), etq, 'Etiqueta (opcional)…') + '</select>' +
             '<select class="form-select form-select-sm" data-f="item" aria-label="Item"' + (etq ? '' : ' disabled') + '>' + repItemsOpciones(etq, h && h.item) + '</select>' +
             '<select class="form-select form-select-sm" data-f="condicion" aria-label="Condición"' + (etq ? '' : ' disabled') + '>' + repCondOpciones(etq, h && h.condicion) + '</select>' +
             '<input type="number" min="1" max="99" class="form-control form-control-sm" data-f="cantidad" value="' + esc(h && h.cantidad ? h.cantidad : 1) + '" aria-label="Cantidad (piezas)" title="Cantidad (piezas)"' + (etq ? '' : ' disabled') + '>' +
