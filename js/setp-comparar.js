@@ -109,7 +109,7 @@
     function lugar(q, h) {
         var mismoNivel = nivelDe(h.nivel) === nivelDe(q.nivel);
         if (mismoNivel && q.local && h.local === q.local) return { t: 'Mismo local', k: 'si' };
-        if (mismoNivel && q.modulo && h.modulo === q.modulo) return { t: 'Mismo módulo, otro local', k: '' };
+        if (mismoNivel && q.modulo && h.modulo === q.modulo) return { t: q.local ? 'Mismo módulo, otro local' : 'Mismo módulo', k: '' };
         if (mismoNivel) return { t: 'Mismo nivel', k: '' };
         return { t: 'Otro nivel', k: 'no' };
     }

@@ -33,11 +33,25 @@
             { nombre: 'Módulo N', zona: 'Llegadas', locales: 'LLAIN-03, LLAIN-04, LLAIN-05, LLAIN-06, LLAIN-07, LLAIN-08, LLAIN-09, LLAIN-10, LLAIN-11, LLAIN-12, LLAIN-15, LLAIN-18, LLAIN-20, LLAIN-MA01, LLAIN-C16'.split(', ') }
         ],
         '5.25': [
+            // Los 18 módulos del plano; los que no tienen locales capturados llevan [].
+            { nombre: 'Módulo A', locales: [] },
+            { nombre: 'Módulo B', locales: [] },
             { nombre: 'Módulo C', locales: ['MENC-01'] },
+            { nombre: 'Módulo D', locales: [] },
+            { nombre: 'Módulo E1', locales: [] },
+            { nombre: 'Módulo E2', locales: [] },
+            { nombre: 'Módulo E3', locales: [] },
+            { nombre: 'Módulo E4', locales: [] },
             { nombre: 'Módulo F', locales: ['MEIF-01', 'MEIF-02'] },
             { nombre: 'Módulo G1', locales: ['MEIGI-01'] },
+            { nombre: 'Módulo G2', locales: [] },
             { nombre: 'Módulo H', locales: ['MEIH-01'] },
-            { nombre: 'Módulo K', locales: ['MEIK-01'] }
+            { nombre: 'Módulo I', locales: [] },
+            { nombre: 'Módulo J', locales: [] },
+            { nombre: 'Módulo K', locales: ['MEIK-01'] },
+            { nombre: 'Módulo L', locales: [] },
+            { nombre: 'Módulo M', locales: [] },
+            { nombre: 'Módulo N', locales: [] }
         ],
         '10.50': [
             { nombre: 'Módulo A', locales: 'SENA-01, SENA-02, SENA-03, SENA-04, SENA-05, SENA-06, SENA-07, SENA-08, SENA-09, SENA-10, SENA-11, SENA-12, SENA-13, SENA-14, SENA-MA01'.split(', ') },

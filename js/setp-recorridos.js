@@ -1816,16 +1816,18 @@
             }).join('')
             : '<li class="sd-mod-vacio">Aún no hay módulos para el nivel ' + esc(r.area_recorrido) + '.</li>';
         var elegido = modulos.find(function (m) { return m.nombre === p.modulo; });
-        $('setp-desc-loc-wrap').hidden = !elegido;
-        if (elegido) {
+        // Módulo sin locales: no hay paso «Local» ni «Otro lugar».
+        var conLocales = !!(elegido && elegido.locales.length);
+        $('setp-desc-loc-wrap').hidden = !conLocales;
+        if (conLocales) {
             $('setp-desc-loc-mod').textContent = '· ' + elegido.nombre;
             $('setp-desc-loc').innerHTML = elegido.locales.map(function (l) {
                 return '<button type="button" class="sd-loc" data-local="' + esc(l) + '"' + radio(!p.localOtro && p.local === l) + '>' + esc(l) + '</button>';
             }).join('') +
                 '<button type="button" class="sd-loc sd-loc-otro" data-local-otro' + radio(p.localOtro) + '><i class="fas fa-location-dot me-1"></i>Otro lugar</button>';
         }
-        $('setp-desc-loc-otro-wrap').hidden = !(elegido && p.localOtro);
-        if (elegido && p.localOtro && $('setp-desc-loc-otro').value.trim() !== (p.local || '')) $('setp-desc-loc-otro').value = p.local || '';
+        $('setp-desc-loc-otro-wrap').hidden = !(conLocales && p.localOtro);
+        if (conLocales && p.localOtro && $('setp-desc-loc-otro').value.trim() !== (p.local || '')) $('setp-desc-loc-otro').value = p.local || '';
         // Con item "Otro" el detalle es obligatorio (es la descripción).
         var otro = p.item === cat.OTRO;
         // Etiqueta "Otro" o item "Otro" de cualquier etiqueta: la casilla de
@@ -1899,7 +1901,7 @@
                 var tags = [etqG ? cat.etiquetaTexto(etqG.key) : '', etqG && p.item ? p.item : '', areaG ? 'Área: ' + areaG.corto : (etqG ? 'Área: a consideración' : '')].filter(Boolean).join(' · ');
                 box.innerHTML = '<i class="fas fa-clipboard-list"></i><div>Se registrará como <b>reporte general</b> (no es incidencia)' +
                     (tags ? '<div class="small">' + esc(tags) + '</div>' : '') +
-                    '<div class="small">' + esc(p.local ? ubicacionTexto(r, p) : 'Falta elegir módulo y local') + '</div></div>';
+                    '<div class="small">' + esc(p.local || (p.modulo && moduloSinLocales(p)) ? ubicacionTexto(r, p) : (p.modulo ? 'Falta elegir el local' : 'Falta elegir el módulo')) + '</div></div>';
             }
             return;
         }
@@ -1907,7 +1909,7 @@
         var texto = p.item && p.condicion ? cat.componer(p) : '';
         box.classList.toggle('d-none', !texto);
         if (!texto) return;
-        var lugar = p.local ? ubicacionTexto(r, p) : '';
+        var lugar = (p.local || moduloSinLocales(p)) ? ubicacionTexto(r, p) : '';
         box.innerHTML = '<i class="fas fa-clipboard-check"></i><div>Se registrará: <b>' + esc(texto) + '</b>' +
             '<div class="small">' + esc(etq ? cat.etiquetaTexto(etq.key) : '') + (lugar ? ' · ' + esc(lugar) : '') + '</div></div>';
     }
@@ -1973,6 +1975,15 @@
         if (back) back.focus();
     }
 
+    // true si el módulo elegido existe en el catálogo del nivel y no tiene locales
+    // (entonces no se pide local ni «Otro lugar»).
+    function moduloSinLocales(p) {
+        var r = state.descFor && state.recorridos.find(function (x) { return x.id === state.descFor; });
+        if (!r || !p || !p.modulo) return false;
+        var m = modulosDe(r).find(function (x) { return x.nombre === p.modulo; });
+        return !!m && !m.locales.length;
+    }
+
     // Lo que falta por capturar (el primer paso pendiente recibe el foco).
     function faltantes(p) {
         var cat = catalogo();
@@ -1982,7 +1993,7 @@
         if (p.tipo === 'GENERAL') {
             if (subFalta) f.push(subFalta);
             if (!p.modulo) f.push(['módulo', '#setp-desc-mod']);
-            else if (!p.local) f.push(p.localOtro ? ['el lugar (Otro lugar)', '#setp-desc-loc-otro'] : ['local', '#setp-desc-loc']);
+            else if (!p.local && !moduloSinLocales(p)) f.push(p.localOtro ? ['el lugar (Otro lugar)', '#setp-desc-loc-otro'] : ['local', '#setp-desc-loc']);
             if (!String(p.detalle || '').trim()) f.push(['qué se observa', '#setp-desc-text']);
             return f;
         }
@@ -1991,7 +2002,7 @@
         else if (!p.item) f.push(['item', '#setp-desc-item']);
         if (p.etiqueta && !p.condicion) f.push(['condición', '#setp-desc-cond']);
         if (!p.modulo) f.push(['módulo', '#setp-desc-mod']);
-        else if (!p.local) f.push(p.localOtro ? ['el lugar (Otro lugar)', '#setp-desc-loc-otro'] : ['local', '#setp-desc-loc']);
+        else if (!p.local && !moduloSinLocales(p)) f.push(p.localOtro ? ['el lugar (Otro lugar)', '#setp-desc-loc-otro'] : ['local', '#setp-desc-loc']);
         if (cat && p.item === cat.OTRO && !String(p.detalle || '').trim()) f.push([p.etiqueta === 'OTRO' ? 'descripción' : 'descripción del elemento', '#setp-desc-text']);
         return f;
     }
