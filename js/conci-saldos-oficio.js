@@ -304,7 +304,7 @@
        La base no tiene 2025. Fuente: "VARIACION 2025-2026..xlsx": totales
        por mes de enero a septiembre y día por día de enero, marzo y octubre
        (pasajeros por FECHA; carga en kilos, como "Suma de Total dia");
-       noviembre, de los libros de 2025 (ver abajo).
+       noviembre y diciembre, de los libros de 2025 (ver abajo).
        El acumulado del año a una fecha es, como en el libro, la suma de los
        meses anteriores más los días del mes hasta esa fecha; la carga se
        pasa a toneladas al final y se redondea a enteras. */
@@ -344,6 +344,15 @@
             kg: [1174616.8, 1160219.65, 987997, 1048050.2, 1239987.45, 1488733.6, 926788.15, 1365017.93, 1210283.5, 1380074.8,
                 1249567, 1286409.2, 1188203.8, 1261382, 1564975.38, 845832, 1384591.5, 1503025, 1568079.52, 1302330.2,
                 1289652, 1066825.6, 1401452, 1344088.2, 1144713, 1603282, 1913197.1, 1389345, 765246, 1379842.52]
+        },
+        // Diciembre, de los mismos dos libros y con la misma suma (octubre y
+        // noviembre vuelven a dar exactamente los días de arriba).
+        12: {
+            pax: [22791, 18470, 19501, 20773, 23131, 19732, 22106, 22024, 18106, 19652, 22939, 23159, 21535, 22222, 22571, 23435,
+                21003, 24939, 25189, 24978, 24451, 25021, 24596, 18738, 19651, 23987, 23130, 23029, 24538, 23492, 16532],
+            kg: [1611665, 1014629.14, 1693714.27, 1491763.9, 1766904.9, 1176172.54, 1199330.9, 1656747.95, 1010254, 1579363.3,
+                1745113.2, 1695173.67, 1374522.3, 874472.75, 1208500, 1062168.9, 1471970.22, 1441340.4, 1473855.5, 933657.58,
+                1418168.8, 1113903, 898932, 902015.8, 1126830, 997908.3, 982081.3, 693073.2, 792303.26, 649457, 732568]
         }
     });
 

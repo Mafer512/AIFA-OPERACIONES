@@ -207,7 +207,14 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.acumuladoAnioAnterior('2025-03-01')).toMatchObject({ pax: 1071347, ton: 55328 });
     // Sin los días de ese mes no se inventa.
     expect(S.acumuladoAnioAnterior('2025-02-14')).toBeNull();
-    expect(S.acumuladoAnioAnterior('2025-12-01')).toBeNull();
+    // Diciembre día por día (libros de 2025): noviembre completo más sus días.
+    expect(S.acumuladoAnioAnterior('2025-12-01')).toMatchObject({ pax: 5739945 + 632853 + 22791 });
+    expect(S.acumuladoAnioAnterior('2025-12-31')).toMatchObject({ pax: 5739945 + 632853 + 685421 });
+    expect(mensaje('2026-12-01')).not.toContain('sin dato');
+    // Todo diciembre tiene su comparación contra 2025.
+    for (let d = 1; d <= 31; d++) {
+      expect(S.acumuladoAnioAnterior(`2025-12-${String(d).padStart(2, '0')}`)).not.toBeNull();
+    }
     // Noviembre día por día (libros de 2025): octubre completo más sus días.
     expect(S.acumuladoAnioAnterior('2025-11-02')).toMatchObject({ pax: 5739945 + 18495 + 21369 });
     expect(S.acumuladoAnioAnterior('2025-11-30')).toMatchObject({ pax: 5739945 + 632853 });
