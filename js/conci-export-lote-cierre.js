@@ -190,6 +190,34 @@
         return filas;
     }
 
+    /**
+     * La carga mixta tal como la tomará el cierre de carga, calculada por el
+     * servidor (migración 077: conciliacion_carga_mixta_pendiente_lista, con
+     * la regla de la 076: cualquier día capturado, sin contarla doble). Cada
+     * elemento: { manifiesto_id, kg_nacional, kg_internacional, datos }.
+     */
+    function filasCargaMixtaServidor(lista, fechaCorteIso) {
+        const corte = ddmmaaaa(fechaCorteIso);
+        return (lista || []).map(p => {
+            const d = typeof p.datos === 'string' ? JSON.parse(p.datos) : (p.datos || {});
+            const nac = Number(p.kg_nacional) || 0;
+            const int = Number(p.kg_internacional) || 0;
+            return {
+                ...d,
+                'TOTAL PAX': 0,
+                'KGS. DE CARGA NACIONAL': nac,
+                'KGS. DE CARGA INTERNACIONAL': int,
+                'KG DE CARGA TOTAL': String(nac + int),
+                'CIERRE SUBSECRETARIA': corte,
+                cierre_es_carga_reportado: true,
+                _carga_mixta: true,
+                _es_ajuste: false,
+                _signo: 1,
+                _uid: uid('K', p.manifiesto_id)
+            };
+        }).filter(f => f['KGS. DE CARGA NACIONAL'] || f['KGS. DE CARGA INTERNACIONAL']);
+    }
+
     /** Por qué una fila del lote no suma en el SWEAR ('' si sí suma). */
     function motivoNoCuenta(fila) {
         if (esInformativo(fila)) return 'INFORMATIVO: se cierra, pero no suma';
@@ -254,7 +282,10 @@
         };
         const columnas = P.columnas(filas[0] || {});
         const pax = P.agregar({ filas, columnas, hasta: fechaIso }, fechaIso).sub.actual.dia;
-        const carga = C.agregar({ filas, columnas: { ...C.columnas(filas[0] || {}), cierre: columnas.cierre } }, fechaIso).sub.actual.dia;
+        // _carga_mixta se nombra aquí: las columnas salen del primer renglón,
+        // que es del lote y no la trae, y sin ella la carga mixta contaba
+        // operación.
+        const carga = C.agregar({ filas, columnas: { ...C.columnas(filas[0] || {}), cierre: columnas.cierre, cargaMixta: '_carga_mixta' } }, fechaIso).sub.actual.dia;
         const ton = C.toneladas(carga).enteras;
         const tot = C.totales(carga);
         return {
@@ -280,8 +311,11 @@
             else cuentan.push(fila);
         }
         const filasAjuste = filasDeAjustes(leido.ajustes, fechaCorte);
-        // Carga mixta: sólo si la base ya cierra por tipo (migración 074).
-        const cargaMixta = leido.servidor && leido.servidor.por_tipo ? filasCargaMixta(lote) : [];
+        // Carga mixta: la que calcula el servidor (077); sin ella, la del lote
+        // si la base ya cierra por tipo (074).
+        const cargaMixta = Array.isArray(leido.mixtaServidor)
+            ? filasCargaMixtaServidor(leido.mixtaServidor, fechaCorte)
+            : leido.servidor && leido.servidor.por_tipo ? filasCargaMixta(lote) : [];
         // Como la vista reportable: sin INFORMATIVOS en ningún bloque.
         const cifras = cifrasDelDia([...lote.filter(f => !esInformativo(f)), ...filasAjuste, ...cargaMixta], fechaCorte, P, C);
         // Registros de carga que suman kilos pero no operación (aerolíneas mixtas).
@@ -328,6 +362,26 @@
         return data || {};
     }
 
+    /** La carga mixta pendiente según el servidor (077); null si la base aún no la sirve. */
+    async function mixtaDelServidor(client) {
+        const { data, error } = await client.rpc('conciliacion_carga_mixta_pendiente_lista');
+        if (error) {
+            if (/PGRST202|42883/.test(String(error.code || ''))) return null;
+            throw error;
+        }
+        return Array.isArray(data) ? data : [];
+    }
+
+    /**
+     * Los totales de lo que entrará al próximo cierre, como el bloque del día
+     * del SWEAR (pasajeros y carga, nacionales e internacionales, con sus
+     * operaciones). Para el modal del Cierre de Subsecretaría.
+     */
+    async function totalesDelLote(client, { P, C } = {}) {
+        const leido = await leerLote(client);
+        return analizar(leido, { P, C }).cifras;
+    }
+
     /** El lote, los ajustes pendientes y el catálogo, cuadrados con el servidor. */
     async function leerLote(client) {
         for (let intento = 1; ; intento++) {
@@ -351,7 +405,10 @@
                 && Number(antes.ajustes_pendientes) === ajustes.length && Number(despues.ajustes_pendientes) === ajustes.length
                 && String(antes.siguiente_fecha_corte) === String(despues.siguiente_fecha_corte);
             if (cuadra) {
-                return { filas, ajustes, catalogo, fechaCorte: String(despues.siguiente_fecha_corte).slice(0, 10), servidor: despues };
+                return {
+                    filas, ajustes, catalogo, fechaCorte: String(despues.siguiente_fecha_corte).slice(0, 10), servidor: despues,
+                    mixtaServidor: await mixtaDelServidor(client)
+                };
             }
             if (intento >= INTENTOS) {
                 throw new Error(`La base reporta ${despues.total_manifiestos} manifiestos en el lote y se leyeron ${n}`
@@ -556,8 +613,8 @@
     }
 
     const api = {
-        clasificar, numeroSeguro, prepararLote, filasDeAjustes, filasCargaMixta, motivoNoCuenta, revisar,
-        cifrasDelDia, analizar, leerLote, armarLibro, exportarLoteCierre
+        clasificar, numeroSeguro, prepararLote, filasDeAjustes, filasCargaMixta, filasCargaMixtaServidor, motivoNoCuenta, revisar,
+        cifrasDelDia, analizar, leerLote, totalesDelLote, armarLibro, exportarLoteCierre
     };
     root.ConciExportLoteCierre = api;
     root.conciExportLoteCierre = exportarLoteCierre;

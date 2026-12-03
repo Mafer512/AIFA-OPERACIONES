@@ -27604,6 +27604,24 @@ function _conciRefreshCalculatedCellsForRow(tr, changedValues = {}) {
             }
         }
     }
+
+    // MES va de la mano con FECHA: al editar la FECHA, MES toma su mes
+    // (11 → Noviembre, 01/12 → Diciembre). Se guarda el número, como siempre.
+    const fechaCol = typeof _conciEditFechaCol === 'string' ? _conciEditFechaCol : null;
+    const fechaCell = fechaCol ? cells.find(td => td.dataset.col === fechaCol) : null;
+    const fechaEditada = fechaCell && (fechaCell.dataset.dirty === '1'
+        || Object.prototype.hasOwnProperty.call(changedValues, fechaCol));
+    const mesCell = fechaEditada ? findCell(/^mes$/) : null;
+    if (mesCell) {
+        const partes = _conciParseDateTimeParts(
+            _conciNormalizeEditableCellText(readCell(fechaCell) ?? ''), _conciEditFallbackYear);
+        if (partes && _conciIsValidCalendarDate(partes.year, partes.month, partes.day)) {
+            const numero = String(partes.month);
+            mesCell.textContent = capitalizeFirst(SPANISH_MONTH_NAMES[partes.month - 1]);
+            mesCell.dataset.raw = numero;
+            mesCell.dataset.pendingRaw = numero;
+        }
+    }
     _conciRefreshManifestDateOrderValidation(tr, changedValues);
 }
 

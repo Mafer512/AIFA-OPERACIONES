@@ -345,14 +345,17 @@
                             <button type="button" class="btn btn-outline-primary text-start conci-cierre-tipo" data-cierre-tipo="pasajeros">
                                 <i class="fas fa-users me-2"></i><strong>Pasajeros</strong>
                                 <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-pasajeros"></span>
+                                <span class="d-block small conci-cierre-tipo-totales" id="conci-cierre-totales-pasajeros"></span>
                             </button>
                             <button type="button" class="btn btn-outline-primary text-start conci-cierre-tipo" data-cierre-tipo="carga">
                                 <i class="fas fa-box me-2"></i><strong>Carga</strong>
                                 <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-carga"></span>
+                                <span class="d-block small conci-cierre-tipo-totales" id="conci-cierre-totales-carga"></span>
                             </button>
                             <button type="button" class="btn btn-warning text-start conci-cierre-tipo" data-cierre-tipo="ambos">
                                 <i class="fas fa-layer-group me-2"></i><strong>Ambos</strong>
                                 <span class="d-block small conci-cierre-tipo-info" id="conci-cierre-info-ambos">Pasajeros y carga con una sola contraseña.</span>
+                                <span class="d-block small conci-cierre-tipo-totales" id="conci-cierre-totales-ambos"></span>
                             </button>
                         </div>
                         <div class="small text-muted mt-2 d-none" id="conci-cierre-tipos-aviso"></div>
@@ -437,6 +440,72 @@
             t += ` · más la carga de ${fmt(mixtos)} vuelo(s) de pasajeros (${fmt(Math.round(Number(d.carga_mixta_kg) || 0))} kg)`;
         }
         return t;
+    }
+
+    /* ── Totales de lo que entrará: pasajeros y carga, nacionales e
+          internacionales, como el bloque del día del SWEAR ── */
+    let _totalesLote = null;      // cifras de ConciExportLoteCierre.totalesDelLote
+    let _totalesEstado = '';      // '' | 'cargando' | 'error'
+    let _totalesError = '';
+
+    const desglose = (t, unidad = '') => `${fmt(t.total)}${unidad} (${fmt(t.nacional)} nacionales · ${fmt(t.internacional)} internacionales)`;
+
+    // Un renglón para las cifras y otro para las operaciones.
+    function lineasTotales(tipo) {
+        const c = _totalesLote;
+        if (!c) return [];
+        if (tipo === 'pasajeros') return [`Pasajeros: ${desglose(c.pax)}`, `Operaciones: ${desglose(c.opsPax)}`];
+        if (tipo === 'carga') return [`Carga: ${desglose(c.toneladas, ' t')}`, `Operaciones: ${desglose(c.opsCarga)}`];
+        return [];
+    }
+
+    function pintarTotales(modal) {
+        const hecho = t => datosDeTipo(t)?.cierre_de_hoy_realizado === true;
+        for (const tipo of ['pasajeros', 'carga', 'ambos']) {
+            const el = modal.querySelector(`#conci-cierre-totales-${tipo}`);
+            if (!el) continue;
+            el.innerHTML = '';
+            el.classList.remove('text-danger');
+            const tipos = tipo === 'ambos' ? ['pasajeros', 'carga'] : [tipo];
+            if (_errorResumen || tipos.some(hecho)) continue;
+            if (_totalesEstado === 'cargando') {
+                el.textContent = 'Calculando pasajeros y carga…';
+                continue;
+            }
+            if (_totalesEstado === 'error') {
+                el.textContent = `No se pudieron calcular los totales: ${_totalesError}`;
+                el.classList.add('text-danger');
+                continue;
+            }
+            tipos.flatMap(lineasTotales).forEach(texto => {
+                const linea = document.createElement('span');
+                linea.className = 'd-block fw-semibold';
+                linea.textContent = texto;
+                el.appendChild(linea);
+            });
+        }
+    }
+
+    async function cargarTotalesLote(modal) {
+        const L = window.ConciExportLoteCierre;
+        const P = window.conciReportesPasajeros;
+        const C = window.conciReportesCarga;
+        if (!window.supabaseClient || !L || typeof L.totalesDelLote !== 'function' || !P || !C) return;
+        _totalesEstado = 'cargando';
+        pintarTotales(modal);
+        try {
+            if (typeof window._ensureConciAirlineCatalog === 'function') {
+                try { await window._ensureConciAirlineCatalog(); } catch (_) { /* se usa lo capturado */ }
+            }
+            _totalesLote = await L.totalesDelLote(window.supabaseClient, { P, C });
+            _totalesEstado = '';
+        } catch (err) {
+            _totalesLote = null;
+            _totalesEstado = 'error';
+            _totalesError = err?.message || String(err);
+            console.warn('[Cierre Subsecretaría] No se pudieron calcular los totales del lote:', err);
+        }
+        pintarTotales(modal);
     }
 
     function textoYaCerrado(d) {
@@ -574,6 +643,7 @@
      * ya se cerró). Es sólo claridad: quien rechaza sigue siendo la base.
      */
     function pintarEstadoModalCierre(modal) {
+        pintarTotales(modal);
         modal.querySelector('#conci-cierre-fecha-0').textContent =
             _fijoData?.siguiente_fecha_corte || new Date().toLocaleDateString('es-MX');
 
@@ -711,6 +781,9 @@
             pintarEstadoModalCierre(modal);
             if (_tipoCierre && !modal.querySelector('#conci-cierre-paso-1').classList.contains('d-none')) pintarPasoUno(modal);
         });
+        // Pasajeros y carga, nacionales e internacionales, de lo que entrará.
+        _totalesLote = null;
+        cargarTotalesLote(modal);
         bsModal('modal-conci-cierre-subsecretaria')?.show();
     }
 

@@ -277,6 +277,34 @@ describe('el botón del cierre: Pasajeros, Carga o Ambos', () => {
     expect(modal().querySelector('#conci-cierre-tipos-aviso').textContent).toBe('Falta el cierre de carga de hoy.');
   });
 
+  test('debajo de cada opción, el total de pasajeros y de carga, nacionales e internacionales', async () => {
+    const abiertos = { ...POR_TIPO, pasajeros: { ...POR_TIPO.pasajeros, cierre_de_hoy_realizado: false } };
+    montar({ conciliacion_resumen_lote_abierto: { data: { total_manifiestos: 132, por_tipo: abiertos }, error: null } });
+    window.conciReportesPasajeros = {};
+    window.conciReportesCarga = {};
+    window.ConciExportLoteCierre = {
+      totalesDelLote: jest.fn(async () => ({
+        pax: { total: 15915, nacional: 14593, internacional: 1322 },
+        opsPax: { total: 128, nacional: 119, internacional: 9 },
+        toneladas: { total: 1240, nacional: 53, internacional: 1187 },
+        opsCarga: { total: 46, nacional: 11, internacional: 35 }
+      }))
+    };
+    window.conciCierreSubsecretaria.abrirModalCierre();
+    expect(modal().querySelector('#conci-cierre-totales-carga').textContent).toBe('Calculando pasajeros y carga…');
+    await esperar(); await esperar();
+    // Cada cifra en su renglón, y debajo sus operaciones.
+    const renglones = t => [...modal().querySelectorAll(`#conci-cierre-totales-${t} > span`)].map(s => s.textContent);
+    const PAX = ['Pasajeros: 15,915 (14,593 nacionales · 1,322 internacionales)', 'Operaciones: 128 (119 nacionales · 9 internacionales)'];
+    const CARGA = ['Carga: 1,240 t (53 nacionales · 1,187 internacionales)', 'Operaciones: 46 (11 nacionales · 35 internacionales)'];
+    expect(renglones('pasajeros')).toEqual(PAX);
+    expect(renglones('carga')).toEqual(CARGA);
+    expect(renglones('ambos')).toEqual([...PAX, ...CARGA]);
+    delete window.ConciExportLoteCierre;
+    delete window.conciReportesPasajeros;
+    delete window.conciReportesCarga;
+  });
+
   test('Carga: confirma, manda p_tipo carga y el resultado lo dice', async () => {
     const llamadas = montar({
       conciliacion_resumen_lote_abierto: { data: { total_manifiestos: 132, por_tipo: POR_TIPO }, error: null },

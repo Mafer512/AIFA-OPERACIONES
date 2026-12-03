@@ -236,3 +236,69 @@ describe('calculos en tiempo real de Conciliacion > Manifiestos', () => {
     expect(totalCell.textContent).toBe('4');
   });
 });
+
+describe('MES va de la mano con FECHA', () => {
+  const src = source.replace(/\r\n/g, '\n');
+  const extraer = (inicio) => {
+    const i = src.indexOf(inicio);
+    const fin = src.indexOf('\n}\n', i);
+    return src.slice(i, fin + 2);
+  };
+  const ayudas = [
+    'const SPANISH_MONTH_NAMES = ', 'function capitalizeFirst(', 'function _conciNormalizeEditableCellText(',
+    'function _conciResolveYear(', 'function _conciParseDateTimeParts(', 'function _conciIsValidCalendarDate('
+  ].map(m => m.startsWith('const') ? src.slice(src.indexOf(m), src.indexOf('\n', src.indexOf(m)) + 1) : extraer(m)).join('\n');
+  const refrescar = new Function(
+    '_conciHrsCumplidas', '_conciPuntualidad',
+    '_conciRenderHrsCumplidasCell', '_conciRenderPuntualidadCell', '_conciDemoraMinutos', '_conciRenderDemoraMinutosCell',
+    '_conciEditFallbackYear', '_conciEditFechaCol', '_CONCI_MONTHS',
+    ayudas + '\n' + refreshSource + '; return _conciRefreshCalculatedCellsForRow;'
+  )(
+    calculationApi._conciHrsCumplidas, calculationApi._conciPuntualidad,
+    calculationApi._conciRenderHrsCumplidasCell, calculationApi._conciRenderPuntualidadCell,
+    calculationApi._conciDemoraMinutos, calculationApi._conciRenderDemoraMinutosCell,
+    2026, 'FECHA', {}
+  );
+
+  const fila = (fecha, mes) => {
+    const row = document.createElement('tr');
+    document.body.appendChild(row);
+    const mesCell = addCell(row, 'MES', mes);
+    const fechaCell = addCell(row, 'FECHA', fecha);
+    return { row, mesCell, fechaCell };
+  };
+
+  test.each([
+    ['01/12/2026', '12', 'Diciembre'],
+    ['30/11/2026', '11', 'Noviembre'],
+    ['2026-10-05', '10', 'Octubre']
+  ])('al editar la FECHA a %s, MES queda en %s (%s)', (fecha, numero, nombre) => {
+    const { row, mesCell, fechaCell } = fila('30/11/2026', '11');
+    fechaCell.dataset.pendingRaw = fecha;
+    fechaCell.dataset.dirty = '1';
+    refrescar(row);
+    expect(mesCell.dataset.pendingRaw).toBe(numero);
+    expect(mesCell.dataset.raw).toBe(numero);
+    expect(mesCell.textContent).toBe(nombre);
+  });
+
+  test('mientras se escribe la FECHA, MES la sigue', () => {
+    const { row, mesCell } = fila('30/11/2026', '11');
+    refrescar(row, { FECHA: '01/12/2026' });
+    expect(mesCell.textContent).toBe('Diciembre');
+  });
+
+  test('sin editar la FECHA no se toca el MES (filas históricas)', () => {
+    const { row, mesCell } = fila('01/12/2026', '11');
+    refrescar(row);
+    expect(mesCell.dataset.pendingRaw).toBe('11');
+  });
+
+  test('una FECHA a medias no cambia el MES', () => {
+    const { row, mesCell, fechaCell } = fila('30/11/2026', '11');
+    fechaCell.dataset.pendingRaw = '01/1';
+    fechaCell.dataset.dirty = '1';
+    refrescar(row, { FECHA: '31/02/2026' });
+    expect(mesCell.dataset.pendingRaw).toBe('11');
+  });
+});

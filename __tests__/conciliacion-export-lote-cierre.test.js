@@ -85,12 +85,16 @@ describe('clasificar: carga o pasajeros como lo escribe el cierre (069)', () => 
 });
 
 /** Cliente de Supabase de mentira: filtra, ordena por id y corta en maxRows. */
-function clienteFalso({ tablas, resumenes, maxRows = 1000 }) {
+function clienteFalso({ tablas, resumenes, maxRows = 1000, mixta }) {
   let rpcs = 0;
   const consultas = [];
   return {
     consultas,
     rpc: jest.fn(async nombre => {
+      // La carga mixta del servidor (077): sin la migración, la función no existe.
+      if (nombre === 'conciliacion_carga_mixta_pendiente_lista') {
+        return mixta ? { data: mixta, error: null } : { data: null, error: { code: 'PGRST202', message: 'no existe' } };
+      }
       expect(nombre).toBe('conciliacion_resumen_lote_abierto');
       return { data: resumenes[Math.min(rpcs++, resumenes.length - 1)], error: null };
     }),
@@ -206,6 +210,35 @@ describe('analizar: lo que contará el SWEAR del día del cierre', () => {
     expect(a.cifras.kilos).toEqual({ total: 45809, nacional: 1589, internacional: 44220 });
     expect(a.cifras.opsCarga).toEqual({ total: 1, nacional: 0, internacional: 1 });   // Volaris no es operación de carga
     expect(a.cifras.toneladas).toEqual({ total: 46, nacional: 2, internacional: 44 });
+  });
+
+  test('con la 077 la carga mixta es la del servidor: suma kilos nacionales e internacionales, nunca operación', () => {
+    const mixtaServidor = [
+      { manifiesto_id: 900, kg_nacional: 0, kg_internacional: 2000,
+        datos: { id: 900, AEROLINEA: '5Y', '# DE VUELO': '9', 'TIPO DE MANIFIESTO': 'LLEGADA', 'TIPO DE OPERACIÓN': 'Internacional',
+          FECHA: '29/11/2026', 'TOTAL PAX': 0, cierre_es_carga_reportado: true } },
+      { manifiesto_id: 901, kg_nacional: 1206, kg_internacional: 0,
+        datos: { id: 901, AEROLINEA: 'XN', '# DE VUELO': '1204', 'TIPO DE MANIFIESTO': 'SALIDA', 'TIPO DE OPERACIÓN': 'Nacional',
+          FECHA: '29/11/2026', 'TOTAL PAX': 0, cierre_es_carga_reportado: true } }
+    ];
+    const a = L.analizar({ filas: LOTE, ajustes: [AJUSTE], catalogo: CATALOGO, fechaCorte: '2026-11-25', mixtaServidor },
+      { P: window.conciReportesPasajeros, C: window.conciReportesCarga, rutaOperacion });
+    expect(a.cargaMixta.map(f => [f._uid.slice(-3), f['CIERRE SUBSECRETARIA'], f._carga_mixta])).toEqual([
+      ['900', '25/11/2026', true], ['901', '25/11/2026', true]
+    ]);
+    expect(a.cifras.kilos).toEqual({ total: 45809 + 3206, nacional: 1589 + 1206, internacional: 44220 + 2000 });
+    expect(a.cifras.opsCarga).toEqual({ total: 1, nacional: 0, internacional: 1 });
+    expect(a.cifras.pax).toEqual({ total: 517, nacional: 363, internacional: 154 });
+  });
+
+  test('leerLote trae la carga mixta del servidor si la 077 está; sin ella, null', async () => {
+    const tablas = { 'Conciliación Manifiestos': LOTE.map(f => ({ ...f, cierre_id: null, cierre_capturado_en: BASELINE })),
+      conciliacion_ajustes: [], conciliacion_catalogo_aerolineas: CATALOGO };
+    const lista = [{ manifiesto_id: 1, kg_nacional: 5, kg_internacional: 0, datos: {} }];
+    const con = await L.leerLote(clienteFalso({ tablas, resumenes: [resumen(LOTE.length)], mixta: lista }));
+    expect(con.mixtaServidor).toEqual(lista);
+    const sin = await L.leerLote(clienteFalso({ tablas, resumenes: [resumen(LOTE.length)] }));
+    expect(sin.mixtaServidor).toBeNull();
   });
 
   test('cada manifiesto del lote va a una hoja o a la lista de los que no suman, ni más ni menos', () => {
