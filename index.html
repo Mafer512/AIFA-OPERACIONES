@@ -129,7 +129,7 @@
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
     <link rel="stylesheet" href="style.css?v=20261130-cierre-tipo">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
-    <link rel="stylesheet" href="admin.css?v=20261012-director-general">
+    <link rel="stylesheet" href="admin.css?v=20261207-areas-catalogo">
     <link rel="stylesheet" href="miscelanea.css?v=1">
     <link rel="stylesheet" href="director-general.css?v=20261103-emblema-gsd-2">
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
@@ -2981,37 +2981,40 @@ FF
 
                 <!-- Administración de Usuarios (solo admin) -->
                 <div id="admin-usuarios-section" class="content-section">
-                    <!-- Header -->
-                    <div class="d-flex justify-content-between align-items-center mb-4">
-                        <div>
-                            <h2 class="section-heading mb-0"><i class="fas fa-users-cog me-2 text-primary"></i>Administración de Usuarios</h2>
-                            <p class="text-muted small mb-0 mt-1">Gestión de accesos, roles y vistas por usuario</p>
+                    <!-- Encabezado -->
+                    <div class="au2-head">
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="au2-head-ico"><i class="fas fa-users-cog"></i></span>
+                            <div>
+                                <h2 class="au2-title">Administración de Usuarios</h2>
+                                <p class="au2-sub">Altas, roles y módulos de cada persona</p>
+                            </div>
                         </div>
-                        <button class="btn btn-outline-primary btn-sm px-3" onclick="adminUsersLoad()">
-                            <i class="fas fa-sync-alt me-1"></i>Actualizar
-                        </button>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="au2-btn" onclick="auAbrirAyuda()"><i class="far fa-circle-question"></i>Ayuda</button>
+                            <button type="button" class="au2-btn" onclick="adminUsersLoad()"><i class="fas fa-sync-alt"></i>Actualizar</button>
+                            <button type="button" class="au2-btn is-pri" onclick="auAbrirAlta()"><i class="fas fa-user-plus"></i>Nuevo usuario</button>
+                        </div>
                     </div>
 
-                    <!-- Stats -->
-                    <div class="row g-3 mb-4">
-                        <div class="col-4">
-                            <div class="card border-0 shadow-sm text-center py-3" style="border-left:4px solid #0d6efd!important">
-                                <div class="fw-bold text-primary" style="font-size:2rem;line-height:1" id="au-stat-total">—</div>
-                                <div class="text-muted small mt-1"><i class="fas fa-users me-1"></i>Total</div>
-                            </div>
-                        </div>
-                        <div class="col-4">
-                            <div class="card border-0 shadow-sm text-center py-3" style="border-left:4px solid #198754!important">
-                                <div class="fw-bold text-success" style="font-size:2rem;line-height:1" id="au-stat-activos">—</div>
-                                <div class="text-muted small mt-1"><i class="fas fa-user-check me-1"></i>Activos</div>
-                            </div>
-                        </div>
-                        <div class="col-4">
-                            <div class="card border-0 shadow-sm text-center py-3" style="border-left:4px solid #dc3545!important">
-                                <div class="fw-bold text-danger" style="font-size:2rem;line-height:1" id="au-stat-bajas">—</div>
-                                <div class="text-muted small mt-1"><i class="fas fa-user-times me-1"></i>Baja</div>
-                            </div>
-                        </div>
+                    <!-- Indicadores -->
+                    <div class="au2-stats">
+                        <button type="button" class="au2-stat" onclick="auVerFiltro('all','all')" title="Ver a todos">
+                            <span class="au2-stat-ico is-blue"><i class="fas fa-users"></i></span>
+                            <span><b id="au-stat-total">—</b><small>Usuarios</small></span>
+                        </button>
+                        <button type="button" class="au2-stat" onclick="auVerFiltro('activo','all')" title="Ver sólo activos">
+                            <span class="au2-stat-ico is-green"><i class="fas fa-user-check"></i></span>
+                            <span><b id="au-stat-activos">—</b><small>Activos</small></span>
+                        </button>
+                        <button type="button" class="au2-stat" onclick="auVerFiltro('baja','all')" title="Ver dados de baja">
+                            <span class="au2-stat-ico is-red"><i class="fas fa-user-slash"></i></span>
+                            <span><b id="au-stat-bajas">—</b><small>Dados de baja</small></span>
+                        </button>
+                        <button type="button" class="au2-stat is-warn" onclick="auVerFiltro('activo','full')" title="Revisar quién tiene acceso a todo">
+                            <span class="au2-stat-ico is-amber"><i class="fas fa-triangle-exclamation"></i></span>
+                            <span><b id="au-stat-full">—</b><small>Con acceso total <i class="fas fa-chevron-right ms-1" style="font-size:.6rem"></i></small></span>
+                        </button>
                     </div>
 
                     <!-- Tabs: Usuarios / Organigrama -->
@@ -3036,6 +3039,12 @@ FF
                                 <i class="fab fa-whatsapp me-1"></i>Alertas WhatsApp
                             </button>
                         </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="au-tab-ayuda" data-bs-toggle="tab"
+                                data-bs-target="#au-pane-ayuda" type="button" role="tab">
+                                <i class="far fa-circle-question me-1"></i>Ayuda
+                            </button>
+                        </li>
                     </ul>
 
                     <div class="tab-content" id="au-main-tabs-content">
@@ -3043,100 +3052,148 @@ FF
                     <!-- -- Pestaña Usuarios ----------------------------- -->
                     <div class="tab-pane fade show active" id="au-pane-usuarios" role="tabpanel">
 
-                    <!-- Crear nuevo usuario (collapse) -->
-                    <div class="mb-4">
-                        <button class="btn btn-success fw-semibold d-flex align-items-center justify-content-between w-100 py-2 px-3 rounded-3"
-                            type="button" data-bs-toggle="collapse" data-bs-target="#au-new-collapse" aria-expanded="false">
-                            <span><i class="fas fa-user-plus me-2"></i>Crear Nuevo Usuario</span>
-                            <i class="fas fa-chevron-down"></i>
+                    <!-- Alta de usuario: 4 pasos cortos -->
+                    <div class="au2-alta mb-4" id="au-alta">
+                        <button class="au2-alta-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#au-new-collapse" aria-expanded="false" aria-controls="au-new-collapse">
+                            <span class="au2-alta-ico"><i class="fas fa-user-plus"></i></span>
+                            <span class="au2-alta-t"><b>Dar de alta a un usuario</b><small>4 pasos · menos de un minuto</small></span>
+                            <span class="au2-alta-help" role="button" tabindex="0" onclick="event.stopPropagation();auAbrirAyuda('alta')">¿Cómo se hace?</span>
+                            <i class="fas fa-chevron-down au2-alta-chev"></i>
                         </button>
                         <div class="collapse" id="au-new-collapse">
-                            <div class="card border-0 bg-light p-3 rounded-bottom-3">
-                                <div class="row g-2">
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Nombre completo</label>
-                                        <input type="text" class="form-control form-control-sm" id="au-reg-fullname" placeholder="Ej: Juan Pérez García">
-                                    </div>
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Usuario (ID) *</label>
-                                        <input type="text" class="form-control form-control-sm" id="au-reg-username" placeholder="Ej: juan.perez">
-                                    </div>
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Contraseña *</label>
-                                        <input type="password" class="form-control form-control-sm" id="au-reg-password" placeholder="Contraseña segura">
-                                    </div>
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Email de contacto</label>
-                                        <input type="email" class="form-control form-control-sm" id="au-reg-email" placeholder="Email (opcional)">
-                                    </div>
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Rol</label>
-                                        <select class="form-select form-select-sm" id="au-reg-role" aria-label="Rol">
-                                            <option value="lector">&#x1F441;&#xFE0F; Lector (solo lectura)</option>
-                                            <option value="capturista">&#x1F4DD; Capturista (solo captura)</option>
-                                            <option value="editor">&#x270F;&#xFE0F; Editor (captura + edición)</option>
-                                            <option value="admin">&#x1F511;&#xFE0F; Admin</option>
-                                            <option value="superadmin">&#x1F6E1;&#xFE0F; Super Admin</option>
-                                            <option value="director_general">&#x1F396;&#xFE0F; Director General</option>
-                                            <option disabled>── Especiales ──</option>
-                                            <option value="control_fauna">&#x1F985; Control Fauna</option>
-                                            <option value="servicio_medico">&#x1F3E5; Serv. Médico</option>
-                                            <option value="colab_editor">&#x1F4CB; Colab Editor</option>
-                                            <option value="colab_viewer">&#x1F465; Colab Viewer</option>
-                                        </select>
-                                        <div class="form-text small text-muted mt-1" style="font-size:.68rem;line-height:1.3">
-                                            <i class="fas fa-info-circle me-1"></i><strong>Lector</strong>: solo lectura · <strong>Capturista</strong>: solo agregar · <strong>Editor</strong>: agregar/modificar/borrar · <strong>Admin/Superadmin</strong>: acceso total · <strong>Director General</strong>: solo lectura. El rol define el nivel; las vistas definen qué módulos ve.
-                                        </div>
-                                    </div>
-                                    <div class="col-12 col-md-4">
-                                        <label class="form-label small fw-semibold mb-1">Área</label>
-                                        <div class="d-flex gap-2 flex-wrap">
-                                            <select class="form-select form-select-sm" id="au-reg-dir" aria-label="Dirección" onchange="auUpdateSubdir()">
-                                                <option value="">— Dirección </option>
-                                            </select>
-                                            <select class="form-select form-select-sm" id="au-reg-subdir" aria-label="Subdirección" disabled onchange="auUpdateGerencia()">
-                                                <option value="">— Subdir —</option>
-                                            </select>
-                                            <select class="form-select form-select-sm" id="au-reg-gerencia" aria-label="Gerencia" disabled>
-                                                <option value="">— Gerencia —</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <!-- Acceso a vistas -->
-                                    <div class="col-12 mt-1">
-                                        <div class="border rounded-3 p-3 bg-white">
-                                            <div class="d-flex flex-wrap align-items-center gap-3 mb-1">
-                                                <span class="small fw-semibold"><i class="fas fa-eye me-1 text-primary"></i>Acceso a módulos:</span>
-                                                <div class="form-check form-check-inline mb-0">
-                                                    <input class="form-check-input" type="radio" name="au-reg-vmode" id="au-reg-vmode-all" value="all" checked onchange="auRegViewsToggle()">
-                                                    <label class="form-check-label small fw-semibold text-success" for="au-reg-vmode-all"><i class="fas fa-check-double me-1"></i>Acceso completo</label>
+                            <div class="au2-alta-body">
+
+                                <!-- Paso 1 -->
+                                <section class="au2-paso">
+                                    <span class="au2-paso-n">1</span>
+                                    <div class="au2-paso-c">
+                                        <h6>¿Quién es?</h6>
+                                        <div class="row g-3">
+                                            <div class="col-12 col-md-6">
+                                                <label class="au2-lbl" for="au-reg-fullname">Nombre completo <span class="req">*</span></label>
+                                                <input type="text" class="form-control" id="au-reg-fullname" placeholder="Ej. Juan Pérez García" autocomplete="off" oninput="auRegSugerirUsuario();auRegResumen()">
+                                            </div>
+                                            <div class="col-12 col-md-6">
+                                                <label class="au2-lbl" for="au-reg-username">Usuario para entrar <span class="req">*</span> <span class="opc">se llena con su nombre</span></label>
+                                                <input type="text" class="form-control au2-usuario" id="au-reg-username" placeholder="se llena al escribir el nombre" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" oninput="auRegUsuarioEscrito(this)">
+                                                <div class="au2-login" id="au-reg-login"><i class="fas fa-circle-info"></i><span>Sin acentos, sin mayúsculas y sin espacios: así se escribe al entrar.</span></div>
+                                            </div>
+                                            <div class="col-12 col-md-6">
+                                                <label class="au2-lbl" for="au-reg-password">Contraseña inicial <span class="req">*</span></label>
+                                                <div class="input-group">
+                                                    <input type="password" class="form-control" id="au-reg-password" placeholder="Mínimo 8 caracteres" autocomplete="new-password" oninput="auRegResumen()">
+                                                    <button class="btn btn-outline-secondary" type="button" onclick="auTogglePassword()" title="Mostrar u ocultar"><i class="fas fa-eye" id="au-pwd-eye"></i></button>
+                                                    <button class="btn btn-outline-primary" type="button" onclick="auGenPassword();auRegResumen()" title="Generar una contraseña segura"><i class="fas fa-wand-magic-sparkles me-1"></i>Generar</button>
                                                 </div>
-                                                <div class="form-check form-check-inline mb-0">
-                                                    <input class="form-check-input" type="radio" name="au-reg-vmode" id="au-reg-vmode-manual" value="manual" onchange="auRegViewsToggle()">
-                                                    <label class="form-check-label small fw-semibold text-warning" for="au-reg-vmode-manual"><i class="fas fa-list-check me-1"></i>Elegir módulos</label>
+                                                <div class="au2-hint d-none" id="au-pwd-hint"></div>
+                                            </div>
+                                            <div class="col-12 col-md-6">
+                                                <label class="au2-lbl" for="au-reg-email">Correo de contacto <span class="opc">opcional</span></label>
+                                                <input type="email" class="form-control" id="au-reg-email" placeholder="nombre@dominio.gob.mx" autocomplete="off">
+                                            </div>
+                                            <div class="col-12">
+                                                <div class="form-check mb-0">
+                                                    <input class="form-check-input" type="checkbox" id="au-reg-forzar" checked>
+                                                    <label class="form-check-label small" for="au-reg-forzar">Pedirle que <b>cambie la contraseña</b> la primera vez que entre (recomendado)</label>
                                                 </div>
                                             </div>
-                                            <div id="au-reg-views-box" class="d-none mt-2">
-                                                <div class="d-flex justify-content-between align-items-center mb-2">
-                                                    <span class="small text-muted">Marca los módulos individuales a los que tendrá acceso (el encabezado selecciona toda la subdirección)</span>
-                                                    <div class="d-flex gap-1">
-                                                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="auRegViewsSelectAll(true)">Marcar todo</button>
-                                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="auRegViewsSelectAll(false)">Desmarcar</button>
-                                                    </div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <!-- Paso 2 -->
+                                <section class="au2-paso">
+                                    <span class="au2-paso-n">2</span>
+                                    <div class="au2-paso-c">
+                                        <h6>¿De qué área es?</h6>
+                                        <p class="au2-paso-tip">Elige hasta donde aplique: dirección, subdirección, gerencia y coordinación. Es el mismo catálogo de áreas de Colaboradores; con su área, en módulos como Agenda sólo edita lo que le corresponde.</p>
+                                        <div class="au2-area-grid">
+                                            <div class="au2-area-campo">
+                                                <label class="au2-lbl" for="au-reg-dir"><span class="au2-area-n">1</span>Dirección</label>
+                                                <select class="form-select" id="au-reg-dir" aria-label="Dirección" onchange="auAreaCambio('au-reg','dir')">
+                                                    <option value="">Elige la dirección</option>
+                                                </select>
+                                            </div>
+                                            <div class="au2-area-campo">
+                                                <label class="au2-lbl" for="au-reg-sub"><span class="au2-area-n">2</span>Subdirección</label>
+                                                <select class="form-select" id="au-reg-sub" aria-label="Subdirección" disabled onchange="auAreaCambio('au-reg','sub')">
+                                                    <option value="">Primero la dirección</option>
+                                                </select>
+                                            </div>
+                                            <div class="au2-area-campo">
+                                                <label class="au2-lbl" for="au-reg-ger"><span class="au2-area-n">3</span>Gerencia <span class="opc">si aplica</span></label>
+                                                <select class="form-select" id="au-reg-ger" aria-label="Gerencia" disabled onchange="auAreaCambio('au-reg','ger')">
+                                                    <option value="">Sin gerencias</option>
+                                                </select>
+                                            </div>
+                                            <div class="au2-area-campo">
+                                                <label class="au2-lbl" for="au-reg-coord"><span class="au2-area-n">4</span>Coordinación <span class="opc">si aplica</span></label>
+                                                <select class="form-select" id="au-reg-coord" aria-label="Coordinación" disabled onchange="auAreaCambio('au-reg','coord')">
+                                                    <option value="">Sin coordinaciones</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <!-- Paso 3 -->
+                                <section class="au2-paso">
+                                    <span class="au2-paso-n">3</span>
+                                    <div class="au2-paso-c">
+                                        <h6>¿Qué puede hacer?</h6>
+                                        <input type="hidden" id="au-reg-role" value="lector">
+                                        <div class="au2-roles" id="au-reg-roles" role="radiogroup" aria-label="Rol"></div>
+                                        <details class="au2-mas-roles" id="au-reg-mas-roles">
+                                            <summary><i class="fas fa-plus"></i>Otros roles (Director General, especiales y administración)</summary>
+                                            <div class="au2-roles is-small" id="au-reg-roles-mas" role="radiogroup" aria-label="Otros roles"></div>
+                                        </details>
+                                        <div id="au-reg-role-aviso"></div>
+                                    </div>
+                                </section>
+
+                                <!-- Paso 4 -->
+                                <section class="au2-paso">
+                                    <span class="au2-paso-n">4</span>
+                                    <div class="au2-paso-c">
+                                        <h6>¿Qué módulos va a usar?</h6>
+                                        <div id="au-reg-paso4">
+                                            <div class="au2-regla"><i class="fas fa-shield-halved"></i>
+                                                <span><b>Dale sólo lo que necesita para su trabajo.</b> Siempre se pueden agregar más módulos después con el botón <b>Vistas</b> de su tarjeta.</span></div>
+                                            <div class="au2-modo" role="radiogroup" aria-label="Acceso a módulos">
+                                                <label class="au2-modo-op is-on" id="au-reg-modo-manual">
+                                                    <input class="form-check-input" type="radio" name="au-reg-vmode" id="au-reg-vmode-manual" value="manual" checked onchange="auRegViewsToggle()">
+                                                    <span><b><i class="fas fa-list-check me-1"></i>Elegir sus módulos</b><small>Recomendado</small></span>
+                                                </label>
+                                                <label class="au2-modo-op is-riesgo" id="au-reg-modo-all">
+                                                    <input class="form-check-input" type="radio" name="au-reg-vmode" id="au-reg-vmode-all" value="all" onchange="auRegViewsToggle()">
+                                                    <span><b><i class="fas fa-triangle-exclamation me-1"></i>Todos los módulos</b><small>No recomendado</small></span>
+                                                </label>
+                                            </div>
+                                            <div id="au-reg-full-aviso"></div>
+                                            <div id="au-reg-views-box" class="mt-3">
+                                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                                    <span class="small text-muted me-1">Atajos:</span>
+                                                    <span class="d-flex flex-wrap gap-1" id="au-reg-perfiles"></span>
+                                                    <span class="ms-auto small fw-semibold" id="au-reg-conteo">0 módulos marcados</span>
+                                                    <button type="button" class="btn btn-link btn-sm p-0 text-secondary" onclick="auRegViewsSelectAll(false);auRegResumen()">Desmarcar todo</button>
                                                 </div>
                                                 <div id="au-reg-views-grid" class="row g-2">
-                                                    <!-- Checkboxes renderizados por JS -->
+                                                    <!-- Casillas generadas por JS -->
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
+                                </section>
+
+                                <!-- Resumen y crear -->
+                                <div class="au2-alta-pie">
+                                    <div class="au2-resumen" id="au-reg-resumen"></div>
+                                    <div class="d-flex gap-2 flex-shrink-0">
+                                        <button type="button" class="au2-btn" onclick="auRegLimpiar()">Limpiar</button>
+                                        <button type="button" class="au2-btn is-ok" id="au-reg-crear" onclick="auCreateUser()"><i class="fas fa-user-plus"></i>Crear usuario</button>
+                                    </div>
                                 </div>
-                                <div id="au-reg-msg" class="small mt-2"></div>
-                                <div class="mt-2">
-                                    <button class="btn btn-success btn-sm fw-semibold px-4" onclick="auCreateUser()">
-                                        <i class="fas fa-user-plus me-1"></i>Crear Usuario
-                                    </button>
-                                </div>
+                                <div id="au-reg-msg" class="mt-2"></div>
                             </div>
                         </div>
                     </div>
@@ -3148,8 +3205,15 @@ FF
                             <button class="btn btn-outline-success" id="au-filter-activo" onclick="auSetFilter('activo')">Activos</button>
                             <button class="btn btn-outline-danger" id="au-filter-baja" onclick="auSetFilter('baja')">Baja</button>
                         </div>
+                        <select class="form-select form-select-sm" id="au-access-filter" style="max-width:210px" onchange="auRenderRows()" aria-label="Tipo de acceso">
+                            <option value="all">Cualquier acceso</option>
+                            <option value="full">Con acceso total</option>
+                            <option value="limited">Con varios módulos</option>
+                            <option value="single">Con un solo módulo</option>
+                            <option value="none">Sin módulos</option>
+                        </select>
                         <input type="text" class="form-control form-control-sm ms-auto" id="au-search"
-                            placeholder="&#x1F50D; Buscar por nombre, email…" style="max-width:260px" onkeyup="auRenderRows()">
+                            placeholder="&#x1F50D; Buscar por nombre, usuario o correo…" style="max-width:280px" oninput="auRenderRows()">
                     </div>
                     <div id="au-status" class="small mb-2 ps-1"></div>
 
@@ -3315,6 +3379,84 @@ FF
                         </div>
 
                     </div><!-- end #au-pane-whatsapp -->
+
+                    <!-- ── Tab: Ayuda ──────────────────────────────────────── -->
+                    <div class="tab-pane fade" id="au-pane-ayuda" role="tabpanel">
+                        <div class="au2-ay">
+                            <div class="au2-ay-hero">
+                                <div>
+                                    <h3>Cómo dar de alta a un usuario</h3>
+                                    <p>Cuatro pasos, en una sola pantalla. Toma menos de un minuto.</p>
+                                </div>
+                                <button type="button" class="au2-btn is-pri" onclick="auAbrirAlta()"><i class="fas fa-user-plus"></i>Dar de alta ahora</button>
+                            </div>
+                            <ol class="au2-ay-pasos" data-tema="alta">
+                                <li><span class="au2-ay-n">1</span><div><b>¿Quién es?</b>
+                                    <p>Escribe su <b>nombre completo</b>; el <b>usuario</b> para entrar se llena solo, ya como se escribe al entrar: sin acentos, sin mayúsculas ni espacios (ej. <i>José Pérez</i> → <code>jose.perez</code>). Debajo verás <b>exactamente</b> lo que escribirá en la pantalla de inicio. Presiona <b>Generar</b> para crear una contraseña segura. Deja marcada la casilla para que <b>la cambie</b> la primera vez que entre.</p></div></li>
+                                <li><span class="au2-ay-n">2</span><div><b>¿De qué área es?</b>
+                                    <p>Elige su Dirección y, si aplica, Subdirección, Gerencia y Coordinación (el mismo catálogo de Colaboradores; se puede buscar escribiendo). Así, en módulos como la Agenda de Comités sólo puede editar lo de su área.</p></div></li>
+                                <li><span class="au2-ay-n">3</span><div><b>¿Qué puede hacer?</b>
+                                    <p>Elige el rol. Si dudas, empieza con <b>Lector</b> (sólo consulta) y súbelo después si lo necesita.</p></div></li>
+                                <li><span class="au2-ay-n">4</span><div><b>¿Qué módulos va a usar?</b>
+                                    <p>Marca <b>sólo los módulos de su trabajo</b>. Hay atajos para los casos comunes. Abajo verás el resumen; si todo está bien, <b>Crear usuario</b>.</p></div></li>
+                                <li><span class="au2-ay-n"><i class="fas fa-paper-plane"></i></span><div><b>Entrégale sus datos</b>
+                                    <p>Al terminar aparecen su usuario y contraseña con un botón para copiarlos. Envíalos por un medio seguro (en persona o por correo institucional), nunca en grupos de chat.</p></div></li>
+                            </ol>
+
+                            <div class="au2-ay-regla" data-tema="acceso total minimo">
+                                <span class="au2-ay-regla-ico"><i class="fas fa-shield-halved"></i></span>
+                                <div>
+                                    <h4>Regla de oro: el mínimo acceso necesario</h4>
+                                    <p>No le des <b>acceso total</b> ni rol de <b>Administrador</b> a quien no lo necesita. Quien tiene acceso a todo:</p>
+                                    <ul>
+                                        <li>Ve <b>datos personales</b> de colaboradores y de otras áreas.</li>
+                                        <li>Puede <b>cambiar o borrar</b> información que no le corresponde, aunque sea por error.</li>
+                                        <li>Si su contraseña se filtra, <b>se expone todo el sistema</b>, no sólo su módulo.</li>
+                                        <li>Un Administrador además <b>crea usuarios y cambia permisos</b>.</li>
+                                    </ul>
+                                    <p class="mb-0"><b>Acceso total y Administrador:</b> sólo para los responsables del sistema (2 o 3 personas). La tarjeta <b>«Con acceso total»</b> de arriba te dice cuántos hay; revísala de vez en cuando.</p>
+                                </div>
+                            </div>
+
+                            <h5 class="au2-ay-h">¿Qué rol le doy?</h5>
+                            <div class="table-responsive">
+                                <table class="au2-ay-tabla" data-tema="rol roles lector capturista editor admin">
+                                    <thead><tr><th>Rol</th><th>Qué puede hacer</th><th>Para quién</th></tr></thead>
+                                    <tbody>
+                                        <tr><td><span class="au2-rol-pill is-lector"><i class="fas fa-eye"></i>Lector</span></td><td>Sólo consulta. No cambia nada.</td><td>La mayoría: quien sólo necesita ver información.</td></tr>
+                                        <tr><td><span class="au2-rol-pill is-capturista"><i class="fas fa-pen-to-square"></i>Capturista</span></td><td>Agrega registros nuevos. No edita ni borra.</td><td>Quien captura datos del día a día.</td></tr>
+                                        <tr><td><span class="au2-rol-pill is-editor"><i class="fas fa-pen"></i>Editor</span></td><td>Agrega, corrige y borra en sus módulos.</td><td>Responsables de un módulo o de su información.</td></tr>
+                                        <tr><td><span class="au2-rol-pill is-dg"><i class="fas fa-medal"></i>Director General</span></td><td>Sólo consulta, con la vista de Dirección General.</td><td>Dirección General.</td></tr>
+                                        <tr class="is-riesgo"><td><span class="au2-rol-pill is-admin"><i class="fas fa-key"></i>Admin / Super Admin</span></td><td><b>Todo</b>, en todos los módulos, y administra usuarios.</td><td>Sólo los responsables del sistema.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <p class="au2-ay-nota">El <b>rol</b> dice qué puede hacer; los <b>módulos</b> dicen dónde. En <b>Vistas</b> puedes darle un nivel distinto en un módulo (por ejemplo, Lector en general pero Capturista en uno).</p>
+
+                            <h5 class="au2-ay-h">Preguntas frecuentes</h5>
+                            <div class="au2-ay-buscar"><i class="fas fa-magnifying-glass"></i>
+                                <input type="text" class="form-control" id="au-ay-q" placeholder="Busca, ej. contraseña, baja, módulos…" autocomplete="off" oninput="auAyudaFiltrar(this.value)"></div>
+                            <div id="au-ay-lista">
+                                <details class="au2-faq" data-tema="modulos vistas"><summary><i class="fas fa-eye"></i>¿Cómo le agrego o quito módulos a alguien?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>En su tarjeta presiona <b>Vistas</b>, marca o desmarca los módulos y guarda. Ahí también puedes darle un nivel distinto por módulo (Solo ver, Capturar, Editar). El cambio aplica la próxima vez que entre o recargue la página.</div></details>
+                                <details class="au2-faq" data-tema="rol cambiar"><summary><i class="fas fa-user-tag"></i>¿Cómo le cambio el rol?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Con el selector de rol de su tarjeta. Si lo cambias a <b>Admin</b> o <b>Super Admin</b> te pedirá confirmarlo, porque le da acceso a todo.</div></details>
+                                <details class="au2-faq" data-tema="area cambiar"><summary><i class="fas fa-sitemap"></i>¿Cómo le cambio el área?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Botón <b>Área</b> de su tarjeta: elige Dirección, Subdirección y Gerencia y guarda.</div></details>
+                                <details class="au2-faq" data-tema="contraseña olvido restablecer"><summary><i class="fas fa-key"></i>Olvidó su contraseña<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Botón <b>Contraseña</b> de su tarjeta: genera una temporal, cópiala y entrégasela. Al entrar, el sistema le pedirá crear una nueva.</div></details>
+                                <details class="au2-faq" data-tema="baja eliminar ya no trabaja"><summary><i class="fas fa-user-slash"></i>Ya no trabaja aquí: ¿baja o eliminar?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Usa <b>Baja</b>: ya no puede entrar, pero se conserva su historial y se puede <b>Reactivar</b>. <b>Eliminar</b> (bote de basura) es permanente; úsalo sólo para cuentas creadas por error.</div></details>
+                                <details class="au2-faq" data-tema="no ve modulo"><summary><i class="fas fa-circle-question"></i>Dice que no ve un módulo<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Revisa en <b>Vistas</b> que el módulo esté marcado y que no esté dado de baja. Después pídele que <b>cierre sesión y vuelva a entrar</b>.</div></details>
+                                <details class="au2-faq" data-tema="ya existe usuario repetido error"><summary><i class="fas fa-triangle-exclamation"></i>Sale «ya existe» al crearlo<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Ese usuario ya está dado de alta. Búscalo en la lista (también con el filtro <b>Baja</b>): si está de baja, <b>Reactívalo</b> en lugar de crear otro.</div></details>
+                                <details class="au2-faq" data-tema="revisar acceso total auditoria"><summary><i class="fas fa-magnifying-glass-chart"></i>¿Cómo reviso quién tiene acceso a todo?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Toca la tarjeta <b>«Con acceso total»</b> de arriba o usa el filtro <b>Con acceso total</b> en la lista. A quien no lo necesite, abre <b>Vistas</b> y déjale sólo sus módulos.</div></details>
+                            </div>
+                            <div class="au2-ay-nada" id="au-ay-nada">No encontramos esa duda. Prueba con otra palabra.</div>
+                        </div>
+                    </div><!-- end #au-pane-ayuda -->
 
                     </div><!-- end .tab-content -->
                 </div>
@@ -42126,7 +42268,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261207-comites" defer></script>
+    <script src="script.js?v=20261207-areas-catalogo" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->
