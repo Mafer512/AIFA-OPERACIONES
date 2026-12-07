@@ -266,6 +266,60 @@ describe('analizar: lo que contará el SWEAR del día del cierre', () => {
   });
 });
 
+describe('la foto del cierre (078): el Excel es lo que trae la foto', () => {
+  const FOTO = {
+    foto_id: 'f-1', tipo: 'ambos', instante: '2026-12-07T17:05:00Z', expira_en: '2026-12-07T17:55:00Z', fecha_corte: '2026-12-07',
+    filas: [
+      manifiesto(1, { 'TOTAL PAX': 150, cierre_es_carga_reportado: false, cierre_aerolinea_reportada: 'Volaris' }),
+      manifiesto(2, { AEROLINEA: '5Y', 'TIPO DE OPERACIÓN': 'Internacional', 'KG DE CARGA TOTAL': '9000',
+        cierre_es_carga_reportado: true, cierre_aerolinea_reportada: 'Atlas Air' }),
+      // El servidor dice pasajeros: manda aunque sin catálogo parecería carga.
+      manifiesto(3, { 'TOTAL PAX': 0, 'KG DE CARGA TOTAL': '50', cierre_es_carga_reportado: false, cierre_aerolinea_reportada: 'Volaris' })
+    ],
+    ajustes: [],
+    mixta: [{ manifiesto_id: 1, kg_nacional: 300, kg_internacional: 0,
+      datos: manifiesto(1, { 'TOTAL PAX': 0, cierre_es_carga_reportado: true, cierre_aerolinea_reportada: 'Volaris' }) }]
+  };
+
+  test('las filas, la clasificación del servidor y la carga mixta de la foto, con la fecha del corte', () => {
+    const a = L.analizarFoto(FOTO, { P: window.conciReportesPasajeros, C: window.conciReportesCarga });
+    expect(a.fechaCorte).toBe('2026-12-07');
+    expect(a.totalLote).toBe(3);
+    expect(a.cuentan.filter(f => f.cierre_es_carga_reportado).map(f => f.id)).toEqual([2]);
+    expect(a.cuentan.filter(f => !f.cierre_es_carga_reportado).map(f => f.id)).toEqual([1, 3]);
+    expect(a.cargaMixta.map(f => [f._uid.slice(-1), f['CIERRE SUBSECRETARIA']])).toEqual([['1', '07/12/2026']]);
+    expect(a.cifras.kilos).toEqual({ total: 9300, nacional: 300, internacional: 9000 });
+    expect(a.cifras.opsCarga.total).toBe(1);
+    expect(a.cifras.pax.total).toBe(150);
+  });
+
+  test('el Resumen dice que es la foto y no "lo que se capture después también entrará"', async () => {
+    const exportarHoja = jest.fn(async (kind, wb, opts) => { wb.addWorksheet(opts.sheetName); return true; });
+    const a = L.analizarFoto(FOTO, { P: window.conciReportesPasajeros, C: window.conciReportesCarga });
+    const wb = await L.armarLibro({ Workbook: Libro }, a, {
+      exportarHoja, generado: '07/12/2026 11:10', titulo: 'Cierre de Subsecretaría de pasajeros y carga: 07/12/2026', nota: 'Foto de las 11:05.'
+    });
+    const textos = wb.worksheets[0].textos();
+    expect(textos).toEqual(expect.arrayContaining(['Cierre de Subsecretaría de pasajeros y carga: 07/12/2026', 'Foto de las 11:05.']));
+    expect(textos.some(t => /también entrará/.test(String(t)))).toBe(false);
+  });
+
+  test('descargarFoto guarda el archivo con el tipo, la fecha y la hora de la foto', async () => {
+    const guardados = [];
+    window.ExcelJS = { Workbook: class extends Libro { constructor() { super(); this.xlsx = { writeBuffer: async () => new Uint8Array(1) }; } } };
+    window.saveAs = (blob, nombre) => guardados.push(nombre);
+    window.conciExportExcel = jest.fn(async (kind, wb, opts) => { wb.addWorksheet(opts.sheetName); return true; });
+    try {
+      expect(await L.descargarFoto(FOTO)).toBe(true);
+      const hora = new Date(FOTO.instante);
+      const hhmm = String(hora.getHours()).padStart(2, '0') + String(hora.getMinutes()).padStart(2, '0');
+      expect(guardados).toEqual([`Cierre_Subsecretaria_Pasajeros_y_Carga_07-12-2026_lista_${hhmm}.xlsx`]);
+    } finally {
+      delete window.ExcelJS; delete window.saveAs; delete window.conciExportExcel;
+    }
+  });
+});
+
 /** ExcelJS de mentira: sólo lo que usa el módulo. */
 class Hoja {
   constructor(name) { this.name = name; this.celdas = new Map(); }
@@ -339,6 +393,147 @@ describe('las hojas salen de la misma ruta que Exportar Excel (script.js)', () =
     const [volarisCarga, volarisPax] = analizar().cuentan.filter(f => [102, 101].includes(f.id)).sort((x, y) => y.id - x.id);
     expect(ctx._conciRowIsCargo(volarisCarga, 'TIPO DE OPERACIÓN', 'AEROLINEA')).toBe(true);
     expect(ctx._conciRowIsCargo(volarisPax, 'TIPO DE OPERACIÓN', 'AEROLINEA')).toBe(false);
+  });
+});
+
+describe('Editar cerrado (079): ampliar el cierre de hoy', () => {
+  const hora = h => `2026-12-07T${h}:00.000000+00:00`;
+  const pax = (id, capturado, n, extra = {}) => manifiesto(id, {
+    FECHA: '07/12/2026', 'TOTAL PAX': n, cierre_capturado_en: hora(capturado),
+    cierre_es_carga_reportado: false, cierre_aerolinea_reportada: 'Volaris', ...extra
+  });
+  // Pendiente: ids fuera de orden a propósito; el orden es el de captura.
+  const FOTO = {
+    foto_id: 'e-1', modo: 'ampliacion', tipo: 'pasajeros', fecha_corte: '2026-12-07',
+    instante: '2026-12-07T22:00:00Z', expira_en: new Date(Date.now() + 50 * 60000).toISOString(),
+    filas: [pax(40, '19:00', 100), pax(10, '18:00', 100), pax(30, '18:30', 100), pax(20, '20:00', 100)],
+    ajustes: [], mixta: [],
+    cerrados: { pasajeros: { cierre: { id: 7, fecha_corte: '2026-12-07' },
+      filas: [pax(1, '10:00', 60, { cierre_id: 7 }), pax(2, '11:00', 40, { cierre_id: 7 })], ajustes: [], mixta: [] } }
+  };
+  const opciones = () => ({ P: window.conciReportesPasajeros, C: window.conciReportesCarga });
+
+  test('el orden de la lista es el de captura, como lo exige el servidor', () => {
+    expect(L.ordenLista(FOTO, 'pasajeros').map(i => i.id)).toEqual([10, 30, 40, 20]);
+  });
+
+  test('hasta una cantidad: los primeros en orden hasta acercarse al total pedido (empate: los menos)', () => {
+    expect(L.cuantosHasta([{ valor: 100 }, { valor: 100 }, { valor: 100 }], 250)).toBe(2);
+    expect(L.cuantosHasta([{ valor: 100 }, { valor: 100 }, { valor: 100 }], 260)).toBe(3);
+    expect(L.cuantosHasta([{ valor: 100 }], -5)).toBe(0);
+    // Ya cerrado 100 + pedir 350 en total → faltan 250 → entran 2 (10 y 30).
+    const s = L.seleccionAmpliacion(FOTO, { pasajeros: 350 }, { pasajeros: 100 });
+    expect(s.seleccion).toEqual({ pasajeros: { manifiestos: [10, 30], objetivo: { pasajeros: 350 } } });
+    expect(L.seleccionAmpliacion(FOTO, null, { pasajeros: 100 }).seleccion).toBeNull();
+  });
+
+  test('ya cerrado, nuevo y total con las cifras del SWEAR', () => {
+    const todo = L.analizarAmpliacion(FOTO, null, opciones());
+    expect([todo.cerrado.cifras.pax.total, todo.nuevo.cifras.pax.total, todo.total.cifras.pax.total]).toEqual([100, 400, 500]);
+    expect([todo.cerrado.cifras.opsPax.total, todo.nuevo.cifras.opsPax.total, todo.total.cifras.opsPax.total]).toEqual([2, 4, 6]);
+    const parte = L.analizarAmpliacion(FOTO, { pasajeros: 350 }, opciones());
+    expect([parte.nuevo.cifras.pax.total, parte.total.cifras.pax.total]).toEqual([200, 300]);
+    expect(parte.nuevo.cuentan.map(f => f.id)).toEqual([10, 30]);
+  });
+
+  test('el Excel trae ya cerrado | nuevo | total y las hojas de cada parte', async () => {
+    const exportarHoja = jest.fn(async (kind, wb, opts) => { wb.addWorksheet(opts.sheetName); return true; });
+    const r = L.analizarAmpliacion(FOTO, { pasajeros: 350 }, opciones());
+    const wb = await L.armarLibroAmpliacion({ Workbook: Libro }, r, { exportarHoja, titulo: 'Editar', notas: ['nota'] });
+    expect(wb.worksheets.map(h => h.name)).toEqual(['Resumen', 'Nuevo - Pasajeros', 'Ya cerrado - Pasajeros']);
+    expect(wb.worksheets[0].renglon('Pasajeros')).toEqual([100, 200, 300]);
+    expect(wb.worksheets[0].renglon('Operaciones de pasajeros')).toEqual([2, 2, 4]);
+  });
+
+  test('en el modal: Editar cierre de hoy, hasta una cantidad, motivo y la selección al servidor', async () => {
+    const esperar = () => new Promise(r => setTimeout(r, 0));
+    document.body.innerHTML = '';
+    window._conciCurrentUserRole = () => 'admin';
+    window._conciCanCurrentUserEdit = () => true;
+    window.dataManager = { permissions: {} };
+    window.sessionStorage.setItem('currentUser', 'usuario@aifa.test');
+    window.bootstrap = undefined;
+    window.loadConciliacionManifiestos = jest.fn();
+    const llamadas = [];
+    const respuestas = {
+      conciliacion_resumen_lote_abierto: { data: { total_manifiestos: 4, por_tipo: {
+        pasajeros: { total_manifiestos: 4, cierre_de_hoy_realizado: true, siguiente_fecha_corte: '2026-12-08',
+          ultimo_cierre: { fecha_corte: '2026-12-07', cerrado_por_nombre: 'Jefa', cerrado_en: '2026-12-07T18:00:00Z' } },
+        carga: { total_manifiestos: 0, cierre_de_hoy_realizado: false, siguiente_fecha_corte: '2026-12-07' } } }, error: null },
+      conciliacion_ampliacion_tomar_lista: { data: FOTO, error: null },
+      conciliacion_ampliar_cierre: { data: { fecha_corte: '2026-12-07', cierres: [{ tipo: 'pasajeros', vacio: false, total_manifiestos: 2 }] }, error: null }
+    };
+    window.supabaseClient = {
+      auth: { signInWithPassword: jest.fn(async () => ({ error: null })) },
+      rpc: jest.fn(async (nombre, params) => { llamadas.push({ nombre, params }); return respuestas[nombre] || { data: null, error: null }; })
+    };
+    new Function(fs.readFileSync(path.join(raiz, 'js', 'conci-cierre-subsecretaria.js'), 'utf8'))();
+    window.conciCierreSubsecretaria.abrirModalCierre();
+    await esperar(); await esperar();
+    const modal = document.getElementById('modal-conci-cierre-subsecretaria');
+    const editarBtn = modal.querySelector('#conci-cierre-editar-btn');
+    expect(editarBtn.classList.contains('d-none')).toBe(false);
+    editarBtn.click();
+    expect(modal.querySelector('[data-editar-tipo="pasajeros"]').disabled).toBe(false);
+    expect(modal.querySelector('[data-editar-tipo="carga"]').disabled).toBe(true);
+    expect(modal.querySelector('[data-editar-tipo="ambos"]').disabled).toBe(true);
+    modal.querySelector('[data-editar-tipo="pasajeros"]').click();
+    await esperar(); await esperar(); await esperar();
+    expect(llamadas.filter(l => l.nombre === 'conciliacion_ampliacion_tomar_lista').map(l => l.params)).toEqual([{ p_tipo: 'pasajeros' }]);
+
+    const lista = modal.querySelector('#conci-cierre-editar-lista');
+    const celdas = () => [...lista.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => td.textContent.trim()));
+    expect(celdas()[0]).toEqual(['Pasajeros', '100', '400', '500']);
+    const continuar = modal.querySelector('#conci-cierre-continuar');
+    expect(continuar.disabled).toBe(true);   // falta el motivo
+
+    lista.querySelector('#conci-editar-cantidad').checked = true;
+    lista.querySelector('#conci-editar-cantidad').dispatchEvent(new window.Event('change', { bubbles: true }));
+    lista.querySelector('#conci-editar-obj-pasajeros').value = '350';
+    lista.querySelector('#conci-editar-obj-pasajeros').dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect(celdas()[0]).toEqual(['Pasajeros', '100', '200', '300']);
+    expect(lista.querySelector('#conci-editar-ops-pasajeros').value).toBe('4');
+    expect(lista.querySelector('#conci-editar-ayuda').textContent).toMatch(/entran 2 de 4 en orden de captura/);
+
+    lista.querySelector('#conci-editar-motivo').value = 'Vuelos capturados tarde';
+    lista.querySelector('#conci-editar-motivo').dispatchEvent(new window.Event('input', { bubbles: true }));
+    expect(continuar.disabled).toBe(false);
+    continuar.click();
+    expect(modal.querySelector('#conci-cierre-aviso-confirmar').textContent).toMatch(/edición del Cierre de Subsecretaría de hoy/);
+    modal.querySelector('#conci-cierre-password').value = 'x';
+    modal.querySelector('#conci-cierre-confirmar').click();
+    await esperar(); await esperar();
+    const ampliar = llamadas.filter(l => l.nombre === 'conciliacion_ampliar_cierre');
+    expect(ampliar.map(l => l.params)).toEqual([{
+      p_foto: 'e-1', p_motivo: 'Vuelos capturados tarde',
+      p_seleccion: { pasajeros: { manifiestos: [10, 30], objetivo: { pasajeros: 350 } } }
+    }]);
+    expect(llamadas.some(l => /cerrar_subsecretaria/.test(l.nombre))).toBe(false);
+    expect(modal.querySelector('#conci-cierre-resultado').textContent).toMatch(/Cierre de hoy editado[\s\S]*Pasajeros:\s*2 manifiesto\(s\) agregado\(s\)[\s\S]*registro del cierre anterior y del editado/);
+  });
+
+  test('el botón "Editar cierre de hoy" va entre Cierre de Subsecretaría y Corregir cerrado, y abre directo en editar', async () => {
+    const i = id => html.indexOf(`id="${id}"`);
+    expect(i('btn-conci-editar-cierre')).toBeGreaterThan(i('btn-conci-cierre-subsecretaria'));
+    expect(i('btn-conci-editar-cierre')).toBeLessThan(i('btn-conci-corregir-cerrado'));
+    // Mismo módulo cargado en la prueba anterior: abre en la elección del cierre a editar.
+    window.conciCierreSubsecretaria.abrirModalCierre({ editar: true });
+    await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+    const modal = document.getElementById('modal-conci-cierre-subsecretaria');
+    expect(modal.querySelector('#conci-cierre-paso-0').classList.contains('d-none')).toBe(true);
+    expect(modal.querySelector('#conci-cierre-editar-0').classList.contains('d-none')).toBe(false);
+    expect(modal.querySelector('[data-editar-tipo="pasajeros"]').disabled).toBe(false);
+    expect(modal.querySelector('#conci-cierre-regresar').classList.contains('d-none')).toBe(false);
+  });
+
+  test('migración 079: sólo el cierre de hoy, orden de captura sin saltos, motivo y registro', () => {
+    const sql = fs.readFileSync(path.join(raiz, 'supabase/migrations/079_editar_cierre_ampliar.sql'), 'utf8').replace(/\r\n/g, '\n');
+    expect(sql).toMatch(/WHERE c\.fecha_corte = v_hoy AND c\.tipo = v_tipo/);
+    expect(sql).toMatch(/row_number\(\) OVER \(PARTITION BY tipo ORDER BY capturado, clase, id\)/);
+    expect(sql).toMatch(/IF v_n_sel > 0 AND v_max <> v_n_sel THEN/);
+    expect(sql).toMatch(/IF length\(p_motivo\) < 5 THEN/);
+    expect(sql).toMatch(/cierre_anterior, cierre_editado/);
+    expect(sql.match(/PERFORM public\._conci_lock_contabilidad\(\);/g)).toHaveLength(2);
   });
 });
 

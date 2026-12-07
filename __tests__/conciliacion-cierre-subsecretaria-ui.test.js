@@ -281,7 +281,7 @@ describe('un solo Cierre de Subsecretaría por fecha', () => {
 });
 
 describe('doble confirmación y contraseña del cierre', () => {
-  function abrirCierre() {
+  async function abrirCierre() {
     configurarUsuario({ rol: 'admin', nivelSeccion: 'admin' });
     const falso = crearClienteFalso({
       rpcRespuestas: {
@@ -295,11 +295,13 @@ describe('doble confirmación y contraseña del cierre', () => {
     cargarModulo();
     window.conciCierreSubsecretaria.abrirModalCierre();
     elegirTipo();
+    // La foto (078) se pide al elegir el tipo; sin ella, el cierre de siempre.
+    await esperar(); await esperar();
     return falso;
   }
 
-  test('el primer paso no pide contraseña y el segundo sí: no se puede saltar la confirmación 1', () => {
-    abrirCierre();
+  test('el primer paso no pide contraseña y el segundo sí: no se puede saltar la confirmación 1', async () => {
+    await abrirCierre();
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     expect(modal).toBeTruthy();
     // Paso 1 visible, paso 2 (contraseña) oculto.
@@ -316,7 +318,7 @@ describe('doble confirmación y contraseña del cierre', () => {
   });
 
   test('sin contraseña no se llama al RPC', async () => {
-    const falso = abrirCierre();
+    const falso = await abrirCierre();
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     modal.querySelector('#conci-cierre-continuar').click();
     modal.querySelector('#conci-cierre-confirmar').click();
@@ -328,7 +330,7 @@ describe('doble confirmación y contraseña del cierre', () => {
   });
 
   test('con contraseña correcta reautentica y luego llama al RPC, en ese orden', async () => {
-    const falso = abrirCierre();
+    const falso = await abrirCierre();
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     modal.querySelector('#conci-cierre-continuar').click();
     modal.querySelector('#conci-cierre-password').value = 'secreta';
@@ -367,7 +369,7 @@ describe('doble confirmación y contraseña del cierre', () => {
   });
 
   test('la contraseña se borra del input después de intentarlo (acierte o falle)', async () => {
-    const falso = abrirCierre();
+    const falso = await abrirCierre();
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     modal.querySelector('#conci-cierre-continuar').click();
     const pw = modal.querySelector('#conci-cierre-password');
@@ -384,7 +386,7 @@ describe('doble confirmación y contraseña del cierre', () => {
     // Token deliberadamente improbable: "secreta" sería un falso positivo,
     // porque aparece dentro de "conciliacion_cerrar_subSECRETAria".
     const CLAVE = 'Zx9-clave-de-prueba-unica';
-    const falso = abrirCierre();
+    const falso = await abrirCierre();
     const modal = document.getElementById('modal-conci-cierre-subsecretaria');
     modal.querySelector('#conci-cierre-continuar').click();
     modal.querySelector('#conci-cierre-password').value = CLAVE;

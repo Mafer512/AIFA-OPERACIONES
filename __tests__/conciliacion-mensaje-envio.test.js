@@ -184,8 +184,8 @@ describe('el texto', () => {
       anioAnterior: { pax: 1000, carga: 0 }
     });
     expect(baja).toContain('A. Acumulado del mes de Mar. 2026');
-    expect(baja).toContain('A.\tAcumulado Pasajeros del 1 de enero al 5 marzo 2026: 900 (⬇️ 10.00%)');
-    expect(baja).toContain('B.\tAcumulado Carga del 1 de enero al 5 marzo 2026: 50 (sin dato de 2025)');
+    expect(baja).toContain('A.\tAcumulado Pasajeros del 1 de enero al 05 marzo 2026: 900 (⬇️ 10.00%)');
+    expect(baja).toContain('B.\tAcumulado Carga del 1 de enero al 05 marzo 2026: 50 (sin dato de 2025)');
   });
 
   test('la comparación es contra el mismo día del año anterior; el 29 de febrero cae en el 28', () => {

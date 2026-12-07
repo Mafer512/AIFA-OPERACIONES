@@ -377,6 +377,181 @@ describe('el botón del cierre: Pasajeros, Carga o Ambos', () => {
   });
 });
 
+describe('el cierre con foto (078): entra exactamente lo revisado', () => {
+  const ABIERTOS = {
+    pasajeros: { total_manifiestos: 120, ajustes_pendientes: 0, cierre_de_hoy_realizado: false, siguiente_fecha_corte: '2026-12-07' },
+    carga: { total_manifiestos: 12, ajustes_pendientes: 0, cierre_de_hoy_realizado: false, siguiente_fecha_corte: '2026-12-07' }
+  };
+  const enMinutos = m => new Date(Date.now() + m * 60000).toISOString();
+  const foto = extra => ({
+    foto_id: 'f-1', tipo: 'carga', instante: new Date().toISOString(), expira_en: enMinutos(50), fecha_corte: '2026-12-07',
+    filas: [{ id: 1 }, { id: 2 }], ajustes: [], mixta: [{ manifiesto_id: 9, kg_nacional: 300, kg_internacional: 0 }], ...extra
+  });
+
+  function montar(respuestas) {
+    document.body.innerHTML = '<button id="btn-conci-cierre-subsecretaria" class="d-none"></button>';
+    window._conciCurrentUserRole = () => 'admin';
+    window._conciCanCurrentUserEdit = () => true;
+    window.dataManager = { permissions: {} };
+    window.sessionStorage.setItem('currentUser', 'usuario@aifa.test');
+    window.bootstrap = undefined;
+    window.loadConciliacionManifiestos = jest.fn();
+    window.conciReportesPasajeros = {};
+    window.conciReportesCarga = {};
+    window.ConciExportLoteCierre = {
+      totalesDelLote: jest.fn(async () => null),
+      analizarFoto: jest.fn(() => ({ cifras: {
+        pax: { total: 0, nacional: 0, internacional: 0 }, opsPax: { total: 0, nacional: 0, internacional: 0 },
+        toneladas: { total: 7, nacional: 2, internacional: 5 }, opsCarga: { total: 2, nacional: 1, internacional: 1 }
+      } })),
+      descargarFoto: jest.fn(async () => true)
+    };
+    const llamadas = [];
+    window.supabaseClient = {
+      auth: { signInWithPassword: jest.fn(async () => ({ error: null })) },
+      rpc: jest.fn(async (nombre, params) => {
+        llamadas.push({ nombre, params });
+        const r = respuestas[nombre];
+        return typeof r === 'function' ? r(params) : (r || { data: null, error: null });
+      })
+    };
+    new Function(leer('js/conci-cierre-subsecretaria.js'))();
+    document.dispatchEvent(new window.Event('DOMContentLoaded'));
+    return llamadas;
+  }
+  afterEach(() => {
+    delete window.ConciExportLoteCierre;
+    delete window.conciReportesPasajeros;
+    delete window.conciReportesCarga;
+  });
+
+  const modal = () => document.getElementById('modal-conci-cierre-subsecretaria');
+  const resumen = { data: { total_manifiestos: 132, por_tipo: ABIERTOS }, error: null };
+  const abrirYElegir = async tipo => {
+    window.conciCierreSubsecretaria.abrirModalCierre();
+    await esperar(); await esperar();
+    modal().querySelector(`[data-cierre-tipo="${tipo}"]`).click();
+    await esperar(); await esperar(); await esperar();
+  };
+  const recuadro = () => modal().querySelector('#conci-cierre-foto').textContent.replace(/\s+/g, ' ');
+
+  test('al elegir el tipo se toma la foto: totales, Excel y vencimiento; el cierre usa la foto', async () => {
+    const llamadas = montar({
+      conciliacion_resumen_lote_abierto: resumen,
+      conciliacion_cierre_tomar_foto: { data: foto(), error: null },
+      conciliacion_cerrar_subsecretaria_foto: {
+        data: { tipo: 'carga', fecha_corte: '2026-12-07', cierres: [{ tipo: 'carga', vacio: false, total_manifiestos: 2, total_carga_mixta: 1 }] },
+        error: null
+      }
+    });
+    await abrirYElegir('carga');
+    expect(llamadas.filter(l => l.nombre === 'conciliacion_cierre_tomar_foto').map(l => l.params)).toEqual([{ p_tipo: 'carga' }]);
+    expect(recuadro()).toMatch(/Lista del cierre congelada a las \d\d:\d\d\./);
+    expect(recuadro()).toMatch(/Carga: 7 t \(2 nacionales · 5 internacionales\)/);
+    expect(recuadro()).toMatch(/quedan 50 min/);
+    expect(modal().querySelector('#conci-cierre-detalle').textContent).toMatch(/2 manifiesto\(s\) capturado\(s\) hasta las .* carga nacional e internacional de 1 vuelo/);
+
+    const continuar = modal().querySelector('#conci-cierre-continuar');
+    expect(continuar.textContent).toBe('Confirmar');
+    expect(continuar.disabled).toBe(false);
+
+    modal().querySelector('[data-foto-accion="descargar"]').click();
+    await esperar();
+    expect(window.ConciExportLoteCierre.descargarFoto).toHaveBeenCalledWith(expect.objectContaining({ foto_id: 'f-1' }));
+
+    continuar.click();
+    modal().querySelector('#conci-cierre-password').value = 'x';
+    modal().querySelector('#conci-cierre-confirmar').click();
+    await esperar(); await esperar();
+    expect(llamadas.filter(l => l.nombre === 'conciliacion_cerrar_subsecretaria_foto').map(l => l.params)).toEqual([{ p_foto: 'f-1' }]);
+    expect(llamadas.some(l => l.nombre === 'conciliacion_cerrar_subsecretaria')).toBe(false);
+    expect(modal().querySelector('#conci-cierre-resultado').textContent).toMatch(/Carga:\s*2 manifiesto/);
+  });
+
+  test('si algo cambió desde la foto no se cierra nada y se ofrece tomar otra', async () => {
+    let fotos = 0;
+    const llamadas = montar({
+      conciliacion_resumen_lote_abierto: resumen,
+      conciliacion_cierre_tomar_foto: () => { fotos++; return { data: foto({ foto_id: `f-${fotos}` }), error: null }; },
+      conciliacion_cerrar_subsecretaria_foto: {
+        data: null,
+        error: { code: '40001', hint: 'conci_foto_cambio', message: 'Desde la foto de las 10:00 cambió lo que entra al cierre: 1 manifiesto(s) se editaron (VIVA 1234 del 07/12/2026). No se cerró nada.' }
+      }
+    });
+    await abrirYElegir('carga');
+    modal().querySelector('#conci-cierre-continuar').click();
+    modal().querySelector('#conci-cierre-password').value = 'x';
+    modal().querySelector('#conci-cierre-confirmar').click();
+    await esperar(); await esperar();
+    const msg = modal().querySelector('#conci-cierre-msg');
+    expect(msg.textContent).toMatch(/VIVA 1234 del 07\/12\/2026\)\. No se cerró nada/);
+    expect(modal().querySelector('#conci-cierre-resultado').classList.contains('d-none')).toBe(true);
+
+    msg.querySelector('[data-foto-accion="retomar"]').click();
+    await esperar(); await esperar(); await esperar();
+    expect(fotos).toBe(2);
+    expect(modal().querySelector('#conci-cierre-paso-1').classList.contains('d-none')).toBe(false);
+    expect(modal().querySelector('#conci-cierre-paso-2').classList.contains('d-none')).toBe(true);
+    expect(modal().querySelector('#conci-cierre-continuar').disabled).toBe(false);
+
+    modal().querySelector('#conci-cierre-continuar').click();
+    modal().querySelector('#conci-cierre-password').value = 'x';
+    modal().querySelector('#conci-cierre-confirmar').click();
+    await esperar(); await esperar();
+    expect(llamadas.filter(l => l.nombre === 'conciliacion_cerrar_subsecretaria_foto').map(l => l.params.p_foto)).toEqual(['f-1', 'f-2']);
+  });
+
+  test('una foto vencida no deja confirmar', async () => {
+    const llamadas = montar({
+      conciliacion_resumen_lote_abierto: resumen,
+      conciliacion_cierre_tomar_foto: { data: foto({ expira_en: enMinutos(-1) }), error: null }
+    });
+    await abrirYElegir('carga');
+    expect(recuadro()).toMatch(/La lista del cierre congelada venció a las \d\d:\d\d \(dura 50 minutos\)/);
+    expect(modal().querySelector('#conci-cierre-continuar').disabled).toBe(true);
+    expect(modal().querySelector('[data-foto-accion="descargar"]')).toBeNull();
+    expect(llamadas.some(l => /cerrar_subsecretaria/.test(l.nombre))).toBe(false);
+  });
+
+  test('una foto sin nada no deja confirmar', async () => {
+    montar({
+      conciliacion_resumen_lote_abierto: resumen,
+      conciliacion_cierre_tomar_foto: { data: foto({ filas: [], mixta: [] }), error: null }
+    });
+    await abrirYElegir('pasajeros');
+    expect(recuadro()).toMatch(/No hay nada que cerrar en la lista/);
+    expect(modal().querySelector('#conci-cierre-continuar').disabled).toBe(true);
+  });
+
+  test('sin la migración 078: el cierre de siempre, y lo dice', async () => {
+    const llamadas = montar({
+      conciliacion_resumen_lote_abierto: resumen,
+      conciliacion_cierre_tomar_foto: { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } },
+      conciliacion_cerrar_subsecretaria: { data: { tipo: 'pasajeros', fecha_corte: '2026-12-07', cierres: [] }, error: null }
+    });
+    await abrirYElegir('pasajeros');
+    expect(recuadro()).toMatch(/congelar la lista del cierre .*corre la migración 078/);
+    const continuar = modal().querySelector('#conci-cierre-continuar');
+    expect(continuar.disabled).toBe(false);
+    continuar.click();
+    modal().querySelector('#conci-cierre-password').value = 'x';
+    modal().querySelector('#conci-cierre-confirmar').click();
+    await esperar(); await esperar();
+    expect(llamadas.filter(l => l.nombre === 'conciliacion_cerrar_subsecretaria').map(l => l.params)).toEqual([{ p_tipo: 'pasajeros' }]);
+  });
+
+  test('migración 078: compara la foto bajo el lock y cierra en el instante de la foto', () => {
+    const sql = leer('supabase/migrations/078_cierre_con_foto.sql');
+    expect(sql).toMatch(/v_expira := v_instante \+ interval '50 minutes'/);
+    // Tomar la foto y cerrar con ella, los dos con el lock de la contabilidad.
+    expect(sql.match(/PERFORM public\._conci_lock_contabilidad\(\);/g)).toHaveLength(2);
+    expect(sql).toMatch(/v_ahora := public\._conci_foto_contenido\(v_tipos, v_instante, v_baseline\);\s+IF v_ahora IS DISTINCT FROM v_antes THEN/);
+    expect(sql).toMatch(/HINT = 'conci_foto_cambio'/);
+    expect(sql).toMatch(/_conci_cerrar_tipo\(v_tipo, v_instante, v_hoy, v_baseline, v_nombre\)/);
+    expect(sql).toMatch(/f\.creado_por IS DISTINCT FROM auth\.uid\(\)/);
+  });
+});
+
 describe('Exportar › Próximo cierre: la carga mixta del lote', () => {
   const api = require('../js/conci-export-lote-cierre.js');
   const pax = extra => ({

@@ -469,8 +469,8 @@
             n++;
         };
 
-        titulo(`Próximo Cierre de Subsecretaría: ${fecha}`, 13);
-        nota(`Descargado el ${meta.generado}. Es el lote en ese momento: lo que se capture después también entrará a este cierre.`);
+        titulo(meta.titulo || `Próximo Cierre de Subsecretaría: ${fecha}`, 13);
+        nota(meta.nota || `Descargado el ${meta.generado}. Es el lote en ese momento: lo que se capture después también entrará a este cierre.`);
         nota('En las hojas, CIERRE SUBSECRETARIA trae la fecha del cierre al que entrarán y TIPO DE OPERACIÓN va como lo cuenta el SWEAR.');
         n++;
 
@@ -543,10 +543,10 @@
      * Arma el libro: Resumen, Pasajeros y Carga (formato de Exportar Excel),
      * y Ajustes si hay. exportarHoja = window.conciExportExcel.
      */
-    async function armarLibro(ExcelJS, a, { exportarHoja, generado, aerolinea }) {
+    async function armarLibro(ExcelJS, a, { exportarHoja, generado, aerolinea, titulo, nota }) {
         const wb = new ExcelJS.Workbook();
         const resumen = wb.addWorksheet('Resumen');
-        const meta = { generado, aerolinea: aerolinea || (f => String(f.cierre_aerolinea_reportada || f.AEROLINEA || '')) };
+        const meta = { generado, titulo, nota, aerolinea: aerolinea || (f => String(f.cierre_aerolinea_reportada || f.AEROLINEA || '')) };
         if (a.cuentan.length) {
             // TIPO DE OPERACIÓN como lo cuenta el SWEAR: si no dice internacional, nacional.
             const rows = a.cuentan.map(f => ({ ...f, 'TIPO DE OPERACIÓN': esInternacional(f['TIPO DE OPERACIÓN']) ? 'Internacional' : 'Nacional' }));
@@ -559,23 +559,359 @@
         return wb;
     }
 
+    /* ── foto del cierre (migración 078) ────────────────────────────────── */
+
+    /**
+     * Lo que devuelve conciliacion_cierre_tomar_foto, en la forma de leerLote.
+     * Las filas ya traen la clasificación que les escribirá el cierre
+     * (cierre_es_carga_reportado / cierre_aerolinea_reportada), así que no
+     * hace falta el catálogo: manda la del servidor.
+     */
+    function leidoDeFoto(foto) {
+        const f = foto || {};
+        return {
+            filas: Array.isArray(f.filas) ? f.filas : [],
+            ajustes: Array.isArray(f.ajustes) ? f.ajustes : [],
+            catalogo: [],
+            fechaCorte: String(f.fecha_corte || '').slice(0, 10),
+            servidor: { por_tipo: {} },
+            mixtaServidor: Array.isArray(f.mixta) ? f.mixta : []
+        };
+    }
+
+    const analizarFoto = (foto, opciones) => analizar(leidoDeFoto(foto), opciones);
+
+    /* ── Editar cerrado: ampliar el cierre de hoy (migración 079) ───────── */
+
+    const tiposDe = tipo => (tipo === 'ambos' ? ['pasajeros', 'carga'] : [tipo]);
+    const deTipo = (fila, tipo) => (texto(fila.cierre_es_carga_reportado) === 'true') === (tipo === 'carga');
+    // _conci_ajuste_es_de_tipo (074): por la clasificación antes o después.
+    function ajusteEsDeTipo(a, tipo) {
+        const lee = d => { const x = typeof d === 'string' ? JSON.parse(d) : d; return texto(x && x.cierre_es_carga_reportado) === 'true'; };
+        const antes = lee(a.datos_antes);
+        const despues = lee(a.datos_despues);
+        return tipo === 'carga' ? (antes || despues) : (!antes || !despues);
+    }
+
+    /**
+     * Lo pendiente de un tipo en ORDEN DE CAPTURA, como lo verifica el
+     * servidor (cierre_capturado_en, luego manifiesto 'M' / carga mixta 'K',
+     * luego id). valor: pasajeros (TOTAL PAX) o kilos; lo INFORMATIVO vale 0.
+     */
+    function ordenLista(foto, tipo) {
+        const items = [];
+        for (const f of (foto.filas || [])) {
+            if (!deTipo(f, tipo)) continue;
+            const valor = esInformativo(f) ? 0 : (tipo === 'carga' ? kilosDe(f) : (numeroSeguro(f['TOTAL PAX']) ?? 0));
+            items.push({ clase: 'M', id: Number(f.id), capturado: String(f.cierre_capturado_en || ''), valor, fila: f });
+        }
+        if (tipo === 'carga') {
+            for (const m of (foto.mixta || [])) {
+                const d = typeof m.datos === 'string' ? JSON.parse(m.datos) : (m.datos || {});
+                items.push({ clase: 'K', id: Number(m.manifiesto_id), capturado: String(d.cierre_capturado_en || ''),
+                    valor: (Number(m.kg_nacional) || 0) + (Number(m.kg_internacional) || 0), mixta: m });
+            }
+        }
+        // Sin hora de captura, al final (como NULL en el ORDER BY de Postgres).
+        const clave = i => i.capturado || '￿';
+        return items.sort((a, b) => (clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1
+            : a.clase < b.clase ? -1 : a.clase > b.clase ? 1 : a.id - b.id));
+    }
+
+    /** Cuántos de la lista (en orden) dejan la suma más cerca de "faltante"; empate: los menos. */
+    function cuantosHasta(items, faltante) {
+        let mejor = 0;
+        let distancia = Math.abs(faltante);
+        let suma = 0;
+        items.forEach((it, i) => {
+            suma += it.valor;
+            const d = Math.abs(faltante - suma);
+            if (d < distancia) { distancia = d; mejor = i + 1; }
+        });
+        return mejor;
+    }
+
+    /**
+     * Qué entra de lo nuevo. objetivos: { pasajeros: número | null, carga:
+     * kilos | null } (total del cierre ya ampliado); null = todo lo de ese
+     * tipo. Devuelve { porTipo: { tipo: { todo, items, entran } }, seleccion }
+     * con seleccion para conciliacion_ampliar_cierre (null si todo va completo).
+     */
+    function seleccionAmpliacion(foto, objetivos, yaCerrado) {
+        const porTipo = {};
+        let seleccion = null;
+        for (const tipo of tiposDe(foto.tipo)) {
+            const items = ordenLista(foto, tipo);
+            const objetivo = objetivos ? objetivos[tipo] : null;
+            if (objetivo === null || objetivo === undefined || objetivo === '' || !Number.isFinite(Number(objetivo))) {
+                porTipo[tipo] = { todo: true, items, entran: items.length };
+                continue;
+            }
+            const ya = Number(yaCerrado && yaCerrado[tipo]) || 0;
+            const entran = cuantosHasta(items, Number(objetivo) - ya);
+            porTipo[tipo] = { todo: false, items, entran, objetivo: Number(objetivo) };
+            seleccion = seleccion || {};
+            const elegidos = items.slice(0, entran);
+            seleccion[tipo] = {
+                manifiestos: elegidos.filter(i => i.clase === 'M').map(i => i.id),
+                objetivo: tipo === 'carga' ? { kilos: Number(objetivo) } : { pasajeros: Number(objetivo) }
+            };
+            if (tipo === 'carga') seleccion[tipo].mixta = elegidos.filter(i => i.clase === 'K').map(i => i.id);
+        }
+        return { porTipo, seleccion };
+    }
+
+    /** Lo que ya tiene el cierre de hoy, en la forma de leerLote. */
+    function leidoCerrado(foto) {
+        const leido = { filas: [], ajustes: [], catalogo: [], fechaCorte: String(foto.fecha_corte || '').slice(0, 10), servidor: { por_tipo: {} }, mixtaServidor: [] };
+        for (const tipo of tiposDe(foto.tipo)) {
+            const c = (foto.cerrados || {})[tipo] || {};
+            // Sin cierre_id: así la clasificación es la marca que les escribió el cierre.
+            leido.filas.push(...(c.filas || []).map(f => ({ ...f, cierre_id: null })));
+            leido.ajustes.push(...(c.ajustes || []));
+            leido.mixtaServidor.push(...(c.mixta || []));
+        }
+        return leido;
+    }
+
+    /** Lo nuevo que entraría con esa selección. */
+    function leidoNuevo(foto, sel) {
+        const elegidos = Object.values(sel.porTipo).flatMap(t => t.items.slice(0, t.entran));
+        const todos = Object.keys(sel.porTipo).filter(t => sel.porTipo[t].todo);
+        return {
+            filas: elegidos.filter(i => i.clase === 'M').map(i => i.fila),
+            ajustes: (foto.ajustes || []).filter(a => todos.some(t => ajusteEsDeTipo(a, t))),
+            catalogo: [],
+            fechaCorte: String(foto.fecha_corte || '').slice(0, 10),
+            servidor: { por_tipo: {} },
+            mixtaServidor: elegidos.filter(i => i.clase === 'K').map(i => i.mixta)
+        };
+    }
+
+    const juntar = (a, b) => ({ ...a, filas: [...a.filas, ...b.filas], ajustes: [...a.ajustes, ...b.ajustes], mixtaServidor: [...a.mixtaServidor, ...b.mixtaServidor] });
+
+    /**
+     * Ya cerrado, nuevo y total (cifras del SWEAR) para la pantalla y el
+     * Excel. objetivos como en seleccionAmpliacion.
+     */
+    function analizarAmpliacion(foto, objetivos, opciones) {
+        const cerrado = leidoCerrado(foto);
+        const aCerrado = analizar(cerrado, opciones);
+        const ya = { pasajeros: aCerrado.cifras.pax.total, carga: aCerrado.cifras.kilos.total };
+        const sel = seleccionAmpliacion(foto, objetivos, ya);
+        const nuevo = leidoNuevo(foto, sel);
+        return {
+            sel,
+            cerrado: aCerrado,
+            nuevo: analizar(nuevo, opciones),
+            total: analizar(juntar(cerrado, nuevo), opciones)
+        };
+    }
+
+    const TIPO_TEXTO = { pasajeros: 'de pasajeros', carga: 'de carga', ambos: 'de pasajeros y carga' };
+    const TIPO_ARCHIVO = { pasajeros: 'Pasajeros', carga: 'Carga', ambos: 'Pasajeros_y_Carga' };
+
+    /** Hora local HH:MM de un instante ISO. */
+    function horaLocal(instante) {
+        const d = new Date(instante);
+        return Number.isNaN(d.getTime()) ? '' : `${dos(d.getHours())}:${dos(d.getMinutes())}`;
+    }
+
     /* ── botón ──────────────────────────────────────────────────────────── */
 
     let enCurso = false;
 
-    async function exportarLoteCierre() {
-        if (enCurso) return;
-        const avisar = (msg, tipo) => { if (typeof root.showNotification === 'function') root.showNotification(msg, tipo); };
+    /** Lo que hace falta para armar el libro; si falta algo, avisa y devuelve null. */
+    function dependencias() {
         const P = root.conciReportesPasajeros;
         const C = root.conciReportesCarga;
         if (typeof root.ExcelJS === 'undefined' || typeof root.saveAs === 'undefined') {
             alert('No se pudo cargar la librería de Excel. Verifica tu conexión e inténtalo de nuevo.');
-            return;
+            return null;
         }
         if (!P || !C || typeof P.columnas !== 'function' || typeof C.columnas !== 'function' || typeof root.conciExportExcel !== 'function') {
             alert('No se cargaron los reportes de Conciliación: recarga la página.');
-            return;
+            return null;
         }
+        return { P, C };
+    }
+
+    const rutaOperacionDeLaPagina = () => (typeof root._conciResolveOperationTypeFromRoute === 'function'
+        ? f => root._conciResolveOperationTypeFromRoute(String(f['DESTINO / ORIGEN'] || f.RUTA || ''), String(f['TIPO DE MANIFIESTO'] || ''))
+        : null);
+
+    const ahoraTexto = () => {
+        const ahora = new Date();
+        return `${dos(ahora.getDate())}/${dos(ahora.getMonth() + 1)}/${ahora.getFullYear()} ${dos(ahora.getHours())}:${dos(ahora.getMinutes())}`;
+    };
+
+    async function guardarLibro(a, P, nombre, extra = {}) {
+        const wb = await armarLibro(root.ExcelJS, a, {
+            exportarHoja: root.conciExportExcel,
+            generado: ahoraTexto(),
+            aerolinea: f => String(f.cierre_aerolinea_reportada || (typeof P.nombreAerolinea === 'function' ? P.nombreAerolinea(f.AEROLINEA) : f.AEROLINEA) || ''),
+            ...extra
+        });
+        const buf = await wb.xlsx.writeBuffer();
+        root.saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nombre);
+    }
+
+    /**
+     * El Excel de la foto del cierre: exactamente lo que entrará si se
+     * confirma con esa foto. Devuelve true si se descargó.
+     */
+    async function descargarFoto(foto) {
+        if (enCurso || !foto) return false;
+        const dep = dependencias();
+        if (!dep) return false;
+        enCurso = true;
+        try {
+            if (typeof root._ensureConciAirlineCatalog === 'function') {
+                try { await root._ensureConciAirlineCatalog(); } catch (_) { /* se usa lo capturado */ }
+            }
+            const a = analizarFoto(foto, { ...dep, rutaOperacion: rutaOperacionDeLaPagina() });
+            const fecha = ddmmaaaa(a.fechaCorte);
+            const hora = horaLocal(foto.instante);
+            const tipo = TIPO_TEXTO[foto.tipo] ? foto.tipo : 'ambos';
+            await guardarLibro(a, dep.P,
+                `Cierre_Subsecretaria_${TIPO_ARCHIVO[tipo]}_${fecha.replace(/\//g, '-')}_lista_${hora.replace(':', '')}.xlsx`, {
+                    titulo: `Cierre de Subsecretaría ${TIPO_TEXTO[tipo]}: ${fecha}`,
+                    nota: `Lista del cierre congelada a las ${hora} (descargada el ${ahoraTexto()}). Entra exactamente esto: lo capturado después entra al siguiente cierre.`
+                        + ' Si algo de esta lista se edita o se elimina antes de confirmar, el cierre no se aplica y pide actualizar la lista.'
+                });
+            return true;
+        } catch (err) {
+            alert(`No se pudo descargar el Excel del cierre: ${err && err.message ? err.message : err}`);
+            return false;
+        } finally {
+            enCurso = false;
+        }
+    }
+
+    /** Resumen de la ampliación: ya cerrado | nuevo | total. */
+    function escribirResumenAmpliacion(ws, r, meta) {
+        [56, 18, 18, 18, 16, 20, 16, 14, 26].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+        let n = 1;
+        const titulo = (txt, tam = 11) => {
+            ws.mergeCells(n, 1, n, 9);
+            const c = ws.getCell(n, 1);
+            c.value = txt;
+            c.font = fuente({ size: tam, bold: true, color: { argb: 'FFFFFFFF' } });
+            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VERDE } };
+            n++;
+        };
+        const nota = txt => {
+            ws.mergeCells(n, 1, n, 9);
+            const c = ws.getCell(n, 1);
+            c.value = txt;
+            c.font = fuente({ size: 9, italic: true, color: { argb: 'FF555555' } });
+            c.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+            n++;
+        };
+        titulo(meta.titulo, 13);
+        meta.notas.forEach(nota);
+        n++;
+        const [y, nu, t] = [r.cerrado.cifras, r.nuevo.cifras, r.total.cifras];
+        const renglon = (etiqueta, f) => [etiqueta, f(y), f(nu), f(t)];
+        titulo('Cómo quedaría el cierre (cifras del SWEAR del día)');
+        n = escribirTabla(ws, n, ['', 'Ya cerrado', 'Nuevo', 'Total'], [
+            renglon('Pasajeros', c => c.pax.total),
+            renglon('   Nacionales', c => c.pax.nacional),
+            renglon('   Internacionales', c => c.pax.internacional),
+            renglon('Operaciones de pasajeros', c => c.opsPax.total),
+            renglon('Carga (toneladas)', c => c.toneladas.total),
+            renglon('   Nacional', c => c.toneladas.nacional),
+            renglon('   Internacional', c => c.toneladas.internacional),
+            renglon('Operaciones de carga', c => c.opsCarga.total),
+            renglon('Carga en kilos', c => c.kilos.total)
+        ]);
+        titulo('Manifiestos');
+        n = escribirTabla(ws, n, ['', 'Ya cerrado', 'Nuevo', 'Total'], [
+            ['Manifiestos', r.cerrado.totalLote, r.nuevo.totalLote, r.total.totalLote],
+            ['Vuelos de pasajeros con carga (carga mixta)', r.cerrado.cargaMixta.length, r.nuevo.cargaMixta.length, r.total.cargaMixta.length],
+            ['Ajustes autorizados', r.cerrado.ajustes.length, r.nuevo.ajustes.length, r.total.ajustes.length]
+        ]);
+        const lista = (encabezado, items) => {
+            if (!items.length) return;
+            titulo(encabezado);
+            n = escribirTabla(ws, n,
+                ['Motivo', 'Id', 'Aerolínea', '# de vuelo', 'FECHA', 'Tipo de manifiesto', 'Destino / Origen', 'Segmento', 'Capturó'],
+                items.map(({ fila: f, motivo }) => [
+                    motivo, f.id ?? '', meta.aerolinea(f), String(f['# DE VUELO'] ?? ''),
+                    aIso(f.FECHA) ? ddmmaaaa(aIso(f.FECHA)) : String(f.FECHA ?? ''),
+                    String(f['TIPO DE MANIFIESTO'] ?? ''), String(f['DESTINO / ORIGEN'] ?? ''),
+                    f.cierre_es_carga_reportado ? 'Carga' : 'Pasajeros', String(f['CAPTURÓ'] ?? '')
+                ]));
+        };
+        lista('Lo nuevo que entra pero el SWEAR no cuenta', r.nuevo.noCuentan);
+        lista('Lo nuevo: revisar antes de confirmar', r.nuevo.revisar);
+    }
+
+    /** Libro de la ampliación: Resumen, lo nuevo y lo ya cerrado por segmento, y ajustes nuevos. */
+    async function armarLibroAmpliacion(ExcelJS, r, { exportarHoja, aerolinea, titulo, notas }) {
+        const wb = new ExcelJS.Workbook();
+        const resumen = wb.addWorksheet('Resumen');
+        const meta = { titulo, notas: notas || [], aerolinea: aerolinea || (f => String(f.cierre_aerolinea_reportada || f.AEROLINEA || '')) };
+        const hojas = async (a, prefijo) => {
+            if (!a.cuentan.length) return;
+            const rows = a.cuentan.map(f => ({ ...f, 'TIPO DE OPERACIÓN': esInternacional(f['TIPO DE OPERACIÓN']) ? 'Internacional' : 'Nacional' }));
+            const base = { rows, soloRecibidos: false, sinHojaInformativos: true };
+            if (a.pasajeros) await exportarHoja('pax', wb, { ...base, sheetName: `${prefijo} - Pasajeros` });
+            if (a.carga) await exportarHoja('carga', wb, { ...base, sheetName: `${prefijo} - Carga` });
+        };
+        await hojas(r.nuevo, 'Nuevo');
+        await hojas(r.cerrado, 'Ya cerrado');
+        if (r.nuevo.ajustes.length) escribirAjustes(wb.addWorksheet('Ajustes nuevos'), r.nuevo.ajustes, meta);
+        escribirResumenAmpliacion(resumen, r, meta);
+        return wb;
+    }
+
+    /** El Excel de "Editar cerrado": lo ya cerrado, lo nuevo y cómo quedaría. */
+    async function descargarAmpliacion(foto, objetivos) {
+        if (enCurso || !foto) return false;
+        const dep = dependencias();
+        if (!dep) return false;
+        enCurso = true;
+        try {
+            if (typeof root._ensureConciAirlineCatalog === 'function') {
+                try { await root._ensureConciAirlineCatalog(); } catch (_) { /* se usa lo capturado */ }
+            }
+            const r = analizarAmpliacion(foto, objetivos, { ...dep, rutaOperacion: rutaOperacionDeLaPagina() });
+            const fecha = ddmmaaaa(String(foto.fecha_corte).slice(0, 10));
+            const hora = horaLocal(foto.instante);
+            const tipo = TIPO_TEXTO[foto.tipo] ? foto.tipo : 'ambos';
+            const parcial = Object.values(r.sel.porTipo).filter(t => !t.todo);
+            const notas = [
+                `Lista del cierre congelada a las ${hora} (descargada el ${ahoraTexto()}). Lo nuevo entra al cierre del ${fecha}, con la misma fecha de corte.`,
+                parcial.length
+                    ? 'Hasta una cantidad: entran los primeros manifiestos de la lista en orden de captura, sin saltarse ninguno. Los ajustes pendientes de ese tipo quedan para el siguiente cierre.'
+                    : 'Entra todo lo pendiente de la lista.',
+                'Si algo de lo nuevo se edita o se elimina antes de confirmar, no se amplía nada y pide actualizar la lista.'
+            ];
+            const wb = await armarLibroAmpliacion(root.ExcelJS, r, {
+                exportarHoja: root.conciExportExcel,
+                aerolinea: f => String(f.cierre_aerolinea_reportada || (typeof dep.P.nombreAerolinea === 'function' ? dep.P.nombreAerolinea(f.AEROLINEA) : f.AEROLINEA) || ''),
+                titulo: `Editar Cierre de Subsecretaría ${TIPO_TEXTO[tipo]}: ${fecha}`,
+                notas
+            });
+            const buf = await wb.xlsx.writeBuffer();
+            root.saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+                `Editar_Cierre_${TIPO_ARCHIVO[tipo]}_${fecha.replace(/\//g, '-')}_lista_${hora.replace(':', '')}.xlsx`);
+            return true;
+        } catch (err) {
+            alert(`No se pudo descargar el Excel: ${err && err.message ? err.message : err}`);
+            return false;
+        } finally {
+            enCurso = false;
+        }
+    }
+
+    async function exportarLoteCierre() {
+        if (enCurso) return;
+        const avisar = (msg, tipo) => { if (typeof root.showNotification === 'function') root.showNotification(msg, tipo); };
+        const dep = dependencias();
+        if (!dep) return;
+        const { P, C } = dep;
         enCurso = true;
         try {
             avisar('Leyendo los manifiestos que entrarán al próximo cierre…', 'info');
@@ -591,19 +927,8 @@
                 alert('No hay manifiestos por cerrar: el próximo Cierre de Subsecretaría está vacío.');
                 return;
             }
-            const rutaOperacion = typeof root._conciResolveOperationTypeFromRoute === 'function'
-                ? f => root._conciResolveOperationTypeFromRoute(String(f['DESTINO / ORIGEN'] || f.RUTA || ''), String(f['TIPO DE MANIFIESTO'] || ''))
-                : null;
-            const a = analizar(leido, { P, C, rutaOperacion });
-            const ahora = new Date();
-            const wb = await armarLibro(root.ExcelJS, a, {
-                exportarHoja: root.conciExportExcel,
-                generado: `${dos(ahora.getDate())}/${dos(ahora.getMonth() + 1)}/${ahora.getFullYear()} ${dos(ahora.getHours())}:${dos(ahora.getMinutes())}`,
-                aerolinea: f => String(f.cierre_aerolinea_reportada || (typeof P.nombreAerolinea === 'function' ? P.nombreAerolinea(f.AEROLINEA) : f.AEROLINEA) || '')
-            });
-            const buf = await wb.xlsx.writeBuffer();
-            root.saveAs(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
-                `Proximo_Cierre_Subsecretaria_${ddmmaaaa(a.fechaCorte).replace(/\//g, '-')}.xlsx`);
+            const a = analizar(leido, { P, C, rutaOperacion: rutaOperacionDeLaPagina() });
+            await guardarLibro(a, P, `Proximo_Cierre_Subsecretaria_${ddmmaaaa(a.fechaCorte).replace(/\//g, '-')}.xlsx`);
             avisar(`Cierre del ${ddmmaaaa(a.fechaCorte)}: ${a.totalLote} manifiestos descargados.`, 'success');
         } catch (err) {
             alert(`No se pudo descargar el lote del cierre: ${err && err.message ? err.message : err}`);
@@ -614,7 +939,9 @@
 
     const api = {
         clasificar, numeroSeguro, prepararLote, filasDeAjustes, filasCargaMixta, filasCargaMixtaServidor, motivoNoCuenta, revisar,
-        cifrasDelDia, analizar, leerLote, totalesDelLote, armarLibro, exportarLoteCierre
+        cifrasDelDia, analizar, leerLote, totalesDelLote, armarLibro, exportarLoteCierre,
+        leidoDeFoto, analizarFoto, descargarFoto,
+        ordenLista, cuantosHasta, seleccionAmpliacion, analizarAmpliacion, armarLibroAmpliacion, descargarAmpliacion
     };
     root.ConciExportLoteCierre = api;
     root.conciExportLoteCierre = exportarLoteCierre;

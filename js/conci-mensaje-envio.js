@@ -156,8 +156,9 @@
             const flecha = pct > 0 ? '⬆️' : pct < 0 ? '⬇️' : '➡️';
             return `(${flecha} ${Math.abs(pct).toFixed(2)}%)`;
         };
-        // Como en los mensajes enviados: "del 1 de enero al 23 noviembre 2026".
-        const periodo = `del 1 de enero al ${dia} ${MES_LARGO[mes - 1].toLowerCase()} ${anio}`;
+        // Como en los mensajes enviados: "del 1 de enero al 23 noviembre 2026";
+        // El día con dos cifras: "al 07 diciembre 2026" (SWEAR del 07/12).
+        const periodo = `del 1 de enero al ${dos(dia)} ${MES_LARGO[mes - 1].toLowerCase()} ${anio}`;
 
         const que = conPax && conCarga ? 'carga y pasajeros' : conPax ? 'pasajeros' : 'carga';
         const variaciones = [];
