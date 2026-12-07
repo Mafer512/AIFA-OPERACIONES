@@ -37510,10 +37510,10 @@ async function _conciSaveBulkEdits() {
         if (btnNuevaReunion) btnNuevaReunion.style.display = _editableAreas.length ? '' : 'none';
 
         // Mostrar/ocultar filtro de área según la pestaña activa
-        const TABS_WITH_FILTER = ['#ag-pane-comites', '#ag-pane-reuniones', '#ag-pane-acuerdos'];
-        function _toggleAreaFilter(targetPane) {
+        // El filtro de área aplica a todas las pestañas (calendario y vista anual incluidos).
+        function _toggleAreaFilter() {
             const fil = document.getElementById('ag-area-filters');
-            if (fil) fil.style.display = TABS_WITH_FILTER.includes(targetPane) ? '' : 'none';
+            if (fil) fil.style.display = '';
         }
         document.querySelectorAll('#ag-main-tabs .nav-link').forEach(btn => {
             btn.addEventListener('shown.bs.tab', function () {
@@ -37565,6 +37565,7 @@ async function _conciSaveBulkEdits() {
             if (target === '#ag-pane-reuniones')  agLoadReuniones();
             if (target === '#ag-pane-acuerdos')   agLoadAcuerdos();
             if (target === '#ag-pane-calendario') agLoadCalendario();
+            if (target === '#ag-pane-anual' && typeof agLoadAnual === 'function') agLoadAnual();
         }
     };
 
@@ -37796,6 +37797,8 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: NUEVA REUNIÓN ──
     window.agOpenNuevaReunion = async function () {
+        // Alta sencilla de js/agenda.js: comité, fecha y listo.
+        if (typeof window.agNuevaSesion === 'function') { window.agNuevaSesion(); return; }
         // Obtener comités según área del usuario
         let comitesDisp = [];
         try {
@@ -37923,6 +37926,14 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: DETALLE REUNIÓN ──
     window.agOpenDetalleReunion = async function (reunionId) {
+        // La ficha de js/agenda.js reúne sesión, acta (PDF), acuerdos y observaciones.
+        if (typeof agAbrirSesion === 'function' && typeof _agEnsureData === 'function') {
+            try {
+                await _agEnsureData();
+                if (!_ag.reuniones.some(r => r.id === reunionId)) await _agEnsureData(true);
+                if (_ag.reuniones.some(r => r.id === reunionId)) { agAbrirSesion(reunionId); return; }
+            } catch (e) { console.warn('[Agenda] ficha de la sesión:', e); }
+        }
         try {
             const { data, error } = await sb()
                 .from('agenda_reuniones')
@@ -38068,6 +38079,13 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: DETALLE COMITÉ ──
     window.agOpenDetalleComite = async function (comiteId) {
+        // El detalle de js/agenda.js trae las sesiones con su acta, acuerdos y observaciones.
+        if (typeof _agShowComiteDetail === 'function' && typeof _agEnsureData === 'function') {
+            try {
+                await _agEnsureData();
+                if (_ag.comites.some(c => c.id === comiteId)) { _agShowComiteDetail(comiteId); return; }
+            } catch (e) { console.warn('[Agenda] detalle del comité:', e); }
+        }
         try {
             const { data: c, error } = await sb()
                 .from('agenda_comites').select('*').eq('id', comiteId).single();
@@ -38421,6 +38439,8 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: NUEVO COMITÉ ──
     window.agOpenNuevoComite = function () {
+        // Alta corta de js/agenda.js: nombre, siglas, área y listo.
+        if (typeof agNuevoComite === 'function') { agNuevoComite(); return; }
         if (!_editableAreas.length) { alert('No tienes permiso para crear comités.'); return; }
         const areaOpts = Object.entries(AREA_LABELS)
             .filter(([a]) => _editableAreas.includes(a))

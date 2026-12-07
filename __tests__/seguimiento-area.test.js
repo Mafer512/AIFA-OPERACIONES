@@ -202,11 +202,14 @@ describe('un gerente en Seguimiento', () => {
     test('una tarea nueva ya trae su subdirección y su gerencia, y sólo puede elegir esas', async () => {
         document.getElementById('seg-btn-nueva').click();
         await esperar(3);
-        expect(document.querySelector('#seg-drawer [data-dr="subdireccion"]').textContent).toContain('Seguridad Operacional');
-        expect(document.querySelector('#seg-drawer [data-dr="gerencia"]').textContent).toContain(GSO);
+        // Alta rápida: con una sola área no hay nada que elegir, sólo se dice adónde va.
+        const va = document.querySelector('#seg-drawer .seg-q-va');
+        expect(va.textContent).toContain('Seguridad Operacional');
+        expect(va.textContent).toContain(GSO);
+        expect(document.querySelector('#seg-drawer [data-dr="q-sd"]')).toBeNull();
 
-        document.querySelector('#seg-drawer [data-dr="subdireccion"]').click();
-        expect([...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].map(b => b.textContent.trim())).toEqual(['Subdirección de Seguridad Operacional']);
+        document.querySelector('#seg-drawer [data-dr="detalles"]').click();
+        expect(document.querySelector('#seg-drawer [data-dr="gerencia"]').textContent).toContain(GSO);
         document.querySelector('#seg-drawer [data-dr="gerencia"]').click();
         const opciones = [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].map(b => b.textContent.trim());
         expect(opciones).toEqual(['Sin gerencia (toda la subdirección)', GSO]);

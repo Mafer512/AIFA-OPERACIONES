@@ -199,7 +199,7 @@ describe('Diarias y Agenda en la página', () => {
     test('una tarea nueva desde Diarias ya trae su espacio y la fecha de hoy; se puede mover a Agenda', async () => {
         document.getElementById('seg-btn-nueva').click();
         await esperar(3);
-        expect(document.querySelector('#seg-drawer [data-dr="clase"]').textContent).toContain('Diarias');
+        expect(document.querySelector('#seg-drawer [data-dr="q-clase"].is-on').textContent).toContain('Diarias');
         document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
         await esperar(2);
 

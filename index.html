@@ -7103,8 +7103,23 @@ FF
                             background:var(--ag-surface); box-shadow:var(--ag-shadow);
                             transition:box-shadow .2s; cursor:pointer; }
                         .ag-card-comite:hover { box-shadow:0 6px 20px rgba(0,0,0,.13); }
-                        .ag-section-header { background:linear-gradient(135deg,#1e1b4b 0%,#312e81 100%);
-                            color:#fff; border-radius:12px; padding:1.25rem 1.5rem; margin-bottom:1.5rem; }
+                        .ag-section-header { background:var(--ag-surface); color:#0f172a; border:1px solid var(--ag-border);
+                            border-radius:14px; padding:1rem 1.25rem; margin-bottom:1rem; }
+                        .ag-section-header h2 { color:#0f172a; }
+                        .ag-section-header .ag-h-ico { width:40px; height:40px; border-radius:11px; display:inline-grid; place-items:center;
+                            background:#eef2ff; color:#4f46e5; font-size:1.05rem; flex:0 0 auto; }
+                        .ag-h-btn { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 13px; border-radius:10px;
+                            border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-size:.82rem; font-weight:700; white-space:nowrap; }
+                        .ag-h-btn:hover { border-color:#4f46e5; color:#4f46e5; }
+                        .ag-h-btn.is-pri { background:#4f46e5; border-color:#4f46e5; color:#fff; }
+                        .ag-h-btn.is-pri:hover { filter:brightness(1.08); color:#fff; }
+                        body.dark-mode .ag-section-header { background:#1e293b; border-color:#334155; }
+                        body.dark-mode .ag-section-header h2 { color:#e2e8f0; }
+                        body.dark-mode .ag-h-btn:not(.is-pri) { background:#0f172a; border-color:#475569; color:#e2e8f0; }
+                        .ag-tabs-row { display:flex; align-items:flex-end; justify-content:space-between; gap:10px; flex-wrap:wrap;
+                            border-bottom:1px solid var(--ag-border); margin-bottom:1rem; }
+                        .ag-tabs-row .nav-tabs { border-bottom:0; margin-bottom:-1px !important; }
+                        .ag-tabs-row #ag-area-filters { padding-bottom:6px; }
                         /* Calendario */
                         .ag-cal-table td, .ag-cal-table th { vertical-align:middle; font-size:.75rem; }
                         .ag-cal-chip { display:inline-block; border-radius:6px; padding:1px 5px;
@@ -7113,54 +7128,47 @@ FF
 
                     <!-- Encabezado -->
                     <div class="ag-section-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-                        <div>
-                            <h2 class="mb-1 fs-4 fw-bold"><i class="fas fa-calendar-check me-2"></i>Agenda de Comités</h2>
-                            <p class="mb-0 opacity-75 small">Gestión de reuniones, temas y acuerdos por área</p>
+                        <div class="d-flex align-items-center gap-3">
+                            <span class="ag-h-ico"><i class="fas fa-calendar-check"></i></span>
+                            <div>
+                                <h2 class="mb-0 fs-5 fw-bold">Agenda de Comités</h2>
+                                <p class="mb-0 text-muted small">Sesiones, comités y acuerdos por área</p>
+                            </div>
                         </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <!-- Botón Google Calendar -->
-                            <button class="btn btn-outline-light btn-sm" id="ag-gcal-btn"
-                                title="Agregar sesiones a Google Calendar"
-                                onclick="agOpenGoogleCalendar()"
-                                style="font-size:.8rem;padding:5px 11px;border-color:rgba(255,255,255,.4);white-space:nowrap">
-                                <i class="fab fa-google me-1"></i>
-                                <span>Google Calendar</span>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="ag-h-btn" id="ag-btn-ayuda" onclick="agAyuda()" title="Cómo se usa este módulo">
+                                <i class="far fa-circle-question"></i><span>Ayuda</span>
                             </button>
-                            <button class="btn btn-light btn-sm fw-semibold" id="ag-btn-nueva-reunion" style="display:none"
-                                onclick="agOpenNuevaReunion()">
-                                <i class="fas fa-plus me-1"></i>Nueva Reunión
+                            <button type="button" class="ag-h-btn" id="ag-gcal-btn" title="Agregar sesiones a Google Calendar u Outlook"
+                                onclick="agOpenGoogleCalendar()">
+                                <i class="fab fa-google"></i><span>Google Calendar</span>
+                            </button>
+                            <button type="button" class="ag-h-btn" id="ag-btn-nuevo-comite-h" style="display:none"
+                                onclick="agNuevoComite()" title="Dar de alta un comité">
+                                <i class="fas fa-users-gear"></i><span>Nuevo comité</span>
+                            </button>
+                            <button type="button" class="ag-h-btn is-pri" id="ag-btn-nueva-reunion" style="display:none"
+                                onclick="agNuevaSesion()">
+                                <i class="fas fa-plus"></i>Nueva sesión
                             </button>
                         </div>
                     </div>
 
-                    <!-- Filtro de Área (solo visible en Comités, Reuniones y Acuerdos) -->
-                    <div id="ag-area-filters" style="display:none" class="mb-3">
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="text-muted fw-semibold" style="font-size:.8rem;white-space:nowrap">
-                                <i class="fas fa-filter me-1"></i>Filtrar por área:
-                            </span>
-                            <select class="form-select form-select-sm" id="ag-area-select"
-                                style="max-width:210px;font-size:.82rem"
-                                onchange="agFilterArea(this.value, null)">
-                                <option value="all">Todas las áreas</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <!-- Vista: Tabs principales -->
-                    <ul class="nav nav-tabs mb-3" id="ag-main-tabs">
+                    <!-- Vista: pestañas y, a la derecha, el filtro de área (aplica a todas) -->
+                    <div class="ag-tabs-row">
+                    <ul class="nav nav-tabs mb-0" id="ag-main-tabs">
                         <li class="nav-item">
                             <button class="nav-link active" id="ag-tab-calendario" data-bs-toggle="tab"
                                 data-bs-target="#ag-pane-calendario" type="button"
                                 onclick="agLoadCalendario()">
-                                <i class="fas fa-calendar me-1"></i>Calendario General
+                                <i class="fas fa-calendar me-1"></i>Calendario
                             </button>
                         </li>
                         <li class="nav-item">
                             <button class="nav-link" id="ag-tab-anual" data-bs-toggle="tab"
                                 data-bs-target="#ag-pane-anual" type="button"
                                 onclick="agLoadAnual()">
-                                <i class="fas fa-calendar-alt me-1"></i>Vista Anual 2026
+                                <i class="fas fa-calendar-alt me-1"></i>Vista anual
                             </button>
                         </li>
                         <li class="nav-item">
@@ -7173,7 +7181,7 @@ FF
                             <button class="nav-link" id="ag-tab-reuniones" data-bs-toggle="tab"
                                 data-bs-target="#ag-pane-reuniones" type="button"
                                 onclick="agLoadReuniones()">
-                                <i class="fas fa-list me-1"></i>Reuniones
+                                <i class="fas fa-list me-1"></i>Sesiones
                             </button>
                         </li>
                         <li class="nav-item">
@@ -7184,6 +7192,19 @@ FF
                             </button>
                         </li>
                     </ul>
+                    <div id="ag-area-filters">
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="ag-area-select" class="text-muted fw-semibold mb-0" style="font-size:.8rem;white-space:nowrap">
+                                <i class="fas fa-filter me-1"></i>Área
+                            </label>
+                            <select class="form-select form-select-sm" id="ag-area-select"
+                                style="max-width:240px;font-size:.82rem"
+                                onchange="agFilterArea(this.value, null)">
+                                <option value="all">Todas las áreas</option>
+                            </select>
+                        </div>
+                    </div>
+                    </div>
 
                     <div class="tab-content">
 
@@ -7200,9 +7221,9 @@ FF
                         <!-- -- PESTAÑA: COMITÉS -- -->
                         <div class="tab-pane fade" id="ag-pane-comites">
                             <div class="d-flex justify-content-end mb-2" id="ag-comites-actions" style="display:none!important">
-                                <button class="btn btn-sm btn-outline-primary" id="ag-btn-nuevo-comite"
-                                    onclick="agOpenNuevoComite()" style="display:none">
-                                    <i class="fas fa-plus me-1"></i>Nuevo Comité
+                                <button type="button" class="ag-h-btn is-pri" id="ag-btn-nuevo-comite"
+                                    onclick="agNuevoComite()" style="display:none">
+                                    <i class="fas fa-plus"></i>Nuevo comité
                                 </button>
                             </div>
                             <!-- Spinner -->
@@ -7234,8 +7255,8 @@ FF
                                         onchange="agLoadReuniones()" style="width:auto">
                                 </div>
                                 <button class="btn btn-sm btn-primary" id="ag-btn-nueva-reunion-tab"
-                                    onclick="agOpenNuevaReunion()" style="display:none">
-                                    <i class="fas fa-plus me-1"></i>Nueva Reunión
+                                    onclick="agNuevaSesion()" style="display:none">
+                                    <i class="fas fa-plus me-1"></i>Nueva sesión
                                 </button>
                             </div>
                             <div class="text-center py-5" id="ag-reuniones-loading">
@@ -7244,7 +7265,7 @@ FF
                             </div>
                             <div id="ag-reuniones-list" style="display:none"></div>
                             <div class="text-center py-5 text-muted d-none" id="ag-reuniones-empty">
-                                <i class="fas fa-calendar-times fa-2x mb-2"></i><br>No hay reuniones registradas.
+                                <i class="fas fa-calendar-times fa-2x mb-2"></i><br>No hay sesiones registradas.
                             </div>
                         </div>
 
@@ -41900,12 +41921,12 @@ FF
     <script src="js/vehiculos.js?v=5"></script>
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=20">
+    <link rel="stylesheet" href="seguimiento.css?v=21">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=12"></script>
-    <script src="js/seguimiento.js?v=22"></script>
+    <script src="js/seguimiento.js?v=23"></script>
     <script src="js/email-analisis.js"></script>
-    <script src="js/agenda.js?v=20261030-sin-realtime"></script>
+    <script src="js/agenda.js?v=20261207-comites"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
     <!-- AIFONSO — Asistente AIFA (BETA). SOLO DESARROLLO LOCAL.
 
@@ -42105,7 +42126,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261203-mes-fecha" defer></script>
+    <script src="script.js?v=20261207-comites" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

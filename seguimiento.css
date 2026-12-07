@@ -503,6 +503,8 @@ body.dark-mode .seg-barra-txt b { color: #4ade80; }
 .seg-menu-item .fa-check { margin-left: auto; color: var(--seg-accent); font-size: .74rem; }
 .seg-menu-item.is-danger { color: var(--seg-danger); }
 .seg-menu-sep { height: 1px; background: var(--seg-border); margin: 5px 4px; }
+.seg-menu-grupo { font-size: .64rem; font-weight: 800; color: var(--seg-accent); text-transform: uppercase; letter-spacing: .06em; padding: 8px 8px 3px; }
+.seg-menu-grupo[hidden] { display: none; }
 .seg-menu input[type="date"], .seg-menu input[type="text"], .seg-menu select {
     width: 100%; height: 34px; border: 1px solid var(--seg-border-strong); border-radius: 8px; padding: 0 9px; background: var(--seg-surface); color: var(--seg-text); font-size: .84rem;
 }
@@ -699,6 +701,73 @@ textarea.seg-ctl { padding: 9px 11px; min-height: 84px; display: block; resize: 
 .seg-dr-foot { align-items: center; }
 .seg-dr-falta { margin-right: auto; font-size: .8rem; font-weight: 600; color: var(--seg-danger); display: flex; align-items: center; gap: 6px; }
 .seg-dr-falta.is-ok { color: var(--seg-ok); }
+
+/* ---------- Alta rápida: qué, de qué área y para cuándo, a un clic ---------- */
+.seg-q-tip {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 7px 8px 7px 12px; border-radius: 10px;
+    background: var(--seg-accent-soft); color: var(--seg-text); font-size: .78rem; line-height: 1.35;
+}
+.seg-q-tip > i { color: var(--seg-accent); }
+.seg-q-tip > span { flex: 1; min-width: 0; }
+.seg-q-tip .seg-link { font-size: .74rem; white-space: nowrap; }
+.seg-q-tip-x { width: 24px; height: 24px; flex: 0 0 auto; }
+.seg-q-campos { padding-left: 0; gap: 14px 14px; }
+.seg-q-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
+.seg-qchip {
+    display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--seg-border-strong); background: var(--seg-surface); color: var(--seg-text);
+    font-size: .8rem; font-weight: 700; white-space: nowrap; transition: border-color .12s, background .12s, box-shadow .12s, transform .08s;
+}
+.seg-qchip > i { color: var(--c, var(--seg-muted)); font-size: .78rem; }
+.seg-qchip > small { font-size: .7rem; font-weight: 600; color: var(--seg-faint); }
+.seg-qchip:hover:not([disabled]) { border-color: var(--c, var(--seg-accent-2)); }
+.seg-qchip:active:not([disabled]) { transform: scale(.97); }
+.seg-qchip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--seg-accent-soft); border-color: var(--seg-accent-2); }
+.seg-qchip.is-on {
+    border-color: var(--c, var(--seg-accent)); color: var(--seg-text);
+    background: color-mix(in srgb, var(--c, var(--seg-accent)) 13%, var(--seg-surface));
+    box-shadow: inset 0 0 0 1px var(--c, var(--seg-accent));
+}
+.seg-qchip.is-on > small { color: var(--c, var(--seg-accent)); }
+.seg-qchip[disabled] { cursor: not-allowed; opacity: .7; }
+.seg-campo.is-falta .seg-q-chips { border-radius: 12px; box-shadow: 0 0 0 3px var(--seg-danger-soft); outline: 1px solid var(--seg-danger); outline-offset: 3px; }
+.seg-q-va { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--seg-muted); margin-top: -4px; }
+.seg-q-va b { color: var(--seg-text); }
+.seg-q-otra { display: inline-flex; }
+.seg-q-otra .seg-ctl, .seg-q-otra .fecha-ddmm > .fecha-ddmm-texto { min-height: 34px; height: 34px; width: 8.2rem; border-radius: 999px 0 0 999px; font-size: .8rem; }
+.seg-q-otra .fecha-ddmm > .fecha-ddmm-calendario { border-radius: 0 999px 999px 0; border-color: var(--seg-border-strong); background: var(--seg-surface); color: var(--seg-muted); }
+.seg-q-otra.is-on .seg-ctl, .seg-q-otra.is-on .fecha-ddmm > .fecha-ddmm-texto, .seg-q-otra.is-on .fecha-ddmm > .fecha-ddmm-calendario {
+    border-color: var(--seg-accent); background: var(--seg-accent-soft);
+}
+.seg-q-quitar { color: var(--seg-faint); font-weight: 500; }
+/* Segmentos: espacio y prioridad. */
+.seg-q-seg { display: inline-flex; flex-wrap: wrap; gap: 0; padding: 3px; border-radius: 12px; background: var(--seg-surface-2); border: 1px solid var(--seg-border); }
+.seg-q-seg .seg-qchip { border-color: transparent; background: none; height: 30px; padding: 0 11px; border-radius: 9px; color: var(--seg-muted); }
+.seg-q-seg .seg-qchip.is-on { background: var(--seg-surface); color: var(--seg-text); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); border-color: var(--seg-border); }
+.seg-q-seg .seg-qchip > i { color: inherit; }
+.seg-q-seg .seg-qchip.is-on > i { color: var(--seg-accent); }
+.seg-root > .seg-q-seg, .seg-dr-body > .seg-q-seg { margin-bottom: 14px; }
+.seg-q-prio { display: flex; }
+.seg-q-prio .seg-qchip { flex: 1 1 auto; justify-content: center; padding: 0 8px; }
+.seg-q-prio .seg-qchip > i { color: inherit; }
+/* «Más detalles»: plegado, dice lo que ya trae. */
+.seg-q-mas {
+    display: flex; align-items: center; gap: 10px; width: 100%; margin: 18px 0 12px; padding: 10px 12px; text-align: left; cursor: pointer;
+    border: 1px dashed var(--seg-border-strong); border-radius: 11px; background: var(--seg-surface-2); color: var(--seg-text); font-size: .84rem;
+}
+.seg-q-mas:hover { border-color: var(--seg-accent-2); }
+.seg-q-mas > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.seg-q-mas small { flex-basis: 100%; font-size: .72rem; color: var(--seg-faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seg-q-mas-chev { color: var(--seg-muted); font-size: .72rem; transition: transform .15s; }
+.seg-q-mas.is-open { border-style: solid; }
+.seg-q-mas.is-open .seg-q-mas-chev { transform: rotate(90deg); }
+.seg-q-det { animation: seg-aparecer .16s var(--seg-ease, ease); }
+.seg-q-det > .seg-q-campos { margin-bottom: 18px; }
+.seg-btn-otra i { color: var(--seg-accent); }
+@media (max-width: 575px) {
+    .seg-btn-otra { display: none; }
+    .seg-q-tip .seg-link { display: none; }
+}
 /* Con el panel abierto, los avisos salen a su izquierda para no tapar sus botones. */
 @media (min-width: 760px) {
     .seg-drawer.is-open ~ .seg-toasts { right: calc(min(720px, 100vw) + 18px); }
