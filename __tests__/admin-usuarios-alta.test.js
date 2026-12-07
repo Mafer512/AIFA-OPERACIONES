@@ -33,6 +33,7 @@ function seccionPanel() {
 
 let llamadas;
 let usuarios;
+let colab;
 
 function fakeSupabase() {
     const filas = {
@@ -46,18 +47,21 @@ function fakeSupabase() {
         ],
         v_usuarios_roles: () => usuarios.map(u => ({ user_id: u.user_id, email: u.email, username: u.username, full_name: u.full_name, role: u.role })),
         user_roles: () => usuarios.map(u => ({ user_id: u.user_id, permissions: u.permissions, role: u.role })),
+        colab_sin_confirmar: () => (colab.sinSql ? null : colab.exentos.map(user_id => ({ user_id }))),
+        colab_accesos: () => colab.accesos,
     };
     return {
         from(tabla) {
             const q = { tabla, op: 'select', datos: null, filtros: [] };
             const api = {
-                select() { return api; }, order() { return api; },
+                select() { return api; }, order() { return api; }, gte() { return api; }, limit() { return api; },
                 eq(c, v) { q.filtros.push([c, v]); return api; },
                 update(d) { q.op = 'update'; q.datos = d; return api; },
                 maybeSingle() { q.uno = true; return api; }, single() { q.uno = true; return api; },
                 then(ok, mal) {
                     if (q.op === 'update') llamadas.push({ update: tabla, datos: q.datos, filtros: q.filtros });
                     let data = typeof filas[tabla] === 'function' ? filas[tabla]() : (filas[tabla] || []);
+                    if (data === null) return Promise.resolve({ data: null, error: { code: '42P01', message: `relation "public.${tabla}" does not exist` } }).then(ok, mal);
                     q.filtros.forEach(([c, v]) => { if (tabla !== 'areas') data = data.filter(r => r[c] === v); });
                     return Promise.resolve({ data: q.uno ? data[0] || null : data, error: null }).then(ok, mal);
                 },
@@ -88,6 +92,7 @@ const msg = () => $('au-reg-msg').textContent.replace(/\s+/g, ' ');
 beforeEach(async () => {
     jest.useRealTimers();
     llamadas = [];
+    colab = { exentos: [], accesos: [], sinSql: false };
     usuarios = [
         { user_id: 'u1', username: 'ana.lopez', email: 'ana.lopez@aifa.operaciones', full_name: 'Ana López', role: 'admin', permissions: {} },
         { user_id: 'u2', username: 'luis.mora', full_name: 'Luis Mora', role: 'lector', permissions: {} },
@@ -368,5 +373,79 @@ describe('indicadores y ayuda', () => {
         expect(visibles.length).toBeLessThan(faqs.length);
         escribir('au-ay-q', 'zzzxxyy');
         expect($('au-ay-nada').style.display).not.toBe('none');
+    });
+});
+
+describe('Acceso a Colaboradores (quién entra sin confirmar e historial)', () => {
+    beforeEach(() => {
+        usuarios.push(
+            { user_id: 'c1', username: 'rh.uno', email: 'rh.uno@aifa.operaciones', full_name: 'Rita Hernández', role: 'colab_editor', permissions: {} },
+            { user_id: 'c2', username: 'mod.col', email: 'mod.col@aifa.operaciones', full_name: 'Mario Col', role: 'lector', permissions: { allowed_sections: ['colaboradores', 'inicio'] } },
+            { user_id: 'c3', username: 'sin.col', email: 'sin.col@aifa.operaciones', full_name: 'Sonia Sin', role: 'lector', permissions: { allowed_sections: ['inicio'] } },
+        );
+        colab.exentos = ['c2'];
+        const hoy = new Date();
+        const t = m => new Date(hoy.getTime() - m * 60000).toISOString();
+        colab.accesos = [
+            { id: 3, user_id: 'c1', email: 'rh.uno@aifa.operaciones', nombre: 'Rita Hernández', evento: 'entrada', dispositivo: 'Chrome · Windows', creado_en: t(5) },
+            { id: 2, user_id: 'c1', email: 'rh.uno@aifa.operaciones', nombre: 'Rita Hernández', evento: 'fallo', dispositivo: 'Chrome · Windows', creado_en: t(6) },
+            { id: 1, user_id: 'c2', email: 'mod.col@aifa.operaciones', nombre: 'Mario Col', evento: 'sin_confirmar', dispositivo: 'Edge · Windows', creado_en: t(30) },
+        ];
+    });
+
+    test('lista a quien tiene Colaboradores (admins, rol de Colaboradores o el módulo marcado), sin los de baja', async () => {
+        await window.auColabCargar(true);
+        await esperar();
+        const nombres = Array.from(document.querySelectorAll('#au-cs-personas .au2-cs-p b')).map(b => b.textContent);
+        expect(nombres[0]).toBe('Mario Col');            // los que entran sin confirmar, primero
+        expect(nombres).toEqual(expect.arrayContaining(['Ana López', 'Rita Hernández', 'Mario Col']));
+        expect(nombres).not.toContain('Sonia Sin');       // sin el módulo
+        expect(nombres).not.toContain('Raúl Paz');        // dado de baja
+        expect(nombres).not.toContain('Luis Mora');       // acceso total a módulos, pero Colaboradores va aparte
+        const mario = document.querySelector('#au-cs-personas .au2-cs-p.is-ex');
+        expect(mario.textContent).toContain('Sin confirmar');
+    });
+
+    test('marcar a alguien pide confirmación y lo guarda con la función del administrador', async () => {
+        await window.auColabCargar(true);
+        await esperar();
+        const fila = Array.from(document.querySelectorAll('#au-cs-personas .au2-cs-p')).find(f => f.textContent.includes('Rita Hernández'));
+        const chk = fila.querySelector('input[type=checkbox]');
+        window.confirm.mockReturnValueOnce(false);
+        chk.checked = true;
+        await window.auColabExento('c1', chk);
+        expect(chk.checked).toBe(false);
+        expect(llamadas.some(l => l.rpc === 'colab_poner_sin_confirmar')).toBe(false);
+        chk.checked = true;
+        await window.auColabExento('c1', chk);
+        expect(llamadas.find(l => l.rpc === 'colab_poner_sin_confirmar').args).toEqual({ p_user_id: 'c1', p_si: true });
+        expect(document.querySelectorAll('#au-cs-personas .au2-cs-p.is-ex')).toHaveLength(2);
+    });
+
+    test('el historial dice quién entró, cuándo, cómo y desde qué equipo, y se filtra', async () => {
+        await window.auColabCargar(true);
+        await esperar();
+        const h = document.getElementById('au-cs-historial');
+        expect(h.querySelectorAll('tr:not(.au2-cs-dia)')).toHaveLength(3);
+        expect(h.textContent).toContain('Entró con contraseña');
+        expect(h.textContent).toContain('Contraseña incorrecta');
+        expect(h.textContent).toContain('Entró sin confirmar');
+        expect(h.textContent).toContain('Chrome · Windows');
+        expect(h.querySelector('.au2-cs-dia')).not.toBeNull();
+        document.getElementById('au-cs-h-ev').value = 'fallo';
+        window.auColabPintarHistorial();
+        expect(h.querySelectorAll('tr:not(.au2-cs-dia)')).toHaveLength(1);
+        const stats = document.getElementById('au-cs-stats').textContent;
+        expect(stats).toMatch(/1\s*Entran sin confirmar/);
+        expect(stats).toMatch(/2\s*Entradas · 2 personas/);
+        expect(stats).toMatch(/1\s*Contraseñas incorrectas/);
+    });
+
+    test('sin el SQL avisa qué correr y no deja marcar a nadie', async () => {
+        colab.sinSql = true;
+        await window.auColabCargar(true);
+        await esperar();
+        expect(document.getElementById('au-cs-aviso').textContent).toContain('db/colaboradores_seguridad.sql');
+        expect(document.querySelector('#au-cs-personas input[type=checkbox]').disabled).toBe(true);
     });
 });

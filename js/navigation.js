@@ -18,6 +18,18 @@
     if (!nav) return;
 
     nav.addEventListener('show.bs.collapse', function(e){
+      // Gerencias (GOPA, GPyC, Dirección…): sólo una abierta a la vez, para
+      // que la columna no crezca de más. Al abrir una se cierran las demás.
+      var grupo = e.target.parentElement;
+      if (grupo && grupo.classList.contains('si-group--ger')) {
+        nav.querySelectorAll('.si-group--ger > .collapse.show, .si-group--ger > .collapsing').forEach(function(el){
+          if (el === e.target || el.contains(e.target)) return;
+          if (window.bootstrap && bootstrap.Collapse) {
+            bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).hide();
+          }
+        });
+        return;
+      }
       if (TOP_LEVEL_IDS.indexOf(e.target.id) === -1) return;
       TOP_LEVEL_IDS.forEach(function(id){
         if (id === e.target.id) return;

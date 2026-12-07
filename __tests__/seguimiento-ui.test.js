@@ -670,15 +670,22 @@ test('al volver a tener acceso, reaparece', async () => {
 
 test('index.html sólo agrega el botón oculto y los archivos del módulo', () => {
     const html = leer('index.html');
-    expect(html).toMatch(/<a class="menu-item si-link si-link--l1" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">/);
-    // Va dentro de la tarjeta de Operación, al final: después de Archivo.
+    expect(html).toMatch(/<a class="menu-item si-link si-link--l2" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">/);
+    // Va en Operación → Dirección (abajo de GPyC, antes de Archivo), junto
+    // con la Agenda de Comités.
     const op = html.indexOf('id="sg-operacion"');
+    const gpyc = html.indexOf('id="sg-gpyc"');
+    const dir = html.indexOf('id="sg-direccion"');
     const archivo = html.indexOf('id="sg-archivo"');
-    const sso = html.indexOf('<!-- SSO -->');
     const link = html.indexOf('id="menu-seguimiento"');
-    expect(link).toBeGreaterThan(op);
-    expect(link).toBeGreaterThan(archivo);
-    expect(link).toBeLessThan(sso);
+    const agenda = html.indexOf('data-section="agenda"');
+    expect(op).toBeLessThan(gpyc);
+    expect(gpyc).toBeLessThan(dir);
+    expect(dir).toBeLessThan(agenda);
+    expect(agenda).toBeLessThan(link);
+    expect(link).toBeLessThan(archivo);
+    expect(html.match(/<a class="menu-item[^>]*data-section="agenda"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="si-grp-lbl">Dirección</span>');
     expect(html).toContain('<script src="js/seguimiento-core.js');
     expect(html).toContain('<script src="js/seguimiento.js');
 });

@@ -378,6 +378,28 @@ function _agCss() {
     .ag2-datos li { display:flex; gap:10px; font-size:.86rem; line-height:1.4; }
     .ag2-datos li > i { width:16px; text-align:center; color:var(--ag2-fa); margin-top:3px; flex:0 0 auto; }
     .ag2-datos small { color:var(--ag2-mu); }
+    .ag2-do-li > i { color:#059669 !important; }
+    .ag2-do { border:1px solid #a7f3d0; border-radius:14px; background:linear-gradient(135deg,#ecfdf5,#f8fafc 70%); padding:14px 16px; margin-bottom:18px; color:#0f172a; }
+    .ag2-do-h { display:flex; align-items:center; gap:12px; }
+    .ag2-do-h small { display:block; font-size:.68rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#047857; }
+    .ag2-do-h b { font-size:1.05rem; line-height:1.3; }
+    .ag2-do-ico { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; background:#059669; color:#fff; flex:0 0 auto; }
+    .ag2-do-area { margin-left:auto; padding:3px 10px; border-radius:999px; font-size:.72rem; font-weight:800; background:#fff; border:1px solid #a7f3d0; color:#065f46; white-space:nowrap; }
+    .ag2-do-g { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; margin-top:12px; }
+    @media (max-width:767px) { .ag2-do-g { grid-template-columns:1fr; } }
+    .ag2-do-f { display:flex; gap:9px; padding:9px 11px; border-radius:10px; background:#fff; border:1px solid #e2e8f0; font-size:.82rem; line-height:1.4; }
+    .ag2-do-f > i { color:#059669; margin-top:3px; width:14px; text-align:center; flex:0 0 auto; }
+    .ag2-do-f small { display:block; font-size:.68rem; font-weight:700; color:#64748b; margin-bottom:2px; }
+    .ag2-do-pend { color:#94a3b8; font-style:italic; font-weight:500; }
+    .ag2-do-na { color:#64748b; font-weight:600; }
+    .ag2-do-src { margin-top:8px; font-size:.7rem; color:#64748b; }
+    body.dark-mode .ag2-do { background:linear-gradient(135deg,rgba(5,150,105,.16),#1e293b 70%); border-color:rgba(5,150,105,.4); color:#e2e8f0; }
+    body.dark-mode .ag2-do-h small { color:#6ee7b7; }
+    body.dark-mode .ag2-do-f, body.dark-mode .ag2-do-area { background:#0f172a; border-color:#334155; color:#e2e8f0; }
+    .ag-do-chip { display:inline-flex; align-items:center; gap:5px; margin-top:6px; padding:2px 9px; border-radius:999px; font-size:.72rem; font-weight:700;
+        background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; max-width:100%; }
+    .ag-do-chip.is-pend { background:#f8fafc; color:#94a3b8; border-color:#e2e8f0; font-weight:600; }
+    body.dark-mode .ag-do-chip { background:rgba(5,150,105,.16); color:#6ee7b7; border-color:rgba(5,150,105,.4); }
     .ag2-cap::first-letter { text-transform:uppercase; }
     .ag2-aviso { display:flex; gap:9px; align-items:flex-start; padding:9px 12px; border-radius:10px; font-size:.8rem; line-height:1.4; margin-top:12px; }
     .ag2-aviso > i { margin-top:2px; }
@@ -781,6 +803,7 @@ function _agFichaSesion(r, ex, puede) {
             <br><small>${_agEsc(_agRelativo(r.fecha_sesion))}</small></span></li>`,
         r.lugar || r.modalidad ? `<li><i class="fas fa-location-dot"></i><span>${_agEsc([r.lugar, r.modalidad].filter(Boolean).join(' · '))}</span></li>` : '',
         c.presidente ? `<li><i class="fas fa-user-tie"></i><span>${_agEsc(c.presidente)}<br><small>Preside</small></span></li>` : '',
+        agDesignacionDO(c)?.cargo ? `<li class="ag2-do-li"><i class="fas fa-id-badge"></i><span>${_agEsc(agDesignacionDO(c).cargo)}<br><small>Cargo del Director de Operación</small></span></li>` : '',
         r.reprogramada_de ? `<li><i class="fas fa-rotate" style="color:var(--ag2-ac)"></i><span>Reagendada · antes era el <b>${_agEsc(_agFechaCorta(r.reprogramada_de))}</b>
             ${r.motivo_reprogramacion ? `<br><small>Motivo: ${_agEsc(r.motivo_reprogramacion)}</small>` : ''}
             ${r.reprogramada_por ? `<br><small>Por ${_agEsc(r.reprogramada_por)}${r.reprogramada_en ? ' · ' + _agEsc(_agFechaCorta(r.reprogramada_en)) : ''}</small>` : ''}</span></li>` : '',
@@ -820,6 +843,83 @@ function _agFichaSesion(r, ex, puede) {
             <div id="ag2-confirmar"></div>
             ${puede && !admin && r.estatus !== 'Celebrada' ? '<div class="ag2-aviso is-info" id="ag2-solo-admin"><i class="fas fa-circle-info"></i><span>¿Hay que cambiar la fecha u hora? Sólo un <b>administrador</b> puede reagendar una sesión.</span></div>' : ''}
         </div>`;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   DESIGNACIONES DEL DIRECTOR DE OPERACIÓN EN CADA COMITÉ
+   Fuente: tabla «Designaciones de comités del Director de Operación».
+   Lo que aún no se llena en la tabla queda vacío y se muestra
+   «Por definir»; 'N/A' se muestra «No aplica». Cada comité se reconoce
+   por sus siglas o por su nombre (las dos cargas de catálogo usan nombres
+   distintos), en el orden de esta lista.
+═══════════════════════════════════════════════════════════════════ */
+const AG_DESIGNACIONES_DO = [
+    { siglas: [], frases: ['consejo de administracion'], area: 'DPE' },
+    { siglas: [], frases: ['comision consultiva'], area: 'DPE',
+      cargo: 'Invitado especial', suplente: 'N/A', fundamento: 'N/A', control: 'N/A' },
+    { siglas: ['COCODI'], frases: ['control interno', 'control y desempeno'], area: 'DA', cargo: 'Invitado especial' },
+    { siglas: ['CAAS'], frases: ['adquisiciones, arrendamientos', 'adquisiciones arrendamientos'], area: 'DA',
+      cargo: 'Primer Vocal', suplente: 'Nivel jerárquico inmediato inferior (Subdirector)',
+      fundamento: 'Capítulo V, fracción XI. Suplencias de su Manual de Funcionamiento', control: 'Voz y voto' },
+    { siglas: ['CBBMM', 'CBM'], frases: ['bienes muebles'], area: 'DA',
+      cargo: 'Vocal propietario 2', suplente: 'Nivel jerárquico inmediato inferior (Subdirector)',
+      fundamento: 'Capítulo VI Reglas de operación, inciso C de su Manual de Funcionamiento', control: 'Voz y voto' },
+    { siglas: ['CSH'], frases: ['seguridad e higiene'], area: 'DA', cargo: 'Coordinador de la CSH, Presidente' },
+    { siglas: [], frases: ['capacitacion, adiestramiento', 'comision mixta de capacitacion', 'comite de capacitacion'], area: 'DA' },
+    { siglas: ['GIA'], frases: ['interdisciplinario de archivo', 'comite de archivo'], area: 'DA', cargo: 'Integrante' },
+    // RST antes que la Junta: los dos dicen «seguridad operacional».
+    { siglas: ['RST'], frases: ['runway safety', 'seguridad operacional en pista'], area: 'GSO' },
+    { siglas: ['JCSO'], frases: ['junta de control de seguridad', 'junta del comite de seguridad'], area: 'GSO', cargo: 'Integrante' },
+    { siglas: [], frases: ['fauna'], area: 'DO' },
+    { siglas: ['COYH'], frases: ['operacion y horarios'], area: 'DO', cargo: 'Secretario de Actas',
+      suplente: 'El suplente debe contar con acreditación y un oficio de designación de su cargo',
+      fundamento: 'Reglamento del Comité de Operación y Horarios',
+      control: 'Verificar que exista quórum, entregar la convocatoria de la sesión y elaborar el acta de los asuntos tratados.' },
+    { siglas: [], frases: ['subcomite de demoras'], area: 'AFAC (Externo)' },
+    { siglas: [], frases: ['subcomite de obras'], area: 'DO', cargo: 'Presidente' },
+    { siglas: [], frases: ['comite de transparencia'], area: 'UT' },
+    { siglas: [], frases: ['comite de etica'], area: 'UT', cargo: 'Presidente Suplente' },
+    { siglas: ['COCOSA'], frases: ['contratacion, tarifas', 'tarifas y credito'], area: 'DCyS', cargo: 'Presidente Suplente y Segundo Vocal suplente' },
+    { siglas: [], frases: ['calidad y mejora continua', 'comite de calidad'], area: 'GC', cargo: 'Cuarto Vocal' },
+    { siglas: ['COCOA'], frases: ['coordinadora de autoridades'], area: 'AFAC (Externo)' },
+    { siglas: ['CLSA'], frases: ['local de seguridad aeroportuaria'], area: 'AFAC (Externo)' },
+    { siglas: ['CIAFA'], frases: ['innovacion'], area: 'DPE', cargo: 'Vocal' },
+];
+
+/** Designación del Director de Operación en un comité (o null si no está en la tabla). */
+function agDesignacionDO(c) {
+    if (!c) return null;
+    const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const siglas = String(c.acronimo || '').toUpperCase().replace(/[^A-Z]/g, '');
+    const nombre = norm(c.nombre);
+    // Sólo la columna de siglas o el nombre: un «CSH - …» al inicio del nombre no
+    // basta (en un catálogo viejo CSH era Sustentabilidad Hídrica).
+    return AG_DESIGNACIONES_DO.find(d => siglas && d.siglas.includes(siglas))
+        || AG_DESIGNACIONES_DO.find(d => d.frases.some(f => nombre.includes(f)))
+        || null;
+}
+
+/* Bloque «Director de Operación en este comité» para el detalle del comité. */
+function _agBloqueDO(c) {
+    const d = agDesignacionDO(c);
+    if (!d) return '';
+    const valor = v => !v ? '<span class="ag2-do-pend">Por definir</span>'
+        : /^n\/?a$/i.test(v) ? '<span class="ag2-do-na">No aplica</span>' : _agEsc(v);
+    const fila = (ico, titulo, v) => `<div class="ag2-do-f"><i class="${ico}"></i><div><small>${titulo}</small><div>${valor(v)}</div></div></div>`;
+    return `<div class="ag2-do" id="ag2-do">
+        <div class="ag2-do-h">
+            <span class="ag2-do-ico"><i class="fas fa-user-tie"></i></span>
+            <div><small>Director de Operación en este comité</small>
+                <b>${d.cargo ? _agEsc(d.cargo) : '<span class="ag2-do-pend">Cargo por definir</span>'}</b></div>
+            ${d.area ? `<span class="ag2-do-area" title="Área responsable del comité">${_agEsc(d.area)}</span>` : ''}
+        </div>
+        <div class="ag2-do-g">
+            ${fila('fas fa-user-group', 'Suplente (cargo y nivel jerárquico)', d.suplente)}
+            ${fila('fas fa-scale-balanced', 'Fundamento normativo de la suplencia', d.fundamento)}
+            ${fila('fas fa-clipboard-check', 'Control de observaciones y seguimientos', d.control)}
+        </div>
+        <div class="ag2-do-src">Fuente: Designaciones de comités del Director de Operación.</div>
+    </div>`;
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1779,6 +1879,8 @@ function _agShowComiteDetail(comiteId) {
           <div style="height:4px;background:linear-gradient(90deg,${ac.border},${ac.color})"></div>
 
           <div class="modal-body p-4">
+
+            ${_agBloqueDO(comite)}
 
             ${comite.descripcion ? `
             <div class="mb-4">

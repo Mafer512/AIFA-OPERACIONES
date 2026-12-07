@@ -459,3 +459,78 @@ test('quien sólo consulta no puede crear comités', () => {
         sessionStorage.setItem('user_role', 'superadmin');
     }
 });
+
+describe('designaciones del Director de Operación', () => {
+    const designacion = c => window.eval('agDesignacionDO')(c);
+
+    test.each([
+        [{ acronimo: 'COCODI', nombre: 'Comité de Control Interno y Desempeño Institucional' }, 'Invitado especial'],
+        [{ acronimo: 'CAAS', nombre: 'Comité de Adquisiciones, Arrendamientos y Servicios' }, 'Primer Vocal'],
+        [{ acronimo: 'CBM', nombre: 'Comité de Bienes Muebles' }, 'Vocal propietario 2'],
+        [{ acronimo: 'CSH', nombre: 'Comité de Seguridad e Higiene en el Trabajo' }, 'Coordinador de la CSH, Presidente'],
+        [{ acronimo: 'GIA', nombre: 'Grupo Interdisciplinario de Archivo' }, 'Integrante'],
+        [{ acronimo: 'JCSO', nombre: 'Junta de Control de Seguridad Operacional' }, 'Integrante'],
+        [{ acronimo: 'COyH', nombre: 'Comité de Operación y Horarios' }, 'Secretario de Actas'],
+        [{ acronimo: null, nombre: 'Subcomité de Obras' }, 'Presidente'],
+        [{ acronimo: null, nombre: 'Comité de Ética' }, 'Presidente Suplente'],
+        [{ acronimo: 'COCOSA', nombre: 'Comité Interno de Contratación, Tarifas y Crédito…' }, 'Presidente Suplente y Segundo Vocal suplente'],
+        [{ acronimo: null, nombre: 'Comité de Calidad y Mejora Continua' }, 'Cuarto Vocal'],
+        [{ acronimo: 'CIAFA', nombre: 'Comité de Innovación del AIFA, S.A. de C.V.' }, 'Vocal'],
+        [{ acronimo: null, nombre: 'Comisión Consultiva' }, 'Invitado especial'],
+    ])('%o → %s', (c, cargo) => {
+        expect(designacion(c).cargo).toBe(cargo);
+    });
+
+    test('los que aún no tienen datos quedan sin cargo, y el RST no se confunde con la Junta', () => {
+        expect(designacion({ acronimo: 'RST', nombre: 'Subcomité de Seguridad Operacional en Pista (Runway Safety Team)' }).cargo).toBeUndefined();
+        expect(designacion({ nombre: 'Comité Local de Fauna Silvestre' }).area).toBe('DO');
+        expect(designacion({ nombre: 'Comité de Transparencia' }).cargo).toBeUndefined();
+        expect(designacion({ nombre: 'Comité de Turismo' })).toBeNull();
+        // «CSH - …» al inicio del nombre no basta: en un catálogo viejo era Sustentabilidad Hídrica.
+        expect(designacion({ nombre: 'CSH - Comité de Sustentabilidad Hídrica' })).toBeNull();
+    });
+
+    test('el detalle del comité muestra su cargo, suplente, fundamento y control', async () => {
+        window.eval("_agShowComiteDetail('c2')");
+        await esperar();
+        const bloque = document.getElementById('ag2-do');
+        expect(bloque.textContent).toContain('Director de Operación en este comité');
+        expect(bloque.textContent).toContain('Vocal propietario 2');
+        expect(bloque.textContent).toContain('Nivel jerárquico inmediato inferior (Subdirector)');
+        expect(bloque.textContent).toContain('Capítulo VI Reglas de operación');
+        expect(bloque.textContent).toContain('Voz y voto');
+        document.getElementById('_ag-det-modal')?.remove();
+    });
+
+    test('lo que falta se ve como «Por definir» y N/A como «No aplica»', async () => {
+        db.agenda_comites.push({ id: 'c9', numero: 9, area: 'DA', acronimo: 'COCODI', nombre: 'Comité de Control Interno y Desempeño Institucional', activo: true },
+            { id: 'c10', numero: 10, area: 'DPE', acronimo: null, nombre: 'Comisión Consultiva', activo: true });
+        await window.eval('_agEnsureData(true)');
+        window.eval("_agShowComiteDetail('c9')");
+        await esperar();
+        let bloque = document.getElementById('ag2-do');
+        expect(bloque.textContent).toContain('Invitado especial');
+        expect(bloque.querySelectorAll('.ag2-do-pend')).toHaveLength(3);
+        document.getElementById('_ag-det-modal')?.remove();
+        window.eval("_agShowComiteDetail('c10')");
+        await esperar();
+        bloque = document.getElementById('ag2-do');
+        expect(bloque.querySelectorAll('.ag2-do-na')).toHaveLength(3);
+        document.getElementById('_ag-det-modal')?.remove();
+    });
+
+    test('la ficha de la sesión dice el cargo del Director de Operación', async () => {
+        window.agAbrirSesion('r1');
+        await esperar();
+        expect(modal().querySelector('.ag2-do-li').textContent).toContain('Secretario de Actas');
+        expect(modal().querySelector('.ag2-do-li').textContent).toContain('Cargo del Director de Operación');
+    });
+});
+
+test('las tarjetas de la pestaña Comités muestran el cargo del Director de Operación', () => {
+    const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+    const i = script.indexOf('function agComiteCard(c)');
+    const tarjeta = script.slice(i, script.indexOf('window.agToggleHorarioFijo', i));
+    expect(tarjeta).toContain('${agChipDO(c)}');
+    expect(tarjeta).toContain("typeof agDesignacionDO === 'function' ? agDesignacionDO(c) : null");
+});

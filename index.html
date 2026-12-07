@@ -127,9 +127,9 @@
         href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Roboto:wght@300;400;500;700&family=Roboto+Mono:wght@400;700&family=Roboto+Condensed:wght@400;500;700&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-    <link rel="stylesheet" href="style.css?v=20261130-cierre-tipo">
+    <link rel="stylesheet" href="style.css?v=20261208-gerencias-anim">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
-    <link rel="stylesheet" href="admin.css?v=20261207-areas-catalogo">
+    <link rel="stylesheet" href="admin.css?v=20261208-colab-seguridad">
     <link rel="stylesheet" href="miscelanea.css?v=1">
     <link rel="stylesheet" href="director-general.css?v=20261103-emblema-gsd-2">
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
@@ -1965,7 +1965,7 @@ FF
                     <div class="si-sep"></div>
                     <div class="si-section-lbl">Subdirecciones</div>
 
-                    <!-- OPERACIÓN (primera tarjeta; agrupa Coord. Auditoría, GPyC y Archivo) -->
+                    <!-- OPERACIÓN (primera tarjeta; agrupa Coord. Auditoría, GPyC, Dirección y Archivo) -->
                     <div class="si-group si-group--sub si-sub--ope">
                         <button class="si-grp-btn si-grp-btn--sub collapsed"
                                 data-bs-toggle="collapse" data-bs-target="#sg-operacion" aria-expanded="false">
@@ -2012,14 +2012,34 @@ FF
                                     </button>
                                     <div class="collapse" id="sg-gpyc">
                                         <div class="si-body si-body--ger">
-                                            <a class="menu-item si-link si-link--l2" href="#" data-section="agenda" style="justify-content:center;gap:6px;text-align:center;">
-                                                <span style="flex:none;">Agenda de Comités</span>
-                                            </a>
                                             <a class="menu-item si-link si-link--l2" href="https://contratos.opn-nlu.com/" target="_blank" rel="noopener noreferrer" style="justify-content:center;gap:6px;text-align:center;">
                                                 <span style="flex:none;">Contratos</span>
                                                 <i class="fas fa-external-link-alt" style="font-size:.62rem;opacity:.55;flex:none;"></i>
                                             </a>
                                             <span class="si-coming">Más módulos próximamente</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Dirección (abajo de GPyC): Agenda de Comités y Seguimiento -->
+                                <div class="si-group si-group--ger si-group--dir">
+                                    <button class="si-grp-btn si-grp-btn--ger collapsed"
+                                            data-bs-toggle="collapse" data-bs-target="#sg-direccion" aria-expanded="false">
+                                        <i class="fas fa-user-tie si-ger-ico"></i>
+                                        <span class="si-bdg si-bdg--ger">DIR</span>
+                                        <span class="si-grp-lbl">Dirección</span>
+                                        <i class="fas fa-chevron-down si-chev"></i>
+                                    </button>
+                                    <div class="collapse" id="sg-direccion">
+                                        <div class="si-body si-body--ger">
+                                            <a class="menu-item si-link si-link--l2" href="#" data-section="agenda">
+                                                <i class="fas fa-calendar-days si-ico"></i><span class="si-txt">Agenda de Comités</span>
+                                            </a>
+                                            <!-- Seguimiento: sólo para las cuentas de public.seguimiento_acceso.
+                                                 Nace oculto; js/seguimiento.js lo muestra a quien tiene acceso. -->
+                                            <a class="menu-item si-link si-link--l2" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">
+                                                <i class="fas fa-list-check si-ico"></i><span class="si-txt">Seguimiento</span>
+                                            </a>
                                         </div>
                                     </div>
                                 </div>
@@ -2037,13 +2057,6 @@ FF
                                         <div class="si-body si-body--ger"><span class="si-coming">Próximamente</span></div>
                                     </div>
                                 </div>
-
-                                <!-- Seguimiento (al final de Operación): sólo para las cuentas de
-                                     public.seguimiento_acceso. Nace oculto; js/seguimiento.js lo
-                                     muestra a quien tiene acceso. -->
-                                <a class="menu-item si-link si-link--l1" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">
-                                    <i class="fas fa-list-check si-ico"></i><span class="si-txt">Seguimiento</span>
-                                </a>
 
                             </div>
                         </div>
@@ -3040,6 +3053,13 @@ FF
                             </button>
                         </li>
                         <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="au-tab-colab" data-bs-toggle="tab"
+                                data-bs-target="#au-pane-colab" type="button" role="tab"
+                                onclick="auColabCargar()">
+                                <i class="fas fa-user-shield me-1"></i>Acceso a Colaboradores
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
                             <button class="nav-link" id="au-tab-ayuda" data-bs-toggle="tab"
                                 data-bs-target="#au-pane-ayuda" type="button" role="tab">
                                 <i class="far fa-circle-question me-1"></i>Ayuda
@@ -3380,6 +3400,62 @@ FF
 
                     </div><!-- end #au-pane-whatsapp -->
 
+                    <!-- ── Tab: Acceso a Colaboradores ─────────────────────── -->
+                    <div class="tab-pane fade" id="au-pane-colab" role="tabpanel">
+                        <div class="au2-cs-hero">
+                            <span class="au2-cs-hero-ico"><i class="fas fa-user-shield"></i></span>
+                            <div>
+                                <h3>Acceso a Colaboradores</h3>
+                                <p>Al entrar al módulo cada persona confirma <b>su propia contraseña</b>; se vuelve a pedir tras <b>15 minutos sin usarlo</b>.
+                                    Los datos del personal sólo los puede leer quien tiene el módulo Colaboradores.</p>
+                            </div>
+                            <button type="button" class="au2-btn" onclick="auColabCargar(true)"><i class="fas fa-sync-alt"></i>Actualizar</button>
+                        </div>
+                        <div id="au-cs-aviso"></div>
+
+                        <div class="au2-cs-stats" id="au-cs-stats"></div>
+
+                        <div class="row g-3">
+                            <div class="col-12 col-xl-5">
+                                <section class="au2-cs-card">
+                                    <header>
+                                        <div><h4><i class="fas fa-key"></i>Quién entra sin confirmar contraseña</h4>
+                                            <p>Están todas las personas que tienen Colaboradores. Activa sólo a quien de verdad lo necesite (por ejemplo, quien entra muchas veces al día desde su propio equipo).</p></div>
+                                    </header>
+                                    <div class="au2-ay-buscar"><i class="fas fa-search"></i>
+                                        <input type="search" class="form-control" id="au-cs-q" placeholder="Buscar persona…" oninput="auColabPintarPersonas()"></div>
+                                    <div id="au-cs-personas" class="au2-cs-personas"><div class="text-muted small py-3 text-center">Cargando…</div></div>
+                                </section>
+                            </div>
+                            <div class="col-12 col-xl-7">
+                                <section class="au2-cs-card">
+                                    <header>
+                                        <div><h4><i class="fas fa-clock-rotate-left"></i>Historial de entradas al módulo</h4>
+                                            <p>Quién entró, cuándo y desde qué equipo; también las contraseñas incorrectas y los bloqueos.</p></div>
+                                    </header>
+                                    <div class="au2-cs-filtros">
+                                        <input type="search" class="form-control form-control-sm" id="au-cs-h-q" placeholder="Persona…" oninput="auColabPintarHistorial()">
+                                        <select class="form-select form-select-sm" id="au-cs-h-ev" onchange="auColabPintarHistorial()" aria-label="Qué pasó">
+                                            <option value="">Todo</option>
+                                            <option value="entrada">Entró con contraseña</option>
+                                            <option value="sin_confirmar">Entró sin confirmar</option>
+                                            <option value="fallo">Contraseña incorrecta</option>
+                                            <option value="bloqueado">Bloqueado por intentos</option>
+                                            <option value="inactividad">Se cerró por inactividad</option>
+                                        </select>
+                                        <select class="form-select form-select-sm" id="au-cs-h-dias" onchange="auColabCargarHistorial()" aria-label="Periodo">
+                                            <option value="1">Hoy</option>
+                                            <option value="7" selected>Últimos 7 días</option>
+                                            <option value="30">Últimos 30 días</option>
+                                            <option value="90">Últimos 90 días</option>
+                                        </select>
+                                    </div>
+                                    <div id="au-cs-historial" class="au2-cs-historial"><div class="text-muted small py-3 text-center">Cargando…</div></div>
+                                </section>
+                            </div>
+                        </div>
+                    </div><!-- end #au-pane-colab -->
+
                     <!-- ── Tab: Ayuda ──────────────────────────────────────── -->
                     <div class="tab-pane fade" id="au-pane-ayuda" role="tabpanel">
                         <div class="au2-ay">
@@ -3437,6 +3513,8 @@ FF
                             <div class="au2-ay-buscar"><i class="fas fa-magnifying-glass"></i>
                                 <input type="text" class="form-control" id="au-ay-q" placeholder="Busca, ej. contraseña, baja, módulos…" autocomplete="off" oninput="auAyudaFiltrar(this.value)"></div>
                             <div id="au-ay-lista">
+                                <details class="au2-faq" data-tema="colaboradores contraseña confirmar historial seguridad"><summary><i class="fas fa-user-shield"></i>¿Por qué piden contraseña al entrar a Colaboradores?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Colaboradores tiene datos personales del equipo. Al abrirlo cada quien confirma <b>su propia contraseña</b> y se vuelve a pedir tras 15 minutos sin usarlo; así nadie aprovecha una sesión abierta. En la pestaña <b>Acceso a Colaboradores</b> eliges quién entra sin confirmar y ves el historial de entradas, contraseñas incorrectas y bloqueos.</div></details>
                                 <details class="au2-faq" data-tema="modulos vistas"><summary><i class="fas fa-eye"></i>¿Cómo le agrego o quito módulos a alguien?<i class="fas fa-chevron-right"></i></summary>
                                     <div>En su tarjeta presiona <b>Vistas</b>, marca o desmarca los módulos y guarda. Ahí también puedes darle un nivel distinto por módulo (Solo ver, Capturar, Editar). El cambio aplica la próxima vez que entre o recargue la página.</div></details>
                                 <details class="au2-faq" data-tema="rol cambiar"><summary><i class="fas fa-user-tag"></i>¿Cómo le cambio el rol?<i class="fas fa-chevron-right"></i></summary>
@@ -13351,6 +13429,7 @@ FF
                     <!-- -- JAVASCRIPT DE LA SECCIÓN -- -->
                     <script src="js/colaboradores-directory-policy.js?v=20260924a"></script>
                     <script src="js/combo-bonito.js?v=20261130"></script>
+                    <script src="js/colab-candado.js?v=20261208"></script>
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/employee-photo-upload.js?v=20260804"></script>
@@ -42029,7 +42108,7 @@ FF
 
     <!-- Modular JS (non-invasive): delegates to existing functions in script.js -->
     <script src="js/core.js"></script>
-    <script src="js/navigation.js?v=20260925-inicio-encabezado"></script>
+    <script src="js/navigation.js?v=20261208-una-gerencia"></script>
     <script src="js/historial-navegador.js?v=20261027"></script>
     <script src="js/inicio.js"></script>
     <script src="js/itinerario.js?v=4"></script>
@@ -42068,7 +42147,7 @@ FF
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=23"></script>
     <script src="js/email-analisis.js"></script>
-    <script src="js/agenda.js?v=20261207-comites"></script>
+    <script src="js/agenda.js?v=20261208-designaciones-do"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
     <!-- AIFONSO — Asistente AIFA (BETA). SOLO DESARROLLO LOCAL.
 
@@ -42268,7 +42347,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261207-areas-catalogo" defer></script>
+    <script src="script.js?v=20261208-colab-seguridad" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

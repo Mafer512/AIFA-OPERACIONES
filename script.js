@@ -35986,6 +35986,158 @@ async function _conciSaveBulkEdits() {
         return a?.nombre || '';
     }
 
+    // ── Acceso a Colaboradores: quién entra sin confirmar e historial ──────
+    // Tablas y funciones de db/colaboradores_seguridad.sql. La contraseña se
+    // pide al entrar al módulo (js/colab-candado.js).
+    const _auCs = { exentos: new Set(), historial: [], sinSql: false, cargando: false };
+    const _AU_CS_EVENTOS = {
+        entrada:       { t: 'Entró con contraseña',      c: 'is-ok',   i: 'fa-unlock' },
+        sin_confirmar: { t: 'Entró sin confirmar',       c: 'is-info', i: 'fa-key' },
+        fallo:         { t: 'Contraseña incorrecta',     c: 'is-warn', i: 'fa-xmark' },
+        bloqueado:     { t: 'Bloqueado por intentos',    c: 'is-da',   i: 'fa-ban' },
+        inactividad:   { t: 'Se cerró por inactividad',  c: 'is-mu',   i: 'fa-hourglass-end' },
+    };
+    const _auCsFaltaSql = e => e && (e.code === '42P01' || e.code === 'PGRST205' || e.code === 'PGRST202'
+        || /colab_accesos|colab_sin_confirmar|does not exist|schema cache|could not find/i.test(e.message || ''));
+
+    // La misma regla que el menú y la base (colab_puede_ver).
+    function _auTieneColab(u) {
+        const p = u?.permissions || {};
+        if (p.estado === 'INACTIVO') return false;
+        const r = String(u?.role || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (['admin', 'superadmin', 'superuser'].includes(r)) return true;
+        const secs = p.allowed_sections;
+        if (Array.isArray(secs) && secs.length) return secs.includes('colaboradores');
+        return ['colabviewer', 'colabeditor'].includes(r);
+    }
+
+    window.auColabCargar = async function (forzar) {
+        if (_auCs.cargando) return;
+        _auCs.cargando = true;
+        try {
+            if (!_auRows.length || forzar) await adminUsersLoad();
+            const aviso = document.getElementById('au-cs-aviso');
+            const { data, error } = await window.supabaseClient.from('colab_sin_confirmar').select('user_id');
+            _auCs.sinSql = !!(error && _auCsFaltaSql(error));
+            if (aviso) aviso.innerHTML = _auCs.sinSql
+                ? `<div class="au2-alerta is-warn"><i class="fas fa-database"></i><div><b>Falta preparar la base.</b> Corre <code>db/colaboradores_seguridad.sql</code> en Supabase (SQL Editor → Run).
+                    Mientras tanto la contraseña se pide a todos, no se guarda el historial y la lectura de los datos sigue abierta.</div></div>`
+                : error ? `<div class="au2-alerta is-danger"><i class="fas fa-circle-xmark"></i><div>No se pudo leer: ${_auEsc(error.message)}</div></div>` : '';
+            _auCs.exentos = new Set((data || []).map(r => r.user_id));
+            auColabPintarPersonas();
+            await auColabCargarHistorial();
+        } finally {
+            _auCs.cargando = false;
+        }
+    };
+
+    window.auColabPintarPersonas = function () {
+        const cont = document.getElementById('au-cs-personas');
+        if (!cont) return;
+        const q = _auNorm(document.getElementById('au-cs-q')?.value || '').trim();
+        const lista = _auRows
+            .filter(u => _auTieneColab(u) || _auCs.exentos.has(u.user_id))
+            .filter(u => !q || _auNorm([u.full_name, u.username, u.email].join(' ')).includes(q))
+            .sort((a, b) => (_auCs.exentos.has(b.user_id) - _auCs.exentos.has(a.user_id))
+                || String(a.full_name || a.username || '').localeCompare(String(b.full_name || b.username || ''), 'es'));
+        cont.innerHTML = lista.length ? lista.map(u => {
+            const nombre = u.full_name || u.username || _auComoEntra(u) || '?';
+            const ex = _auCs.exentos.has(u.user_id);
+            const sinAcceso = !_auTieneColab(u);
+            return `<div class="au2-cs-p${ex ? ' is-ex' : ''}">
+                <span class="au2-cs-av">${_auEsc(nombre.trim().charAt(0).toUpperCase())}</span>
+                <div class="au2-cs-p-t"><b>${_auEsc(nombre)}</b>
+                    <small>${_auEsc(_auComoEntra(u) || '')} · ${_auEsc(AU_ROLE_LABELS[u.role] || u.role || '')}${sinAcceso ? ' · <span class="text-danger">ya no tiene Colaboradores</span>' : ''}</small></div>
+                <label class="au2-cs-sw" title="${ex ? 'Entra sin confirmar su contraseña' : 'Confirma su contraseña al entrar'}">
+                    <input type="checkbox" ${ex ? 'checked' : ''} ${_auCs.sinSql ? 'disabled' : ''} onchange="auColabExento('${u.user_id}', this)">
+                    <span></span><em>${ex ? 'Sin confirmar' : 'Pide contraseña'}</em>
+                </label>
+            </div>`;
+        }).join('') : `<div class="text-muted small py-3 text-center">${q ? 'Nadie coincide con la búsqueda.' : 'Nadie tiene el módulo Colaboradores.'}</div>`;
+        _auColabStats();
+    };
+
+    window.auColabExento = async function (userId, chk) {
+        const u = _auRows.find(x => x.user_id === userId);
+        const nombre = u?.full_name || u?.username || 'esta persona';
+        const si = !!chk?.checked;
+        if (si && !confirm(`${nombre} podrá entrar a Colaboradores SIN confirmar su contraseña.\n\nSi deja su sesión abierta, cualquiera en ese equipo verá los datos del personal. Dalo sólo a quien de verdad lo necesite.\n\n¿Continuar?`)) {
+            chk.checked = false;
+            return;
+        }
+        chk.disabled = true;
+        try {
+            const { error } = await window.supabaseClient.rpc('colab_poner_sin_confirmar', { p_user_id: userId, p_si: si });
+            if (error) throw error;
+            si ? _auCs.exentos.add(userId) : _auCs.exentos.delete(userId);
+        } catch (e) {
+            chk.checked = !si;
+            alert('No se pudo guardar: ' + (e.message || e));
+        } finally {
+            chk.disabled = false;
+            auColabPintarPersonas();
+        }
+    };
+
+    window.auColabCargarHistorial = async function () {
+        const cont = document.getElementById('au-cs-historial');
+        if (!cont) return;
+        if (_auCs.sinSql) { _auCs.historial = []; cont.innerHTML = '<div class="text-muted small py-3 text-center">El historial empieza a guardarse al correr el SQL.</div>'; _auColabStats(); return; }
+        cont.innerHTML = '<div class="text-muted small py-3 text-center"><span class="spinner-border spinner-border-sm me-2"></span>Cargando…</div>';
+        const dias = Number(document.getElementById('au-cs-h-dias')?.value || 7);
+        const desde = new Date();
+        if (dias === 1) desde.setHours(0, 0, 0, 0); else desde.setDate(desde.getDate() - dias);
+        const { data, error } = await window.supabaseClient.from('colab_accesos')
+            .select('id, user_id, email, nombre, evento, dispositivo, creado_en')
+            .gte('creado_en', desde.toISOString())
+            .order('creado_en', { ascending: false })
+            .limit(1000);
+        if (error) { cont.innerHTML = `<div class="text-danger small py-3 text-center">No se pudo leer: ${_auEsc(error.message)}</div>`; return; }
+        _auCs.historial = data || [];
+        auColabPintarHistorial();
+    };
+
+    window.auColabPintarHistorial = function () {
+        const cont = document.getElementById('au-cs-historial');
+        if (!cont) return;
+        const q = _auNorm(document.getElementById('au-cs-h-q')?.value || '').trim();
+        const ev = document.getElementById('au-cs-h-ev')?.value || '';
+        const filas = _auCs.historial.filter(h => (!ev || h.evento === ev) && (!q || _auNorm([h.nombre, h.email].join(' ')).includes(q)));
+        _auColabStats();
+        if (!filas.length) { cont.innerHTML = `<div class="text-muted small py-4 text-center">${_auCs.historial.length ? 'Nada coincide con el filtro.' : 'Sin entradas en este periodo.'}</div>`; return; }
+        let dia = '';
+        const fmtDia = d => d.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        cont.innerHTML = `<table class="au2-cs-tabla"><tbody>${filas.map(h => {
+            const d = new Date(h.creado_en);
+            const e = _AU_CS_EVENTOS[h.evento] || { t: h.evento, c: 'is-mu', i: 'fa-circle' };
+            const entra = String(h.email || '').endsWith('@aifa.operaciones') ? h.email.split('@')[0] : (h.email || '');
+            const sep = fmtDia(d) !== dia ? `<tr class="au2-cs-dia"><td colspan="4">${_auEsc(dia = fmtDia(d))}</td></tr>` : '';
+            return `${sep}<tr>
+                <td class="au2-cs-hora">${d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</td>
+                <td><b>${_auEsc(h.nombre || entra || '—')}</b><small>${_auEsc(entra)}</small></td>
+                <td><span class="au2-cs-ev ${e.c}"><i class="fas ${e.i}"></i>${_auEsc(e.t)}</span></td>
+                <td class="au2-cs-eq">${_auEsc(h.dispositivo || '')}</td>
+            </tr>`;
+        }).join('')}</tbody></table>`;
+    };
+
+    function _auColabStats() {
+        const cont = document.getElementById('au-cs-stats');
+        if (!cont) return;
+        const con = _auRows.filter(_auTieneColab).length;
+        const ex = _auRows.filter(u => _auCs.exentos.has(u.user_id)).length;
+        const h = _auCs.historial;
+        const entradas = h.filter(x => x.evento === 'entrada' || x.evento === 'sin_confirmar');
+        const personas = new Set(entradas.map(x => x.user_id)).size;
+        const fallos = h.filter(x => x.evento === 'fallo' || x.evento === 'bloqueado').length;
+        const per = (document.getElementById('au-cs-h-dias')?.selectedOptions?.[0]?.textContent || '').toLowerCase();
+        const tarjeta = (ico, cls, n, t) => `<div class="au2-stat au2-cs-stat"><span class="au2-stat-ico ${cls}"><i class="fas ${ico}"></i></span><span><b>${n}</b><small>${t}</small></span></div>`;
+        cont.innerHTML = tarjeta('fa-users', 'is-blue', con, 'Tienen Colaboradores')
+            + tarjeta('fa-key', ex ? 'is-amber' : 'is-green', ex, 'Entran sin confirmar')
+            + tarjeta('fa-right-to-bracket', 'is-green', entradas.length, `Entradas · ${personas} ${personas === 1 ? 'persona' : 'personas'} (${per})`)
+            + tarjeta('fa-triangle-exclamation', fallos ? 'is-red' : 'is-blue', fallos, `Contraseñas incorrectas (${per})`);
+    }
+
     // ── Helpers stats ─────────────────────────────────────────────────────
     function _auUpdateStats() {
         const total  = _auRows.length;
@@ -38009,8 +38161,19 @@ async function _conciSaveBulkEdits() {
                     <span><i class="fas fa-user-tie text-muted me-1"></i>${agEsc(c.presidente || '—')}</span>
                 </div>
                 ${participantes ? `<p class="small text-muted mt-1 mb-0"><i class="fas fa-users me-1"></i>${agEsc(participantes)}</p>` : ''}
+                ${agChipDO(c)}
             </div>
         </div>`;
+    }
+
+    // Cargo del Director de Operación en el comité (js/agenda.js · AG_DESIGNACIONES_DO).
+    function agChipDO(c) {
+        const d = typeof agDesignacionDO === 'function' ? agDesignacionDO(c) : null;
+        if (!d) return '';
+        if (typeof _agCss === 'function') _agCss();
+        return d.cargo
+            ? `<div><span class="ag-do-chip" title="Cargo del Director de Operación en este comité"><i class="fas fa-user-tie"></i>Dir. de Operación: ${agEsc(d.cargo)}</span></div>`
+            : `<div><span class="ag-do-chip is-pend" title="Aún no se registra en la tabla de designaciones"><i class="fas fa-user-tie"></i>Dir. de Operación: por definir</span></div>`;
     }
 
     window.agToggleHorarioFijo = async function (comiteId) {
