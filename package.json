@@ -33,14 +33,14 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.100.1",
     "bcryptjs": "^3.0.2",
-    "compression": "^1.8.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.0",
     "jsonwebtoken": "^9.0.2",
     "jszip": "^3.10.1",
-    "mongoose": "^8.23.1",
-    "multer": "^2.0.2",
+    "mongoose": "^8.24.10",
+    "multer": "^2.5.0",
     "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
