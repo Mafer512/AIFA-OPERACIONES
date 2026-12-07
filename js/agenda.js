@@ -832,6 +832,8 @@ function _agFichaSesion(r, ex, puede) {
     if (puede) acciones.push(`<button type="button" class="ag2-b" data-acc="editar" onclick="_agCerrarModal(()=>agOpenEditSesion('${r.id}','${r.comite_id}'))"><i class="fas fa-pen"></i>Editar datos</button>`);
     acciones.push(`<button type="button" class="ag2-b" data-acc="comite" onclick="_agCerrarModal(()=>_agShowComiteDetail('${r.comite_id}'))"><i class="fas fa-users"></i>Ver el comité</button>`);
     if (r.estatus !== 'Cancelada') acciones.push(`<a class="ag2-b" data-acc="google" href="${_agLinkGoogle(r)}" target="_blank" rel="noopener noreferrer"><i class="fab fa-google"></i>A mi Google Calendar</a>`);
+    // Avisar al teléfono de quien elija el administrador (js/agenda-alertas.js).
+    if (admin && typeof agAlertaEnviar === 'function') acciones.push(`<button type="button" class="ag2-b" data-acc="alerta" onclick="_agCerrarModal(()=>agAlertaEnviar('${r.id}'))"><i class="fas fa-bell"></i>Enviar alerta al teléfono</button>`);
 
     return `<div class="ag2-m-body"><ul class="ag2-datos">${datos}</ul>
             ${choca.length ? `<div class="ag2-aviso is-err"><i class="fas fa-triangle-exclamation"></i><span><b>Choque de horario</b> con
@@ -2518,6 +2520,7 @@ function _agShowAdminButtons() {
     if (b2) b2.style.display = can ? '' : 'none';
     if (b3 && can) b3.style.removeProperty('display');
     if (b4) b4.style.display = can ? '' : 'none';
+    if (typeof window.agAlertasAccesos === 'function') window.agAlertasAccesos();
 }
 
 /* ── Helpers UI ──────────────────────────────────────────────────── */

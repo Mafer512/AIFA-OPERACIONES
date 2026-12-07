@@ -1,11 +1,18 @@
 /* ===================================================================
-   AIFA OPERACIONES — Service Worker v1
-   Maneja Push Notifications y cache básico
+   AIFA OPERACIONES — Service Worker v2
+   Recibe y muestra las notificaciones push (Agenda de Comités).
+
+   Las rutas van contra el alcance del SW (registration.scope), no contra
+   la raíz del dominio: la app vive en una subcarpeta (GitHub Pages).
    =================================================================== */
 
-const SW_VERSION = 'aifa-sw-v1';
+const SW_VERSION = 'aifa-sw-v2';
 
-/* ---------- Push Notification ---------- */
+try { importScripts('js/notif-arte.js?v=20261208'); } catch (_) { /* sin arte: avisos sencillos */ }
+
+const ruta = (p) => new URL(p, self.registration.scope).href;
+
+/* ---------- Push ---------- */
 self.addEventListener('push', function (event) {
     let data = {};
     try {
@@ -13,84 +20,91 @@ self.addEventListener('push', function (event) {
     } catch (e) {
         data = { title: 'AIFA Operaciones', body: event.data ? event.data.text() : '' };
     }
-
-    const title   = data.title  || 'AIFA Operaciones';
-    const options = buildNotificationOptions(data);
-
-    event.waitUntil(self.registration.showNotification(title, options));
+    event.waitUntil(mostrar(data));
 });
 
-function buildNotificationOptions(data) {
-    /* Elige el color de acento según el área */
-    const AREA_COLORS = {
-        DO:  '#059669', DA:  '#d97706', DPE: '#4f46e5',
-        DCS: '#2563eb', GSO: '#7c3aed', UT:  '#0891b2',
-        GC:  '#db2777', AFAC:'#475569',
-    };
-    const accent = AREA_COLORS[data.area] || '#0a1f44';
+async function mostrar(data) {
+    // v2: avisos de la Agenda (supabase/functions/agenda-alertas)
+    if (data && data.v === 2) {
+        const opciones = await opcionesAgenda(data);
+        return self.registration.showNotification(data.titulo || 'Agenda de Comités', opciones);
+    }
+    // v1: formato anterior (title / body)
+    return self.registration.showNotification(data.title || 'AIFA Operaciones', {
+        body: data.body || '',
+        icon: ruta('images/icons/aifa-app-icon-192.png'),
+        badge: ruta('images/icons/notif-badge.png'),
+        tag: data.tag || ('aifa-notif-' + Date.now()),
+        vibrate: [200, 100, 200],
+        timestamp: data.timestamp || Date.now(),
+        data: { url: data.url || '#agenda' },
+    });
+}
+
+async function opcionesAgenda(data) {
+    const s = data.sesion || null;
+    const arte = self.AifaNotifArte;
+    let icono = ruta('images/icons/aifa-app-icon-192.png');
+    let imagen;
+    if (arte && s) {
+        try { icono = (await arte.icono(s, 192)) || icono; } catch (_) { }
+        try { imagen = (await arte.portada(data, 1024)) || undefined; } catch (_) { }
+    }
+    const acciones = [];
+    if (s && s.id) acciones.push({ action: 'ver', title: 'Ver la sesión' });
+    if (data.gcal) acciones.push({ action: 'calendario', title: 'A mi calendario' });
 
     return {
-        body:            data.body    || '',
-        icon:            '/images/icons/aifa-app-icon-192.png',
-        badge:           '/images/icons/aifa-app-icon-192.png',
-        image:           data.image   || undefined,
-        tag:             data.tag     || ('aifa-notif-' + Date.now()),
-        renotify:        false,
-        requireInteraction: false,
-        silent:          false,
-        vibrate:         [200, 100, 200],
-        timestamp:       data.timestamp || Date.now(),
-        data: {
-            url:  data.url  || '/',
-            area: data.area || null,
-        },
-        actions: [
-            {
-                action: 'ver',
-                title:  'Ver agenda',
-                icon:   '/images/icons/aifa-app-icon-192.png',
-            },
-            {
-                action: 'cerrar',
-                title:  'Cerrar',
-            },
-        ],
+        body: data.cuerpo || '',
+        icon: icono,
+        image: imagen,
+        badge: ruta('images/icons/notif-badge.png'),
+        tag: data.tag || ('aifa-ag-' + Date.now()),
+        renotify: true,
+        requireInteraction: !!data.insistente,
+        silent: false,
+        vibrate: data.tipo === 'hora_antes' ? [300, 120, 300, 120, 300] : [180, 90, 180],
+        timestamp: Date.now(),
+        actions: acciones,
+        data: { url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null },
     };
 }
 
-/* ---------- Notification Click ---------- */
+/* ---------- Clic en la notificación ---------- */
 self.addEventListener('notificationclick', function (event) {
-    event.notification.close();
-
+    const n = event.notification;
+    const d = n.data || {};
+    n.close();
     if (event.action === 'cerrar') return;
 
-    const targetUrl = (event.notification.data && event.notification.data.url)
-        ? event.notification.data.url
-        : '/';
+    if (event.action === 'calendario' && d.gcal) {
+        event.waitUntil(clients.openWindow(d.gcal));
+        return;
+    }
 
-    event.waitUntil(
-        clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
-            /* Si ya hay una ventana abierta, enfócarla */
-            for (const client of clientList) {
-                const clientUrl = new URL(client.url);
-                const targetPath = new URL(targetUrl, self.location.origin).pathname;
-                if (clientUrl.pathname === targetPath && 'focus' in client) {
-                    return client.focus();
-                }
-            }
-            /* Si no hay ventana abierta, abrir una nueva */
-            if (clients.openWindow) {
-                return clients.openWindow(targetUrl);
-            }
-        })
-    );
+    const destino = new URL(d.url || '#agenda', self.registration.scope).href;
+    event.waitUntil((async () => {
+        const abiertas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const mia = abiertas.find(c => c.url.startsWith(self.registration.scope));
+        if (mia) {
+            // Ya está abierta: se trae al frente y la app abre la sesión sin recargar.
+            try { await mia.focus(); } catch (_) { }
+            mia.postMessage({ tipo: 'aifa-abrir', url: destino, sesion: d.sesion || null });
+            return;
+        }
+        if (clients.openWindow) await clients.openWindow(destino);
+    })());
 });
 
 /* ---------- Ciclo de vida ---------- */
-self.addEventListener('install', function (event) {
+self.addEventListener('install', function () {
     self.skipWaiting();
 });
 
 self.addEventListener('activate', function (event) {
     event.waitUntil(clients.claim());
+});
+
+self.addEventListener('message', function (event) {
+    if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });

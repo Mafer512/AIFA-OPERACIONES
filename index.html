@@ -7363,6 +7363,11 @@ FF
                                 onclick="agOpenGoogleCalendar()">
                                 <i class="fab fa-google"></i><span>Google Calendar</span>
                             </button>
+                            <!-- Avisos de las sesiones al teléfono (js/agenda-alertas.js) -->
+                            <button type="button" class="ag-h-btn" id="ag-btn-notif" onclick="agNotifAbrir()"
+                                title="Recibir los avisos de comités en este teléfono">
+                                <i class="fas fa-bell"></i><span>Notificaciones</span><span class="aga-punto"></span>
+                            </button>
                             <button type="button" class="ag-h-btn" id="ag-btn-nuevo-comite-h" style="display:none"
                                 onclick="agNuevoComite()" title="Dar de alta un comité">
                                 <i class="fas fa-users-gear"></i><span>Nuevo comité</span>
@@ -7409,6 +7414,14 @@ FF
                                 data-bs-target="#ag-pane-acuerdos" type="button"
                                 onclick="agLoadAcuerdos()">
                                 <i class="fas fa-tasks me-1"></i>Acuerdos
+                            </button>
+                        </li>
+                        <!-- Sólo administradores: a quién avisar al teléfono -->
+                        <li class="nav-item" id="ag-li-alertas" style="display:none">
+                            <button class="nav-link" id="ag-tab-alertas" data-bs-toggle="tab"
+                                data-bs-target="#ag-pane-alertas" type="button"
+                                onclick="agAlertasCargar()">
+                                <i class="fas fa-bell me-1"></i>Alertas
                             </button>
                         </li>
                     </ul>
@@ -7509,6 +7522,11 @@ FF
                             <div class="text-center py-5 text-muted d-none" id="ag-acuerdos-empty">
                                 <i class="fas fa-inbox fa-2x mb-2"></i><br>No hay acuerdos registrados.
                             </div>
+                        </div>
+
+                        <!-- -- PESTAÑA: ALERTAS AL TELÉFONO (administradores) -- -->
+                        <div class="tab-pane fade" id="ag-pane-alertas">
+                            <!-- Contenido generado por agAlertasCargar() (js/agenda-alertas.js) -->
                         </div>
 
                     </div><!-- /tab-content -->
@@ -42147,7 +42165,7 @@ FF
     <script src="js/seguimiento-core.js?v=12"></script>
     <script src="js/seguimiento.js?v=23"></script>
     <script src="js/email-analisis.js"></script>
-    <script src="js/agenda.js?v=20261208-designaciones-do"></script>
+    <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
     <!-- AIFONSO — Asistente AIFA (BETA). SOLO DESARROLLO LOCAL.
 
@@ -44550,7 +44568,9 @@ window.AeropuertosModule = (function () {
 </div>
 <!-- /MODAL BORRAR MES DEMORAS -->
 
-<script src="js/notifications.js?v=1"></script>
+<script src="js/notifications.js?v=20261208-alertas"></script>
+<script src="js/notif-arte.js?v=20261208"></script>
+<script src="js/agenda-alertas.js?v=20261208"></script>
 <script src="js/fids.js?v=3"></script>
 <script>
 /* -- Pestañas Análisis y Estadísticas de Frecuencias: solo usuario autorizado -- */
@@ -44559,7 +44579,8 @@ window.AeropuertosModule = (function () {
 (function registerPushSW() {
     const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname) || location.protocol === 'file:';
     if (isLocalHost || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
-    navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    // Ruta relativa: la app vive en una subcarpeta (GitHub Pages).
+    navigator.serviceWorker.register('sw.js')
         .then(reg => {
             console.info('[AIFA] Service Worker registrado:', reg.scope);
             /* Inicializar notificaciones una vez el SW esté listo */

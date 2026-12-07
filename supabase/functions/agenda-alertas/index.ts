@@ -1,0 +1,235 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// AIFA OPERACIONES — Edge Function: agenda-alertas
+//
+// Manda al teléfono los avisos de la Agenda de Comités:
+//   · los automáticos que ya tocan (la base decide cuáles: agenda_alertas_preparar)
+//   · los que un administrador mandó con «Enviar alerta»
+//   · las pruebas de «Enviarme una prueba»
+//
+// La llama el reloj de la base cada 10 minutos (db/agenda_alertas_push.sql) y la
+// app justo después de «Enviar alerta». Sólo manda lo que está en la fila de la
+// base; quién recibe qué lo decide la base, no quien la llama.
+//
+//   POST { modo: 'clave' }   → { clave }  la llave pública para suscribir teléfonos
+//   POST { modo: 'enviar' }  → { preparadas, enviadas, entregados, sin_dispositivo, fallidas }
+//
+// Secretos (Edge Functions → Secrets):
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:…)
+//   SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY ya vienen puestos por Supabase.
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+
+const CORS = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const json = (data: unknown, status = 200) =>
+    new Response(JSON.stringify(data), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+/* Colores de cada área (los mismos de la Agenda, js/agenda.js AG_AREA). */
+const AREA_COLOR: Record<string, string> = {
+    DG: '#0ea5e9', DO: '#059669', DPE: '#4f46e5', DCS: '#2563eb', DA: '#d97706', DJ: '#ef4444',
+    GPE: '#0284c7', SMS: '#06b6d4', 'SD-SO': '#0ea5e9', 'SD-SA': '#6366f1', 'SD-ING': '#8b5cf6',
+    'SD-SC': '#14b8a6', 'SD-CE': '#0ea5e9', 'SD-PROY': '#06b6d4', 'SD-SCPE': '#22d3ee', 'SD-CYS': '#3b82f6',
+    'SD-SAYC': '#60a5fa', 'SD-MYC': '#93c5fd', 'SD-RH': '#f59e0b', 'SD-RM': '#d97706', 'SD-RF': '#b45309',
+    'SD-SIS': '#a855f7', 'SD-CONS': '#ef4444', 'SD-CONT': '#dc2626', 'SD-ACORP': '#f87171',
+    GSO: '#7c3aed', GC: '#db2777', UT: '#0891b2', AFAC: '#475569',
+};
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+    'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+type Fila = {
+    id: number; user_id: string; tipo: string; mensaje: string | null; reunion_id: string | null;
+    comite_siglas: string; comite_nombre: string | null; area: string | null; numero_sesion: string | null;
+    fecha_sesion: string | null; hora_inicio: string | null; hora_fin: string | null;
+    lugar: string | null; modalidad: string | null; estatus: string | null; enviado_por: string | null;
+};
+
+/** Fecha y hora de ahora en la Ciudad de México, como 'YYYY-MM-DD' y minutos del día. */
+function ahoraCDMX() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return { fecha: `${p.year}-${p.month}-${p.day}`, min: (Number(p.hour) % 24) * 60 + Number(p.minute) };
+}
+
+const diaDe = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const difDias = (a: string, b: string) => Math.round((diaDe(a).getTime() - diaDe(b).getTime()) / 86400000);
+const hhmm = (h: string | null) => (h ? String(h).slice(0, 5) : '');
+const minDe = (h: string | null) => { if (!h) return null; const [a, b] = String(h).split(':').map(Number); return a * 60 + (b || 0); };
+
+function fechaLarga(iso: string) {
+    const d = diaDe(iso);
+    return `${DIAS[d.getUTCDay()]} ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
+}
+
+/** «Hoy», «Mañana», «En 45 min»… para el título y la etiqueta de la imagen. */
+function cuando(f: Fila, ahora: { fecha: string; min: number }) {
+    if (!f.fecha_sesion) return { corto: 'AVISO', frase: '' };
+    const dd = difDias(f.fecha_sesion, ahora.fecha);
+    const ini = minDe(f.hora_inicio);
+    if (dd === 0 && ini !== null && ini > ahora.min && ini - ahora.min <= 90) {
+        const faltan = ini - ahora.min;
+        const t = faltan >= 55 ? '1 hora' : `${faltan} min`;
+        return { corto: `EN ${t.toUpperCase()}`, frase: `empieza en ${t}` };
+    }
+    if (dd === 0) return { corto: 'HOY', frase: 'hoy' };
+    if (dd === 1) return { corto: 'MAÑANA', frase: 'mañana' };
+    if (dd > 1 && dd < 7) return { corto: DIAS[diaDe(f.fecha_sesion).getUTCDay()].toUpperCase(), frase: `el ${DIAS[diaDe(f.fecha_sesion).getUTCDay()]}` };
+    if (dd < 0) return { corto: 'AVISO', frase: '' };
+    return { corto: 'PRÓXIMA', frase: `el ${fechaLarga(f.fecha_sesion)}` };
+}
+
+function linkGoogle(f: Fila, siglas: string) {
+    if (!f.fecha_sesion) return '';
+    const ini = hhmm(f.hora_inicio) || '09:00';
+    const fin = hhmm(f.hora_fin) || `${String(Math.min(23, Number(ini.slice(0, 2)) + 2)).padStart(2, '0')}${ini.slice(2)}`;
+    const t = (h: string) => f.fecha_sesion!.replace(/-/g, '') + 'T' + h.replace(':', '') + '00';
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE'
+        + '&text=' + encodeURIComponent([siglas, f.numero_sesion].filter(Boolean).join(' – '))
+        + '&dates=' + t(ini) + '/' + t(fin) + '&ctz=America/Mexico_City'
+        + '&details=' + encodeURIComponent(f.comite_nombre || '')
+        + '&location=' + encodeURIComponent(f.lugar || 'AIFA – Aeropuerto Internacional Felipe Ángeles');
+}
+
+/** Lo que recibe el teléfono. sw.js dibuja con «sesion» el ícono y la imagen. */
+export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
+    if (f.tipo === 'prueba') {
+        return {
+            v: 2, tipo: 'prueba', tag: 'aifa-prueba', url: '#agenda',
+            titulo: '🔔 ¡Listo! Así te llegarán los avisos',
+            cuerpo: 'Cuando se acerque una sesión de comité te avisaremos aquí, con la fecha, la hora y el lugar.',
+            sesion: {
+                siglas: 'AIFA', nombre: 'Agenda de Comités', color: '#0a1f44', fecha: ahora.fecha,
+                hora: `${String(Math.floor(ahora.min / 60)).padStart(2, '0')}:${String(ahora.min % 60).padStart(2, '0')}`,
+                lugar: 'Tu teléfono', etiqueta: 'PRUEBA',
+            },
+        };
+    }
+    const siglas = (f.comite_siglas || '').trim() || (f.comite_nombre || 'Comité').split(/\s+/).slice(0, 3).join(' ');
+    const c = cuando(f, ahora);
+    const hora = hhmm(f.hora_inicio);
+    const color = AREA_COLOR[f.area || ''] || '#0a1f44';
+    const cancelada = f.estatus === 'Cancelada';
+
+    const ico = cancelada ? '🚫' : f.tipo === 'hora_antes' ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
+    let titulo = `${ico} ${siglas}`;
+    if (cancelada) titulo += ' · sesión cancelada';
+    else if (f.tipo === 'hora_antes') titulo += ` · ${c.frase}${hora ? ` (${hora} h)` : ''}`;
+    else if (c.frase) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
+    else if (hora) titulo += ` · ${hora} h`;
+
+    const lineas: string[] = [];
+    if (f.mensaje) lineas.push(f.mensaje);
+    if (f.fecha_sesion) {
+        const fl = fechaLarga(f.fecha_sesion);
+        lineas.push(`🗓 ${fl.charAt(0).toUpperCase()}${fl.slice(1)}${hora ? ` · ${hora}${f.hora_fin ? '–' + hhmm(f.hora_fin) : ''} h` : ''}`);
+    }
+    const donde = [f.lugar, f.modalidad && f.modalidad !== 'Presencial' ? f.modalidad : ''].filter(Boolean).join(' · ');
+    if (donde) lineas.push(`📍 ${donde}`);
+    const sub = [f.numero_sesion, f.comite_nombre && f.comite_nombre !== siglas ? f.comite_nombre : ''].filter(Boolean).join(' · ');
+    if (sub && !f.mensaje) lineas.push(sub);
+    if (f.tipo === 'manual' && f.enviado_por) lineas.push(`— ${f.enviado_por}`);
+
+    return {
+        v: 2,
+        tipo: f.tipo,
+        titulo,
+        cuerpo: lineas.join('\n'),
+        tag: `ag-${f.reunion_id}-${f.tipo === 'manual' ? 'm' + f.id : f.tipo}`,
+        // Las que importan se quedan en pantalla hasta que las vean.
+        insistente: f.tipo === 'hora_antes' || f.tipo === 'manual',
+        url: `?ag_sesion=${f.reunion_id}#agenda`,
+        gcal: cancelada ? '' : linkGoogle(f, siglas),
+        sesion: {
+            id: f.reunion_id, siglas, nombre: f.comite_nombre || '', color, area: f.area || '',
+            fecha: f.fecha_sesion, hora, lugar: donde, numero: f.numero_sesion || '',
+            etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO' : c.corto,
+        },
+    };
+}
+
+Deno.serve(async (req: Request) => {
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+    if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
+
+    const cuerpo = await req.json().catch(() => ({}));
+    const modo = String(cuerpo?.modo || 'enviar');
+    const publica = Deno.env.get('VAPID_PUBLIC_KEY') || '';
+    const privada = Deno.env.get('VAPID_PRIVATE_KEY') || '';
+
+    if (modo === 'clave') {
+        if (!publica) return json({ error: 'Falta el secreto VAPID_PUBLIC_KEY en la función' }, 500);
+        return json({ clave: publica });
+    }
+    if (!publica || !privada) return json({ error: 'Faltan los secretos VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY' }, 500);
+
+    webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') || 'mailto:operaciones@aifa.aero', publica, privada);
+    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+        auth: { persistSession: false },
+    });
+
+    try {
+        const { data: preparadas, error: e1 } = await sb.rpc('agenda_alertas_preparar');
+        if (e1) throw new Error('agenda_alertas_preparar: ' + e1.message);
+        const { data: filas, error: e2 } = await sb.rpc('agenda_alertas_tomar', { p_limite: 200 });
+        if (e2) throw new Error('agenda_alertas_tomar: ' + e2.message);
+
+        const lista = (filas || []) as Fila[];
+        const res = { preparadas: preparadas || 0, enviadas: 0, entregados: 0, sin_dispositivo: 0, fallidas: 0 };
+        if (!lista.length) return json(res);
+
+        const usuarios = [...new Set(lista.map(f => f.user_id))];
+        const { data: subs, error: e3 } = await sb.from('push_subscriptions')
+            .select('id, user_id, endpoint, p256dh, auth_key').in('user_id', usuarios);
+        if (e3) throw new Error('push_subscriptions: ' + e3.message);
+
+        const ahora = ahoraCDMX();
+        for (const f of lista) {
+            const suyos = (subs || []).filter(s => s.user_id === f.user_id);
+            if (!suyos.length) {
+                res.sin_dispositivo++;
+                await sb.from('agenda_alertas_envios').update({
+                    estado: 'sin_dispositivo', dispositivos: 0, entregados: 0, enviado_en: new Date().toISOString(),
+                }).eq('id', f.id);
+                continue;
+            }
+            const aviso = JSON.stringify(armarAviso(f, ahora));
+            let ok = 0;
+            const errores: string[] = [];
+            await Promise.all(suyos.map(async s => {
+                try {
+                    await webpush.sendNotification(
+                        { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
+                        aviso,
+                        { TTL: f.tipo === 'hora_antes' ? 3600 : 6 * 3600, urgency: 'high' },
+                    );
+                    ok++;
+                    await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);
+                } catch (err: any) {
+                    const code = err?.statusCode;
+                    // El teléfono ya no existe (desinstaló, borró datos o quitó el permiso).
+                    if (code === 404 || code === 410) await sb.from('push_subscriptions').delete().eq('id', s.id);
+                    errores.push(code ? `${code}` : String(err?.message || err).slice(0, 80));
+                }
+            }));
+            if (ok) res.enviadas++; else res.fallidas++;
+            res.entregados += ok;
+            await sb.from('agenda_alertas_envios').update({
+                estado: ok ? 'enviada' : 'fallida', dispositivos: suyos.length, entregados: ok,
+                error: errores.length ? errores.join(', ').slice(0, 300) : null, enviado_en: new Date().toISOString(),
+            }).eq('id', f.id);
+        }
+        return json(res);
+    } catch (err) {
+        console.error('[agenda-alertas]', err);
+        return json({ error: String((err as Error)?.message || err) }, 500);
+    }
+});
