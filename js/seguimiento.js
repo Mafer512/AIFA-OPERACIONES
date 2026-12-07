@@ -457,36 +457,71 @@
         return state.cargando;
     }
 
-    async function cargarPersonas() {
-        if (state.personasCargadas) return;
-        state.personasCargadas = true;
-        const mapa = new Map();
-        const agregar = (nombre, extra) => {
-            const n = String(nombre || '').trim().replace(/\s+/g, ' ');
-            if (!n || /^vacante/i.test(n)) return;
-            const k = C.normalizar(n);
-            if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '' }, extra || {})); return; }
-            const p = mapa.get(k);
-            Object.keys(extra || {}).forEach(x => { if (!p[x] && extra[x]) p[x] = extra[x]; });
-        };
+    /* Responsables sugeridos: primero los usuarios dados de alta en la
+       plataforma (seguimiento_responsables, con su área), completados con su
+       puesto y teléfono de Colaboradores; luego el resto de Colaboradores y
+       quien ya tenga tareas. */
+    const nombreDeUsuario = email => String(email || '').split('@')[0].split(/[._-]+/).filter(Boolean)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const datosColaborador = r => (r ? {
+        num: r['No. Empleado'] != null ? String(r['No. Empleado']) : null,
+        tel: String(r['No. telefónico'] || '').trim(),
+        puesto: String(r['Puesto'] || '').trim(),
+    } : {});
+
+    async function cuentasResponsables(c) {
+        const limpiar = filas => (filas || []).map(x => ({
+            email: String(x.email || '').trim().toLowerCase(), nombre: String(x.nombre || x.full_name || '').trim(),
+            sd: x.subdireccion || '', ger: x.gerencia || '',
+        })).filter(x => x.email.includes('@'));
         try {
-            const c = await sb();
-            const { data, error } = await c.from('agenda_2026')
-                .select('"No. Empleado","Nombre","Puesto","No. telefónico","Estatus"').limit(3000);
-            if (error) throw error;
-            (data || []).forEach(r => {
-                if (/baja/i.test(String(r['Estatus'] || ''))) return;
-                agregar(r['Nombre'], {
-                    num: r['No. Empleado'] != null ? String(r['No. Empleado']) : null,
-                    tel: String(r['No. telefónico'] || '').trim(),
-                    puesto: String(r['Puesto'] || '').trim(),
-                });
-            });
-        } catch (e) {
-            console.info('[Seguimiento] Sin directorio para sugerir responsables:', errTxt(e));
+            const r = await c.rpc('seguimiento_responsables');
+            if (!r.error && Array.isArray(r.data)) return limpiar(r.data);
+        } catch (_) { /* aún no se corre db/seguimiento_responsables.sql */ }
+        // Sin la función nueva: un admin todavía puede leer las cuentas.
+        if (esAdmin()) {
+            try {
+                const r = await c.rpc('seguimiento_cuentas');
+                if (!r.error && Array.isArray(r.data)) return limpiar(r.data);
+            } catch (_) { /* nada */ }
         }
-        state.tareas.forEach(t => agregar(t.responsable, { tel: t.responsable_tel || '' }));
-        state.personas = [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        return [];
+    }
+
+    function cargarPersonas() {
+        if (state.personasCargadas) return state.personasPromesa || Promise.resolve();
+        state.personasCargadas = true;
+        state.personasPromesa = (async () => {
+            const mapa = new Map();
+            const agregar = (nombre, extra) => {
+                const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+                if (!n || /^vacante/i.test(n)) return;
+                const k = C.normalizar(n);
+                if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '' }, extra || {})); return; }
+                const p = mapa.get(k);
+                Object.keys(extra || {}).forEach(x => { if (!p[x] && extra[x]) p[x] = extra[x]; });
+            };
+            let cuentas = [];
+            let dir = [];
+            try {
+                const c = await sb();
+                [cuentas, dir] = await Promise.all([cuentasResponsables(c), cargarDirectorio()]);
+            } catch (e) {
+                console.info('[Seguimiento] Sin lista para sugerir responsables:', errTxt(e));
+            }
+            const activos = (dir || []).filter(r => !/baja/i.test(String(r['Estatus'] || '')));
+            const yaUsados = new Set();
+            cuentas.forEach(cta => {
+                const col = C.colaboradorDeCuenta(cta, activos);
+                if (col) yaUsados.add(col);
+                const nombre = cta.nombre || (col && String(col['Nombre'] || '').trim()) || nombreDeUsuario(cta.email);
+                agregar(nombre, Object.assign({ email: cta.email, cuenta: true, sd: cta.sd, ger: cta.ger }, datosColaborador(col)));
+            });
+            activos.forEach(r => { if (!yaUsados.has(r)) agregar(r['Nombre'], datosColaborador(r)); });
+            state.tareas.forEach(t => agregar(t.responsable, { tel: t.responsable_tel || '' }));
+            state.personas = [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        })().finally(() => { state.personasPromesa = null; });
+        return state.personasPromesa;
     }
 
     /* ---------- Escritura ---------- */
@@ -1876,6 +1911,7 @@
             (cfg.libre ? '<button type="button" class="seg-menu-item seg-menu-libre" hidden><i class="fas fa-pen" style="width:16px"></i><span></span></button>' : '');
         if (cfg.html) html += cfg.html;
         html += '<div class="seg-menu-items">' + items.map((it, i) => it.sep ? '<div class="seg-menu-sep"></div>' :
+            it.grupo ? '<div class="seg-menu-grupo">' + esc(it.grupo) + '</div>' :
             '<button type="button" class="seg-menu-item' + (it.sel ? ' is-sel' : '') + (it.peligro ? ' is-danger' : '') + '" data-i="' + i + '" data-q="' + esc(C.normalizar((it.texto || '') + ' ' + (it.sub || ''))) + '"' + (it.color ? ' style="--c:' + it.color + '"' : '') + '>' +
             (it.color && !it.icono ? '<span class="seg-sw"></span>' : '') + (it.icono ? '<i class="' + (it.icono.includes(' ') ? it.icono : 'fas fa-' + it.icono) + '"' + (it.color ? ' style="color:' + it.color + ';width:16px"' : ' style="width:16px"') + '></i>' : '') +
             (it.avatar ? avatar(it.avatar) : '') +
@@ -1902,6 +1938,7 @@
                     const it = items[+b.dataset.i];
                     b.hidden = !(it.fijo || !partes.length || partes.every(p => (b.dataset.q || '').includes(p)));
                 });
+                el.querySelectorAll('.seg-menu-grupo').forEach(g => { g.hidden = partes.length > 0; });
                 if (libre) {
                     libre.hidden = !q.value.trim();
                     libre.querySelector('span').textContent = 'Usar «' + q.value.trim() + '»';
@@ -1987,6 +2024,9 @@
         });
     }
     function menuResponsable(anchor, t, alElegir) {
+        // Si la lista aún viene en camino, se abre ya y se rellena al llegar.
+        const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
+        if (pend) pend.then(() => { if (state.menu && state.menu.anchor === anchor && state.menu.cfg.titulo === 'Responsable' && !state.menu.el.querySelector('.seg-menu-q').value) menuResponsable(anchor, t, alElegir); });
         const actual = C.normalizar(t.responsable);
         const conocidos = new Set(state.personas.map(p => C.normalizar(p.nombre)));
         const extra = [];
@@ -1994,11 +2034,25 @@
             const n = String(x.responsable || '').trim();
             if (n && !conocidos.has(C.normalizar(n))) { conocidos.add(C.normalizar(n)); extra.push({ nombre: n, num: x.responsable_num || null, tel: x.responsable_tel || '', puesto: '' }); }
         });
-        const personas = state.personas.concat(extra).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-        const items = [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }]
-            .concat(personas.map(p => ({ valor: p, texto: p.nombre, sub: [p.puesto, p.tel].filter(Boolean).join(' · '), avatar: p.nombre, sel: C.normalizar(p.nombre) === actual })));
+        const sdT = C.SUBDIR[t.subdireccion];
+        // Primero los usuarios del área de la tarea, luego los demás usuarios, y al final Colaboradores.
+        const grupo = p => (p.cuenta ? (sdT && p.sd === t.subdireccion ? 0 : 1) : 2);
+        const personas = state.personas.concat(extra).sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre, 'es'));
+        const titulos = [sdT ? 'Usuarios de ' + sdT.corto : 'Usuarios del sistema', sdT ? 'Otros usuarios del sistema' : 'Usuarios del sistema', 'Colaboradores y otros'];
+        const areaDe = p => (C.SUBDIR[p.sd] ? C.SUBDIR[p.sd].corto + (p.ger ? ' · ' + p.ger : '') : '');
+        const items = [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }];
+        let previo = -1;
+        personas.forEach(p => {
+            const g = grupo(p);
+            if (g !== previo && (g < 2 || items.length > 1)) items.push({ grupo: titulos[g] });
+            previo = g;
+            items.push({
+                valor: p, texto: p.nombre, avatar: p.nombre, sel: C.normalizar(p.nombre) === actual,
+                sub: [p.puesto || areaDe(p), p.tel].filter(Boolean).join(' · ') || p.email || '',
+            });
+        });
         abrirMenu(anchor, {
-            titulo: 'Responsable', buscar: 'Buscar persona o escribir un nombre…', ancho: 300, items,
+            titulo: 'Responsable', buscar: 'Buscar persona o escribir un nombre…', ancho: 320, items,
             alElegir: v => alElegir(v === '__nadie__' ? null : v),
             libre: texto => alElegir({ nombre: texto, num: null, tel: '' }),
         });
@@ -2211,16 +2265,16 @@
                   '<li><i class="fas fa-triangle-exclamation"></i>Si una subtarea se sale del periodo se marca en ámbar: ajusta su fecha o la de la tarea.</li>' +
                 '</ul>') +
 
-              seccion(4, 'Captúrala, paso a paso',
+              seccion(4, 'Captúrala en menos de un minuto',
                 '<ol class="seg-gc-pasos">' +
                   '<li><b>Nueva tarea</b> (arriba a la derecha, o la tecla <kbd>N</kbd>).</li>' +
-                  '<li><b>¿Qué hay que hacer?</b> Nombre, tipo (orden, renovación, certificado…), prioridad y, si hace falta, la descripción completa.</li>' +
-                  '<li><b>¿A quién le toca?</b> Subdirección, gerencia, responsable y su WhatsApp.</li>' +
-                  '<li><b>¿Para cuándo?</b> Inicio y fecha límite; si se repite, cada cuánto; y con cuántos días de anticipación avisar.</li>' +
-                  '<li><b>Seguimiento:</b> el estatus con el que arranca, la referencia (oficio, minuta o acuerdo) y etiquetas para encontrarla.</li>' +
-                  '<li><b>Subtareas y evidencias:</b> los pasos con su inicio y fin, y los archivos (PDF, Word, Excel o fotos) que ya tengas.</li>' +
-                  '<li><b>Crear tarea.</b> Todo lo demás se guarda solo conforme lo cambias.</li>' +
-                '</ol>') +
+                  '<li><b>¿Qué hay que hacer?</b> El nombre, en una frase.</li>' +
+                  '<li><b>¿De qué área?</b> Un clic en la subdirección.</li>' +
+                  '<li><b>¿Para cuándo?</b> Un clic: Hoy, Mañana, Viernes, En 1 semana, Fin de mes… u otra fecha.</li>' +
+                  '<li>Si lo sabes, <b>quién lo atiende</b> y la <b>prioridad</b>.</li>' +
+                  '<li><b>Crear tarea</b> (<kbd>Ctrl</kbd>+<kbd>Enter</kbd>). Para dar de alta varias seguidas, <b>Crear y otra</b>: conserva el área y la fecha.</li>' +
+                '</ol>' +
+                '<p class="seg-gc-nota"><i class="fas fa-sliders"></i>Tipo, descripción, gerencia, inicio, si se repite, aviso, referencia, etiquetas, subtareas y evidencias están en <b>«Más detalles»</b>. Son opcionales y se pueden llenar después, al abrir la tarea: todo se guarda solo.</p>') +
 
               seccion(5, 'Durante el seguimiento',
                 '<ul class="seg-gc-tips">' +
@@ -2249,16 +2303,131 @@
               '<button type="button" class="seg-link" data-dr="guia">Ocultar</button></div>' +
             '<ol>' +
               '<li><b>Escribe qué hay que hacer.</b> Corto y claro, por ejemplo: «Renovar licencia de radio ante el IFT».</li>' +
-              '<li><b>Elige la subdirección</b> a la que le toca. Si sabes quién lo atiende, asígnalo y pon su WhatsApp para poder recordarle.</li>' +
-              '<li><b>Pon la fecha límite.</b> Si se renueva (licencias, certificados, contratos), elige cada cuánto se repite: al completarla se programa sola la siguiente.</li>' +
-              '<li><b>Si son varios pasos, agrégalos como subtareas</b>, cada una con su <b>Inicio</b> y su <b>Fin</b> dentro del periodo de la tarea. Así se ven en el cronograma.</li>' +
-              '<li><b>Lo demás es opcional.</b> Puedes adjuntar PDF, Word, Excel o fotos como evidencia desde ahora.</li>' +
+              '<li><b>Toca el área</b> a la que le toca y, con otro clic, <b>para cuándo</b>: Hoy, Mañana, Viernes… o elige otra fecha.</li>' +
+              '<li><b>Crear tarea</b> (o <kbd>Ctrl</kbd>+<kbd>Enter</kbd>). ¿Son varias? Usa <b>«Crear y otra»</b>: el panel se queda listo para la siguiente.</li>' +
+              '<li><b>Lo demás es opcional</b> y está en «Más detalles»: tipo, descripción, si se repite, subtareas y evidencias. También se puede llenar después, al abrir la tarea.</li>' +
               '<li><b>Cuando se cumpla, palomea la casilla</b> de la tarea (columna «Hecha»): queda <b>Por validar</b> hasta que el Director la valide. Si se repite, la siguiente se programa al validarla.</li>' +
             '</ol>' +
             '<div class="seg-guia-ley"><span><b class="seg-req">*</b> Obligatorio</span><span><span class="seg-badge-rec">Recomendado</span> Conviene llenarlo</span>' +
               '<span><span class="seg-opc">opcional</span> Puede quedar vacío</span>' +
               '<button type="button" class="seg-link seg-guia-mas" data-dr="guia-completa"><i class="fas fa-book-open"></i>Ver la guía completa</button></div>' +
             '</div>';
+    }
+
+    /* ==========================================================================
+       Alta rápida: al crear sólo se pide qué, de qué área y para cuándo, cada
+       cosa con un clic. Lo demás queda plegado en «Más detalles» y se puede
+       completar después (al abrir la tarea se ve el formulario completo).
+       ========================================================================== */
+    function fechasRapidas(h) {
+        const d = C.deISO(h);
+        const aViernes = ((5 - d.getDay() + 7) % 7) || 7;
+        const ops = [
+            { txt: 'Hoy', iso: h },
+            { txt: 'Mañana', iso: C.sumarDias(h, 1) },
+            { txt: 'Viernes', iso: C.sumarDias(h, aViernes) },
+            { txt: 'En 1 semana', iso: C.sumarDias(h, 7) },
+            { txt: 'Fin de mes', iso: C.aISO(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)) },
+        ];
+        // Sin repetidas: el jueves «Viernes» es «Mañana»; el último día, «Fin de mes» es «Hoy».
+        return ops.filter((o, i) => ops.findIndex(x => x.iso === o.iso) === i);
+    }
+    const diaCorto = iso => { const s = C.fechaCorta(iso); return s.slice(0, s.lastIndexOf(' ')); };
+
+    function htmlAltaRapida(t, tituloCtl, marcadas, dis, conPista) {
+        const h = hoy();
+        const permitidas = C.subdireccionesPermitidas(state.area);
+        const prio = C.PRIO[t.prioridad] || C.PRIO.normal;
+        const chip = (accion, valor, on, html, extra) => '<button type="button" class="seg-qchip' + (on ? ' is-on' : '') + '" data-dr="' + accion + '" data-v="' + esc(valor) + '"' +
+            ' aria-pressed="' + (on ? 'true' : 'false') + '"' + (extra || '') + dis + '>' + html + '</button>';
+
+        const pista = conPista && !state.guiaOculta
+            ? '<div class="seg-q-tip"><i class="fas fa-lightbulb"></i><span>Sólo el <b>nombre</b> y el <b>área</b> son obligatorios. Lo demás se completa después y se guarda solo.</span>' +
+                '<button type="button" class="seg-link" data-dr="guia">¿Cómo se llena?</button>' +
+                '<button type="button" class="seg-icon-btn seg-q-tip-x" data-dr="pista-ok" aria-label="Ocultar la pista"><i class="fas fa-xmark"></i></button></div>'
+            : '';
+
+        const espacio = state.conDiarias
+            ? '<div class="seg-q-seg" role="group" aria-label="Espacio">' + C.CLASES.map(x =>
+                chip('q-clase', x.clave, C.claseDe(t) === x.clave, '<i class="fas fa-' + x.icono + '"></i>' + esc(x.nombre), tip(x.nombre, x.ayuda, { ico: x.icono }))).join('') + '</div>'
+            : '';
+
+        const nombre = campo('¿Qué hay que hacer?', 'pen', tituloCtl + '<div class="seg-dr-dup" id="seg-dr-dup" hidden></div>',
+            { req: true, full: true, id: 'titulo', falta: marcadas.includes('titulo') });
+
+        const area = permitidas.length > 1 || !t.subdireccion
+            ? campo('¿De qué área?', 'sitemap', '<div class="seg-q-chips">' + C.SUBDIRECCIONES.filter(s => permitidas.includes(s.clave)).map(s =>
+                chip('q-sd', s.clave, t.subdireccion === s.clave, '<i class="fas fa-' + s.icono + '"></i>' + esc(s.corto), ' style="--c:' + s.color + '"' + tip(s.nombre))).join('') + '</div>',
+                { req: true, full: true, id: 'subdireccion', falta: marcadas.includes('subdireccion') })
+            : (() => {   // Sólo tiene un área: no hay nada que elegir, sólo se dice adónde va.
+                const sd = C.SUBDIR[t.subdireccion] || {};
+                return '<div class="seg-q-va seg-campo-full"><i class="fas fa-' + (sd.icono || 'sitemap') + '" style="color:' + (sd.color || 'inherit') + '"></i>' +
+                    '<span>Va a <b>' + esc(sd.corto || t.subdireccion) + '</b>' + (t.gerencia ? ' · ' + esc(t.gerencia) : '') + '</span></div>';
+            })();
+
+        const rapidas = fechasRapidas(h);
+        const otra = t.fecha_limite && !rapidas.some(o => o.iso === t.fecha_limite);
+        let ayudaFecha = C.claseDe(t) === 'diaria' ? 'Sin fecha queda en la bandeja «Sin fecha».' : 'Sin fecha no se le puede avisar a tiempo.';
+        if (t.fecha_limite) ayudaFecha = 'Vence el <b>' + esc(C.fechaLarga(t.fecha_limite)) + '</b> · ' + esc(C.relativo(t.fecha_limite, h)) + '. <span class="seg-q-quitar">Clic otra vez para quitarla.</span>';
+        const fecha = campo('¿Para cuándo?', 'calendar-check', '<div class="seg-q-chips">' +
+            rapidas.map(o => chip('q-fecha', o.iso, t.fecha_limite === o.iso, esc(o.txt) + '<small>' + esc(diaCorto(o.iso)) + '</small>', tip(C.fechaLarga(o.iso)))).join('') +
+            '<span class="seg-q-otra' + (otra ? ' is-on' : '') + '"><input type="date" class="seg-ctl" data-campo="fecha_limite" aria-label="Otra fecha" value="' + esc(t.fecha_limite || '') + '"' + dis + '></span>' +
+            '</div>', { rec: C.claseDe(t) !== 'diaria', full: true, ayuda: ayudaFecha });
+
+        const quien = campo('¿Quién lo atiende?', 'user', ctlMenu('responsable', t.responsable ? avatar(t.responsable) + esc(t.responsable) : 'Elige o escribe un nombre', dis, !t.responsable), { opc: true });
+        const prioridad = campo('Prioridad', 'flag', '<div class="seg-q-seg seg-q-prio" role="group" aria-label="Prioridad">' + C.PRIORIDADES.map(p =>
+            chip('q-prio', p.clave, prio.clave === p.clave, '<i class="fas fa-flag" style="color:' + p.color + '"></i>' + esc(p.nombre))).join('') + '</div>');
+        // El WhatsApp sólo se pide cuando ya hay a quién mandárselo.
+        const tel = t.responsable
+            ? campo('WhatsApp de ' + esc(String(t.responsable).split(' ')[0]), 'phone',
+                '<input type="tel" class="seg-ctl" data-campo="responsable_tel" placeholder="10 dígitos" value="' + esc(t.responsable_tel || '') + '" maxlength="30"' + dis + '>',
+                { opc: true, ayuda: 'Para recordarle con un clic.' })
+            : '';
+
+        return pista + espacio + '<div class="seg-campos seg-q-campos">' + nombre + area + fecha + quien + prioridad + tel + '</div>';
+    }
+
+    /** Lo que ya trae «Más detalles», para verlo sin abrirlo. */
+    function resumenDetalles(t, dr) {
+        const tipoBase = enDiarias() ? 'tarea' : 'orden';
+        const hay = [];
+        if (t.tipo && t.tipo !== tipoBase && C.TIPO[t.tipo]) hay.push(C.TIPO[t.tipo].nombre);
+        if (t.recurrencia && t.recurrencia !== 'ninguna') hay.push(C.nombreRecurrencia(t));
+        if (String(t.descripcion || '').trim()) hay.push('descripción');
+        if (t.gerencia) hay.push(t.gerencia);
+        if (t.fecha_inicio) hay.push('inicio ' + C.fechaCorta(t.fecha_inicio));
+        if (String(t.referencia || '').trim()) hay.push('referencia');
+        if ((t.etiquetas || []).length) hay.push(plural(t.etiquetas.length, 'etiqueta', 'etiquetas'));
+        if ((t.checklist || []).length) hay.push(plural(t.checklist.length, 'subtarea', 'subtareas'));
+        if ((dr.archivos || []).length) hay.push(plural(dr.archivos.length, 'archivo', 'archivos'));
+        return hay.length ? 'Con: ' + hay.join(' · ') : 'Tipo, descripción, gerencia, si se repite, subtareas y evidencias';
+    }
+
+    function htmlDetallesAlta(t, dis) {
+        const h = hoy();
+        const sd = C.SUBDIR[t.subdireccion];
+        const tipo = C.TIPO[t.tipo] || C.TIPO.orden;
+        const est = C.EST[t.estatus] || C.ESTATUS[0];
+        const aviso = +t.aviso_dias;
+        const sigRep = C.fechaSiguiente(t, h);
+        return campo('Tipo', 'shapes', ctlMenu('tipo', '<i class="fas fa-' + tipo.icono + '"></i>' + esc(tipo.nombre), dis)) +
+            campo('Gerencia', 'building', ctlMenu('gerencia', t.gerencia ? esc(t.gerencia) : (sd ? 'Toda la subdirección' : 'Primero elige el área'), dis, !t.gerencia), { opc: true }) +
+            campo('Descripción', 'align-left',
+                '<textarea class="seg-ctl seg-desc" data-campo="descripcion" placeholder="Instrucción completa, alcance, acuerdos…" maxlength="8000"' + dis + '>' + esc(t.descripcion || '') + '</textarea>',
+                { opc: true, full: true }) +
+            campo('Inicio', 'calendar-plus',
+                '<input type="date" class="seg-ctl" data-campo="fecha_inicio" value="' + esc(t.fecha_inicio || '') + '"' + dis + '>',
+                { opc: true, ayuda: 'Para verla como barra en el cronograma.' }) +
+            campo('¿Se repite?', 'repeat', ctlMenu('recurrencia', esc(C.nombreRecurrencia(t)), dis),
+                { ayuda: sigRep ? 'Al cumplirla se crea sola la siguiente, para el <b>' + esc(C.fechaLarga(sigRep)) + '</b>.' : 'Licencias, certificados, contratos, rutinas.' }) +
+            campo('Avisar antes', 'bell', ctlMenu('aviso', esc(aviso === 0 ? 'El mismo día' : plural(aviso, 'día antes', 'días antes')), dis)) +
+            campo('Estatus', 'circle-half-stroke', ctlMenu('estatus', '<span class="seg-sw-dot" style="--c:' + est.color + '"></span>' + esc(est.nombre), dis)) +
+            campo('Referencia', 'file-lines',
+                '<input type="text" class="seg-ctl" data-campo="referencia" placeholder="Oficio, minuta o acuerdo" value="' + esc(t.referencia || '') + '" maxlength="200"' + dis + '>',
+                { opc: true }) +
+            campo('Etiquetas', 'hashtag',
+                '<input type="text" class="seg-ctl" data-campo="etiquetas" placeholder="Separadas por coma" value="' + esc((t.etiquetas || []).join(', ')) + '" maxlength="300"' + dis + '>',
+                { opc: true });
     }
 
     /** En el detalle: palomear que ya se hizo, grande y a la vista. */
@@ -2305,7 +2474,7 @@
         if (!t.subdireccion) f.push('subdireccion');
         return f;
     }
-    const NOMBRE_FALTA = { titulo: 'el nombre', subdireccion: 'la subdirección' };
+    const NOMBRE_FALTA = { titulo: 'el nombre', subdireccion: 'el área' };
 
     function pintarFalta() {
         const dr = state.dr;
@@ -2350,8 +2519,8 @@
         const aviso = +t.aviso_dias;
         const evid = t.evidencias || [];
         const marcadas = dr.marcarFaltas ? faltantes(t) : [];
-        // La guía se ve sola al crear; al editar, con el botón de ayuda.
-        const verGuia = dr.guia != null ? dr.guia : (creando && !state.guiaOculta);
+        // La guía completa sale con el botón de ayuda; al crear basta una línea de pista.
+        const verGuia = Boolean(dr.guia);
 
         let ayudaLimite = 'El sistema avisa antes de que venza.';
         let claseLimite = '';
@@ -2421,15 +2590,23 @@
             '</div>' +
             '<div class="seg-dr-body">' +
               (verGuia ? htmlGuia() : '') +
-              (creando ? '' : tituloCtl + htmlBarraHecho(t, ed)) +
-              paso(1, '¿Qué hay que hacer?', paso1) +
-              paso(2, '¿A quién le toca?', paso2) +
-              paso(3, '¿Para cuándo?', paso3) +
-              paso(4, 'Seguimiento', paso4) +
+              (creando
+                ? htmlAltaRapida(t, tituloCtl, marcadas, dis, !verGuia) +
+                  '<button type="button" class="seg-q-mas' + (dr.detalles ? ' is-open' : '') + '" data-dr="detalles" aria-expanded="' + (dr.detalles ? 'true' : 'false') + '">' +
+                    '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (dr.detalles ? 'Ocultar detalles' : 'Más detalles') + '</b> <span class="seg-opc">opcional</span>' +
+                    '<small>' + esc(resumenDetalles(t, dr)) + '</small></span></button>' +
+                  (dr.detalles ? '<div class="seg-q-det"><div class="seg-campos seg-q-campos">' + htmlDetallesAlta(t, dis) + '</div>' : '')
+                : tituloCtl + htmlBarraHecho(t, ed) +
+                  paso(1, '¿Qué hay que hacer?', paso1) +
+                  paso(2, '¿A quién le toca?', paso2) +
+                  paso(3, '¿Para cuándo?', paso3) +
+                  paso(4, 'Seguimiento', paso4)) +
+              (creando && !dr.detalles ? '' :
               '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-list-check"></i>Subtareas <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (ck.total ? ck.hechos + '/' + ck.total : '') + '</span>' +
                 (ck.total ? '<span class="seg-mini-bar"><span style="width:' + ck.pct + '%"></span></span>' : '') + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>' +
               '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-paperclip"></i>Evidencias <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (evid.length || '') + '</span></div>' +
-                '<div id="seg-evid">' + (creando ? htmlEvidenciasPendientes() : htmlEvidencias(t, ed)) + '</div></div>' +
+                '<div id="seg-evid">' + (creando ? htmlEvidenciasPendientes() : htmlEvidencias(t, ed)) + '</div></div>') +
+              (creando && dr.detalles ? '</div>' : '') +
               (creando ? '' :
                 '<div class="seg-sec"><div class="seg-tabs" role="tablist">' +
                   '<button type="button" class="seg-tab' + (dr.tab === 'comentarios' ? ' is-active' : '') + '" data-dr="tab" data-tab="comentarios"><i class="far fa-comments me-1"></i>Comentarios ' + (nC ? '<span class="seg-sec-n">' + nC + '</span>' : '') + '</button>' +
@@ -2439,7 +2616,8 @@
             '<div class="seg-dr-foot"' + (creando ? '' : ' hidden') + '>' +
               '<div class="seg-dr-falta" id="seg-dr-falta"></div>' +
               '<button type="button" class="seg-btn" data-dr="cerrar">Cancelar</button>' +
-              '<button type="button" class="seg-btn seg-btn-primary" data-dr="crear"><i class="fas fa-check"></i>Crear tarea</button>' +
+              '<button type="button" class="seg-btn seg-btn-otra" data-dr="crear-otra"' + tip('Crear y capturar otra', 'Crea ésta y deja el panel listo para la siguiente, con la misma área y fecha.', { ico: 'plus' }) + '><i class="fas fa-plus"></i>Crear y otra</button>' +
+              '<button type="button" class="seg-btn seg-btn-primary" data-dr="crear"' + tip('Crear tarea', 'Lo demás se puede completar después: se guarda solo.', { kbd: 'Ctrl+Enter' }) + '><i class="fas fa-check"></i>Crear tarea</button>' +
             '</div>';
         autoAltura($('seg-dr-titulo'));
         el.dataset.pintada = pintada;
@@ -2469,7 +2647,7 @@
         const p = C.periodoTarea(t);
         if (!t.fecha_limite || !p) {
             return '<div class="seg-ck-plan is-vacio"><i class="fas fa-calendar-plus"></i><div><b>Primero define el periodo de la tarea</b>' +
-                '<small>Pon el <b>Inicio</b> y la <b>Fecha límite</b> en el paso 3 «¿Para cuándo?». Después, cada subtarea toma un tramo de ese periodo.</small></div>' +
+                '<small>Pon el <b>Inicio</b> y la <b>Fecha límite</b> de la tarea. Después, cada subtarea toma un tramo de ese periodo.</small></div>' +
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-ck-accion="ir-fechas"><i class="fas fa-arrow-up"></i>Poner fechas</button>' : '') + '</div>';
         }
         const h = hoy();
@@ -2782,6 +2960,8 @@
         });
         if (state.dr !== dr) return;
         dr.archivos.push(...ok);
+        // Al crear, las evidencias viven en «Más detalles»: se abre para verlas.
+        if (ok.length && !dr.detalles) { dr.detalles = true; pintarDrawer(); return; }
         pintarEvidenciasPendientes();
     }
 
@@ -2966,7 +3146,8 @@
         actualizar(dr.id, patch);
     }
 
-    async function crearDesdePanel() {
+    async function crearDesdePanel(opts) {
+        const o = opts || {};
         const dr = state.dr;
         if (!dr || dr.modo !== 'crear') return;
         const ti = $('seg-dr-titulo');
@@ -2981,24 +3162,38 @@
             toast('Falta ' + falta.map(k => NOMBRE_FALTA[k]).join(' y ') + '.', 'error');
             if (falta[0] === 'titulo') $('seg-dr-titulo')?.focus();
             else {
-                const b = document.querySelector('#seg-drawer [data-dr="subdireccion"]');
-                if (b) { b.focus(); b.click(); }
+                const b = document.querySelector('#seg-drawer [data-dr="q-sd"]');
+                if (b) { if (typeof b.scrollIntoView === 'function') b.scrollIntoView({ block: 'center', behavior: 'smooth' }); b.focus(); }
             }
             return;
         }
         if (dr.t.recurrencia !== C.PERSONALIZADA) delete dr.t.recurrencia_meses;
         if (dr.t.fecha_inicio && dr.t.fecha_limite && dr.t.fecha_inicio > dr.t.fecha_limite) { toast('El inicio no puede ser después de la fecha límite.', 'error'); return; }
-        const btn = document.querySelector('#seg-drawer [data-dr="crear"]');
-        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>Creando…'; }
+        const btn = document.querySelector('#seg-drawer [data-dr="' + (o.otra ? 'crear-otra' : 'crear') + '"]');
+        const btnHtml = btn && btn.innerHTML;
+        document.querySelectorAll('#seg-drawer .seg-dr-foot .seg-btn').forEach(b => { b.disabled = true; });
+        if (btn) btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>Creando…';
         const nueva = await crearEnBase(dr.t);
-        if (!nueva) { if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i>Crear tarea'; } return; }
+        if (!nueva) {
+            document.querySelectorAll('#seg-drawer .seg-dr-foot .seg-btn').forEach(b => { b.disabled = false; });
+            if (btn) btn.innerHTML = btnHtml;
+            return;
+        }
         const pendientes = dr.archivos || [];
+        // Lo que se repite de una a otra al capturar varias seguidas.
+        const sigue = { subdireccion: dr.t.subdireccion, gerencia: dr.t.gerencia, fecha_limite: dr.t.fecha_limite, clase: dr.t.clase };
         state.dr = { modo: 'editar', id: nueva.id, tab: 'comentarios', comentarios: [], actividad: null };
-        pintarDrawer();
+        if (!o.otra) pintarDrawer();
         renderTodo();
         destellar(nueva.id);
-        toast('Tarea ' + C.folio(nueva.folio) + ' creada.', 'ok');
         if (pendientes.length) await subirEvidencias(pendientes);
+        if (o.otra) {
+            toast('Tarea ' + C.folio(nueva.folio) + ' creada. Captura la siguiente.', 'ok', { texto: 'Abrirla', fn: () => abrirTarea(nueva.id) });
+            state.dr = null;
+            nuevaTarea(sigue);
+            return;
+        }
+        toast('Tarea ' + C.folio(nueva.folio) + ' creada.', 'ok');
     }
 
     /* ---------- Subtareas ---------- */
@@ -4545,6 +4740,19 @@
         switch (accion) {
             case 'cerrar': return cerrarDrawer();
             case 'crear': return crearDesdePanel();
+            case 'crear-otra': return crearDesdePanel({ otra: true });
+            // Alta rápida: cada dato con un clic.
+            case 'q-sd': {
+                const sd = C.SUBDIR[el.dataset.v];
+                const patch = { subdireccion: el.dataset.v };
+                if (t.gerencia && sd && !sd.gerencias.includes(t.gerencia)) patch.gerencia = null;
+                return cambiarDesdePanel(patch);
+            }
+            case 'q-fecha': return cambiarDesdePanel({ fecha_limite: t.fecha_limite === el.dataset.v ? null : el.dataset.v });
+            case 'q-prio': return cambiarDesdePanel({ prioridad: el.dataset.v });
+            case 'q-clase': return cambiarDesdePanel({ clase: el.dataset.v });
+            case 'detalles': dr.detalles = !dr.detalles; pintarDrawer(); return;
+            case 'pista-ok': state.guiaOculta = true; guardarPrefs(); pintarDrawer(); return;
             case 'whatsapp': return recordar(t.id, el);
             case 'estatus': return menuEstatus(el, t, v => cambiarDesdePanel({ estatus: v }));
             case 'prioridad': return menuPrioridad(el, t, v => cambiarDesdePanel({ prioridad: v }));
@@ -4592,9 +4800,7 @@
                 return;
             case 'guia-completa': abrirGuiaCompleta(); return;
             case 'guia': {
-                const visible = Boolean($('seg-guia'));
-                dr.guia = !visible;
-                if (dr.modo === 'crear') { state.guiaOculta = visible; guardarPrefs(); }
+                dr.guia = !$('seg-guia');
                 pintarDrawer();
                 if (dr.guia) $('seg-drawer').querySelector('.seg-dr-body').scrollTop = 0;
                 return;

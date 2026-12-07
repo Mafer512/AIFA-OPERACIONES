@@ -35832,53 +35832,311 @@ async function _conciSaveBulkEdits() {
                 if (!_auGerenciaMap[a.parent_area_id]) _auGerenciaMap[a.parent_area_id] = [];
                 _auGerenciaMap[a.parent_area_id].push(a);
             });
-            _auPopulateDirSelect('au-reg-dir');
+            _auAreaPintar('au-reg');
         } catch (e) {
             console.warn('[adminUsers] loadAreas:', e.message);
         }
     }
 
-    function _auPopulateDirSelect(selectId, selected = '') {
-        const sel = document.getElementById(selectId);
-        if (!sel) return;
-        sel.innerHTML = '<option value="">— Dirección —</option>' +
-            _auDirList.map(d =>
-                `<option value="${d.id}" ${d.id === selected ? 'selected' : ''}>${d.clave} — ${d.nombre}</option>`
-            ).join('');
+    // ── Área con el catálogo de Colaboradores ─────────────────────────────
+    // La Dirección de Operación se elige con el mismo catálogo de áreas que usa
+    // Colaboradores (dónde trabaja de verdad: subdirección, gerencia y
+    // coordinación). El resto de las direcciones siguen con la tabla «areas».
+    // Las claves (SD-SO, GSO…) salen de «areas» cuando el nombre coincide, para
+    // que la Agenda y Seguimiento sigan reconociendo el área por su clave.
+    const AU_DIRECTO = '__directo__';
+    const _auCatNodos = () => window.ColaboradoresCatalogos?.CATALOGOS?.real || [];
+    const _auN = v => (v || '').startsWith('n:') ? v.slice(2) : (v === AU_DIRECTO ? '' : null);
+    function _auCatDireccion(dirId) {
+        const a = _auAreas.find(x => x.id === dirId);
+        if (!a) return '';
+        const n = _auNorm(a.nombre);
+        return _auCatNodos().find(x => x.nivel === 'direccion' && _auNorm(x.nombre) === n)?.nombre || '';
+    }
+    function _auAreaPorNombre(nombre, padreId) {
+        if (!nombre) return null;
+        const n = _auNorm(nombre);
+        const iguales = _auAreas.filter(a => _auNorm(a.nombre) === n);
+        return iguales.find(a => padreId && a.parent_area_id === padreId) || iguales[0] || null;
+    }
+    function _auOpcion(v, texto, clave, actual) {
+        const t = clave && clave.length <= 6 ? `${texto} · ${clave}` : texto;
+        return `<option value="${_auEsc(v)}"${v === actual ? ' selected' : ''}>${_auEsc(t)}</option>`;
     }
 
-    function _auPopulateSubdirSelect(selectId, parentId, selected = '') {
-        const sel = document.getElementById(selectId);
-        if (!sel) return;
-        const subs = parentId ? (_auSubdirMap[parentId] || []) : [];
-        sel.innerHTML = '<option value="">— Subdir —</option>' +
-            subs.map(s =>
-                `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${s.clave} — ${s.nombre}</option>`
-            ).join('');
-        sel.disabled = subs.length === 0;
+    // Pinta los cuatro combos de área (prefijo-dir, -sub, -ger, -coord) con lo elegido.
+    function _auAreaPintar(p, val = {}) {
+        const $s = k => document.getElementById(`${p}-${k}`);
+        const dirSel = $s('dir'), subSel = $s('sub'), gerSel = $s('ger'), coordSel = $s('coord');
+        if (!dirSel) return;
+        const dirId = val.dir ?? dirSel.value;
+        dirSel.innerHTML = '<option value="">Elige la dirección</option>'
+            + _auDirList.map(d => _auOpcion(d.id, d.nombre, d.clave, dirId)).join('');
+        dirSel.value = _auDirList.some(d => d.id === dirId) ? dirId : '';
+        const dirCat = _auCatDireccion(dirSel.value);
+        const pon = (sel, vacio, opciones, actual) => {
+            if (!sel) return '';
+            sel.innerHTML = `<option value="">${vacio}</option>` + opciones.map(o => _auOpcion(o.v, o.t, o.clave, actual)).join('');
+            sel.value = opciones.some(o => o.v === actual) ? actual : '';
+            sel.disabled = !opciones.length;
+            sel.closest('.au2-area-campo')?.classList.toggle('is-vacio', !opciones.length);
+            return sel.value;
+        };
+        let sub = '', ger = '';
+        if (dirCat) {
+            const nodos = _auCatNodos().filter(x => x.ruta.direccion === dirCat);
+            const directos = nodos.some(x => (x.nivel === 'gerencia' || x.nivel === 'coordinacion') && !x.ruta.subdireccion);
+            const subs = nodos.filter(x => x.nivel === 'subdireccion').map(x => ({ v: 'n:' + x.nombre, t: x.nombre, clave: _auAreaPorNombre(x.nombre, dirSel.value)?.clave }));
+            if (directos) subs.push({ v: AU_DIRECTO, t: `Directo de la ${dirCat}` });
+            sub = pon(subSel, 'Elige la subdirección', subs, val.sub ?? subSel?.value);
+            const subN = _auN(sub);
+            const gers = subN === null ? [] : nodos.filter(x => x.nivel === 'gerencia' && x.ruta.subdireccion === subN)
+                .map(x => ({ v: 'n:' + x.nombre, t: x.nombre, clave: _auAreaPorNombre(x.nombre)?.clave }));
+            ger = pon(gerSel, gers.length ? 'Toda la subdirección (sin gerencia)' : 'Sin gerencias', gers, val.ger ?? gerSel?.value);
+            const gerN = _auN(ger) ?? '';
+            const coords = subN === null ? [] : nodos.filter(x => x.nivel === 'coordinacion' && x.ruta.subdireccion === subN && x.ruta.gerencia === gerN)
+                .map(x => ({ v: 'n:' + x.nombre, t: x.nombre }));
+            pon(coordSel, coords.length ? 'Toda la gerencia (sin coordinación)' : 'Sin coordinaciones', coords, val.coord ?? coordSel?.value);
+        } else {
+            const subs = (dirSel.value ? (_auSubdirMap[dirSel.value] || []) : []).map(a => ({ v: a.id, t: a.nombre, clave: a.clave }));
+            sub = pon(subSel, subs.length ? 'Elige la subdirección' : 'Sin subdirecciones', subs, val.sub ?? subSel?.value);
+            const gers = (sub ? (_auGerenciaMap[sub] || []) : []).map(a => ({ v: a.id, t: a.nombre, clave: a.clave }));
+            pon(gerSel, gers.length ? 'Toda la subdirección (sin gerencia)' : 'Sin gerencias', gers, val.ger ?? gerSel?.value);
+            pon(coordSel, 'Sin coordinaciones', [], '');
+        }
+        if (subSel && dirSel.value && subSel.disabled) subSel.querySelector('option').textContent = 'Sin subdirecciones';
+        if (subSel && !dirSel.value) subSel.querySelector('option').textContent = 'Primero la dirección';
+        // Nombres largos se cortan en el botón: completos al pasar el mouse.
+        [dirSel, subSel, gerSel, coordSel].forEach(s => { if (s) s.title = s.value ? (s.options[s.selectedIndex]?.textContent || '').replace(/ · \S+$/, '') : ''; });
+        if (window.ComboBonito) [dirSel, subSel, gerSel, coordSel].forEach(s => s && window.ComboBonito.mejorar(s));
     }
 
-    function _auPopulateGerenciaSelect(selectId, parentId, selected = '') {
-        const sel = document.getElementById(selectId);
-        if (!sel) return;
-        const gers = parentId ? (_auGerenciaMap[parentId] || []) : [];
-        sel.innerHTML = '<option value="">— Gerencia —</option>' +
-            gers.map(g =>
-                `<option value="${g.id}" ${g.id === selected ? 'selected' : ''}>${g.clave} — ${g.nombre}</option>`
-            ).join('');
-        sel.disabled = gers.length === 0;
-    }
-
-    window.auUpdateSubdir = function () {
-        const dirId = document.getElementById('au-reg-dir')?.value || '';
-        _auPopulateSubdirSelect('au-reg-subdir', dirId);
-        _auPopulateGerenciaSelect('au-reg-gerencia', ''); // resetear gerencia al cambiar dir
+    // Al cambiar un nivel se vacían los de abajo.
+    window.auAreaCambio = function (p, nivel) {
+        const v = k => document.getElementById(`${p}-${k}`)?.value || '';
+        const orden = ['dir', 'sub', 'ger', 'coord'];
+        const val = {};
+        orden.forEach((k, i) => { val[k] = i <= orden.indexOf(nivel) ? v(k) : ''; });
+        _auAreaPintar(p, val);
+        if (p === 'au-reg') auRegResumen();
     };
 
-    window.auUpdateGerencia = function () {
-        const subdirId = document.getElementById('au-reg-subdir')?.value || '';
-        _auPopulateGerenciaSelect('au-reg-gerencia', subdirId);
+    // Lo elegido: ids de «areas», ruta con nombres y la clave más específica.
+    function _auAreaLeer(p) {
+        const v = k => document.getElementById(`${p}-${k}`)?.value || '';
+        const dirId = v('dir');
+        const dir = _auAreas.find(a => a.id === dirId) || null;
+        const r = { dirId: dirId || '', subId: '', gerId: '', ruta: null, clave: dir?.clave || '', nombre: dir?.nombre || '' };
+        if (!dir) return r;
+        const dirCat = _auCatDireccion(dirId);
+        if (dirCat) {
+            const subN = _auN(v('sub')) || '', gerN = _auN(v('ger')) || '', coordN = _auN(v('coord')) || '';
+            const sub = subN ? _auAreaPorNombre(subN, dirId) : null;
+            const ger = gerN ? _auAreaPorNombre(gerN, sub?.id || dirId) : null;
+            r.subId = sub?.id || '';
+            r.gerId = ger?.id || '';
+            r.ruta = { direccion: dirCat, subdireccion: subN, gerencia: gerN, coordinacion: coordN };
+            r.clave = ger?.clave || sub?.clave || dir.clave;
+            r.nombre = coordN || gerN || subN || dirCat;
+        } else {
+            const sub = _auAreas.find(a => a.id === v('sub')), ger = _auAreas.find(a => a.id === v('ger'));
+            r.subId = sub?.id || '';
+            r.gerId = ger?.id || '';
+            r.ruta = { direccion: dir.nombre, subdireccion: sub?.nombre || '', gerencia: ger?.nombre || '', coordinacion: '' };
+            r.clave = ger?.clave || sub?.clave || dir.clave;
+            r.nombre = ger?.nombre || sub?.nombre || dir.nombre;
+        }
+        return r;
+    }
+
+    // Valores de los combos a partir de lo guardado en permissions.
+    function _auAreaValores(perms) {
+        const p = perms || {};
+        const dir = p.direccion_id || '';
+        if (dir && p.area_ruta && _auCatDireccion(dir)) {
+            const r = p.area_ruta;
+            return { dir, sub: r.subdireccion ? 'n:' + r.subdireccion : ((r.gerencia || r.coordinacion) ? AU_DIRECTO : ''),
+                ger: r.gerencia ? 'n:' + r.gerencia : '', coord: r.coordinacion ? 'n:' + r.coordinacion : '' };
+        }
+        if (dir && _auCatDireccion(dir)) {
+            const sub = _auAreas.find(a => a.id === p.subdireccion_id), ger = _auAreas.find(a => a.id === p.gerencia_id);
+            return { dir, sub: sub ? 'n:' + sub.nombre : '', ger: ger ? 'n:' + ger.nombre : '', coord: '' };
+        }
+        return { dir, sub: p.subdireccion_id || '', ger: p.gerencia_id || '', coord: '' };
+    }
+
+    // Lo que se guarda en permissions por el área elegida.
+    function _auAreaPermisos(perms, a) {
+        const out = { ...(perms || {}) };
+        ['direccion_id', 'subdireccion_id', 'gerencia_id', 'area', 'area_ruta'].forEach(k => delete out[k]);
+        if (!a.dirId) return out;
+        out.direccion_id = a.dirId;
+        if (a.subId) out.subdireccion_id = a.subId;
+        if (a.gerId) out.gerencia_id = a.gerId;
+        if (a.clave) out.area = a.clave;
+        if (a.ruta) out.area_ruta = a.ruta;
+        return out;
+    }
+
+    // Texto corto del área de un usuario (tarjeta de la lista).
+    function _auAreaTexto(perms) {
+        const r = perms?.area_ruta;
+        if (r) return r.coordinacion || r.gerencia || r.subdireccion || r.direccion || '';
+        const a = _auAreas.find(x => x.id === (perms?.gerencia_id || perms?.subdireccion_id || perms?.direccion_id));
+        return a?.nombre || '';
+    }
+
+    // ── Acceso a Colaboradores: quién entra sin confirmar e historial ──────
+    // Tablas y funciones de db/colaboradores_seguridad.sql. La contraseña se
+    // pide al entrar al módulo (js/colab-candado.js).
+    const _auCs = { exentos: new Set(), historial: [], sinSql: false, cargando: false };
+    const _AU_CS_EVENTOS = {
+        entrada:       { t: 'Entró con contraseña',      c: 'is-ok',   i: 'fa-unlock' },
+        sin_confirmar: { t: 'Entró sin confirmar',       c: 'is-info', i: 'fa-key' },
+        fallo:         { t: 'Contraseña incorrecta',     c: 'is-warn', i: 'fa-xmark' },
+        bloqueado:     { t: 'Bloqueado por intentos',    c: 'is-da',   i: 'fa-ban' },
+        inactividad:   { t: 'Se cerró por inactividad',  c: 'is-mu',   i: 'fa-hourglass-end' },
     };
+    const _auCsFaltaSql = e => e && (e.code === '42P01' || e.code === 'PGRST205' || e.code === 'PGRST202'
+        || /colab_accesos|colab_sin_confirmar|does not exist|schema cache|could not find/i.test(e.message || ''));
+
+    // La misma regla que el menú y la base (colab_puede_ver).
+    function _auTieneColab(u) {
+        const p = u?.permissions || {};
+        if (p.estado === 'INACTIVO') return false;
+        const r = String(u?.role || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (['admin', 'superadmin', 'superuser'].includes(r)) return true;
+        const secs = p.allowed_sections;
+        if (Array.isArray(secs) && secs.length) return secs.includes('colaboradores');
+        return ['colabviewer', 'colabeditor'].includes(r);
+    }
+
+    window.auColabCargar = async function (forzar) {
+        if (_auCs.cargando) return;
+        _auCs.cargando = true;
+        try {
+            if (!_auRows.length || forzar) await adminUsersLoad();
+            const aviso = document.getElementById('au-cs-aviso');
+            const { data, error } = await window.supabaseClient.from('colab_sin_confirmar').select('user_id');
+            _auCs.sinSql = !!(error && _auCsFaltaSql(error));
+            if (aviso) aviso.innerHTML = _auCs.sinSql
+                ? `<div class="au2-alerta is-warn"><i class="fas fa-database"></i><div><b>Falta preparar la base.</b> Corre <code>db/colaboradores_seguridad.sql</code> en Supabase (SQL Editor → Run).
+                    Mientras tanto la contraseña se pide a todos, no se guarda el historial y la lectura de los datos sigue abierta.</div></div>`
+                : error ? `<div class="au2-alerta is-danger"><i class="fas fa-circle-xmark"></i><div>No se pudo leer: ${_auEsc(error.message)}</div></div>` : '';
+            _auCs.exentos = new Set((data || []).map(r => r.user_id));
+            auColabPintarPersonas();
+            await auColabCargarHistorial();
+        } finally {
+            _auCs.cargando = false;
+        }
+    };
+
+    window.auColabPintarPersonas = function () {
+        const cont = document.getElementById('au-cs-personas');
+        if (!cont) return;
+        const q = _auNorm(document.getElementById('au-cs-q')?.value || '').trim();
+        const lista = _auRows
+            .filter(u => _auTieneColab(u) || _auCs.exentos.has(u.user_id))
+            .filter(u => !q || _auNorm([u.full_name, u.username, u.email].join(' ')).includes(q))
+            .sort((a, b) => (_auCs.exentos.has(b.user_id) - _auCs.exentos.has(a.user_id))
+                || String(a.full_name || a.username || '').localeCompare(String(b.full_name || b.username || ''), 'es'));
+        cont.innerHTML = lista.length ? lista.map(u => {
+            const nombre = u.full_name || u.username || _auComoEntra(u) || '?';
+            const ex = _auCs.exentos.has(u.user_id);
+            const sinAcceso = !_auTieneColab(u);
+            return `<div class="au2-cs-p${ex ? ' is-ex' : ''}">
+                <span class="au2-cs-av">${_auEsc(nombre.trim().charAt(0).toUpperCase())}</span>
+                <div class="au2-cs-p-t"><b>${_auEsc(nombre)}</b>
+                    <small>${_auEsc(_auComoEntra(u) || '')} · ${_auEsc(AU_ROLE_LABELS[u.role] || u.role || '')}${sinAcceso ? ' · <span class="text-danger">ya no tiene Colaboradores</span>' : ''}</small></div>
+                <label class="au2-cs-sw" title="${ex ? 'Entra sin confirmar su contraseña' : 'Confirma su contraseña al entrar'}">
+                    <input type="checkbox" ${ex ? 'checked' : ''} ${_auCs.sinSql ? 'disabled' : ''} onchange="auColabExento('${u.user_id}', this)">
+                    <span></span><em>${ex ? 'Sin confirmar' : 'Pide contraseña'}</em>
+                </label>
+            </div>`;
+        }).join('') : `<div class="text-muted small py-3 text-center">${q ? 'Nadie coincide con la búsqueda.' : 'Nadie tiene el módulo Colaboradores.'}</div>`;
+        _auColabStats();
+    };
+
+    window.auColabExento = async function (userId, chk) {
+        const u = _auRows.find(x => x.user_id === userId);
+        const nombre = u?.full_name || u?.username || 'esta persona';
+        const si = !!chk?.checked;
+        if (si && !confirm(`${nombre} podrá entrar a Colaboradores SIN confirmar su contraseña.\n\nSi deja su sesión abierta, cualquiera en ese equipo verá los datos del personal. Dalo sólo a quien de verdad lo necesite.\n\n¿Continuar?`)) {
+            chk.checked = false;
+            return;
+        }
+        chk.disabled = true;
+        try {
+            const { error } = await window.supabaseClient.rpc('colab_poner_sin_confirmar', { p_user_id: userId, p_si: si });
+            if (error) throw error;
+            si ? _auCs.exentos.add(userId) : _auCs.exentos.delete(userId);
+        } catch (e) {
+            chk.checked = !si;
+            alert('No se pudo guardar: ' + (e.message || e));
+        } finally {
+            chk.disabled = false;
+            auColabPintarPersonas();
+        }
+    };
+
+    window.auColabCargarHistorial = async function () {
+        const cont = document.getElementById('au-cs-historial');
+        if (!cont) return;
+        if (_auCs.sinSql) { _auCs.historial = []; cont.innerHTML = '<div class="text-muted small py-3 text-center">El historial empieza a guardarse al correr el SQL.</div>'; _auColabStats(); return; }
+        cont.innerHTML = '<div class="text-muted small py-3 text-center"><span class="spinner-border spinner-border-sm me-2"></span>Cargando…</div>';
+        const dias = Number(document.getElementById('au-cs-h-dias')?.value || 7);
+        const desde = new Date();
+        if (dias === 1) desde.setHours(0, 0, 0, 0); else desde.setDate(desde.getDate() - dias);
+        const { data, error } = await window.supabaseClient.from('colab_accesos')
+            .select('id, user_id, email, nombre, evento, dispositivo, creado_en')
+            .gte('creado_en', desde.toISOString())
+            .order('creado_en', { ascending: false })
+            .limit(1000);
+        if (error) { cont.innerHTML = `<div class="text-danger small py-3 text-center">No se pudo leer: ${_auEsc(error.message)}</div>`; return; }
+        _auCs.historial = data || [];
+        auColabPintarHistorial();
+    };
+
+    window.auColabPintarHistorial = function () {
+        const cont = document.getElementById('au-cs-historial');
+        if (!cont) return;
+        const q = _auNorm(document.getElementById('au-cs-h-q')?.value || '').trim();
+        const ev = document.getElementById('au-cs-h-ev')?.value || '';
+        const filas = _auCs.historial.filter(h => (!ev || h.evento === ev) && (!q || _auNorm([h.nombre, h.email].join(' ')).includes(q)));
+        _auColabStats();
+        if (!filas.length) { cont.innerHTML = `<div class="text-muted small py-4 text-center">${_auCs.historial.length ? 'Nada coincide con el filtro.' : 'Sin entradas en este periodo.'}</div>`; return; }
+        let dia = '';
+        const fmtDia = d => d.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        cont.innerHTML = `<table class="au2-cs-tabla"><tbody>${filas.map(h => {
+            const d = new Date(h.creado_en);
+            const e = _AU_CS_EVENTOS[h.evento] || { t: h.evento, c: 'is-mu', i: 'fa-circle' };
+            const entra = String(h.email || '').endsWith('@aifa.operaciones') ? h.email.split('@')[0] : (h.email || '');
+            const sep = fmtDia(d) !== dia ? `<tr class="au2-cs-dia"><td colspan="4">${_auEsc(dia = fmtDia(d))}</td></tr>` : '';
+            return `${sep}<tr>
+                <td class="au2-cs-hora">${d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</td>
+                <td><b>${_auEsc(h.nombre || entra || '—')}</b><small>${_auEsc(entra)}</small></td>
+                <td><span class="au2-cs-ev ${e.c}"><i class="fas ${e.i}"></i>${_auEsc(e.t)}</span></td>
+                <td class="au2-cs-eq">${_auEsc(h.dispositivo || '')}</td>
+            </tr>`;
+        }).join('')}</tbody></table>`;
+    };
+
+    function _auColabStats() {
+        const cont = document.getElementById('au-cs-stats');
+        if (!cont) return;
+        const con = _auRows.filter(_auTieneColab).length;
+        const ex = _auRows.filter(u => _auCs.exentos.has(u.user_id)).length;
+        const h = _auCs.historial;
+        const entradas = h.filter(x => x.evento === 'entrada' || x.evento === 'sin_confirmar');
+        const personas = new Set(entradas.map(x => x.user_id)).size;
+        const fallos = h.filter(x => x.evento === 'fallo' || x.evento === 'bloqueado').length;
+        const per = (document.getElementById('au-cs-h-dias')?.selectedOptions?.[0]?.textContent || '').toLowerCase();
+        const tarjeta = (ico, cls, n, t) => `<div class="au2-stat au2-cs-stat"><span class="au2-stat-ico ${cls}"><i class="fas ${ico}"></i></span><span><b>${n}</b><small>${t}</small></span></div>`;
+        cont.innerHTML = tarjeta('fa-users', 'is-blue', con, 'Tienen Colaboradores')
+            + tarjeta('fa-key', ex ? 'is-amber' : 'is-green', ex, 'Entran sin confirmar')
+            + tarjeta('fa-right-to-bracket', 'is-green', entradas.length, `Entradas · ${personas} ${personas === 1 ? 'persona' : 'personas'} (${per})`)
+            + tarjeta('fa-triangle-exclamation', fallos ? 'is-red' : 'is-blue', fallos, `Contraseñas incorrectas (${per})`);
+    }
 
     // ── Helpers stats ─────────────────────────────────────────────────────
     function _auUpdateStats() {
@@ -35893,6 +36151,7 @@ async function _conciSaveBulkEdits() {
         el('au-stat-total',   total);
         el('au-stat-activos', total - bajas);
         el('au-stat-bajas',   bajas);
+        el('au-stat-full', _auRows.filter(u => u.permissions?.estado !== 'INACTIVO' && auAccessInfo(u).type === 'full').length);
         el('au-access-full', `${accessCounts.full || 0} con acceso total`);
         el('au-access-limited', `${accessCounts.limited || 0} con acceso limitado`);
         el('au-access-single', `${accessCounts.single || 0} con un solo sistema`);
@@ -35918,6 +36177,7 @@ async function _conciSaveBulkEdits() {
         if (role !== 'admin' && role !== 'superadmin') return;
 
         await _auLoadAreas();
+        auRegPreparar();
 
         const tbody   = document.getElementById('au-tbody');
         const statusEl = document.getElementById('au-status');
@@ -35943,6 +36203,7 @@ async function _conciSaveBulkEdits() {
             _auUpdateStats();
             if (statusEl) statusEl.textContent = `${_auRows.length} usuario(s) — Actualizado ${new Date().toLocaleTimeString('es-MX')}`;
             auRenderRows();
+            auRegResumen();
         } catch (e) {
             if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="text-danger text-center small py-3">Error: ${e.message}</td></tr>`;
         }
@@ -36184,10 +36445,12 @@ async function _conciSaveBulkEdits() {
                                 ${onlineBadge}
                                 ${isInactivo ? '<span class="badge bg-danger">BAJA</span>' : ''}
                             </div>
-                            <div class="text-muted small">${u.email || '—'}</div>
+                            <div class="text-muted small">${_auComoEntra(u)
+                                ? `Entra como <code class="au2-entra">${_auEsc(_auComoEntra(u))}</code>`
+                                : '—'}</div>
                             <div class="d-flex align-items-center gap-2 mt-1 flex-wrap">
                                 <span class="badge bg-${roleColor}" id="au-role-badge-${shortId}" style="font-size:.72rem">${roleLabel}</span>
-                                ${dirName ? `<span class="badge bg-light text-primary border" style="font-size:.7rem"><i class="fas fa-sitemap me-1"></i>${dirName}${subName ? ' / ' + subName : ''}</span>` : ''}
+                                ${dirName ? `<span class="badge bg-light text-primary border au2-area-badge" style="font-size:.7rem" title="${_auEsc(Object.values(perms.area_ruta || {}).filter(Boolean).join(' › '))}"><i class="fas fa-sitemap me-1"></i>${_auEsc(_auAreaTexto(perms) || (dirName + (subName ? ' / ' + subName : '')))}</span>` : ''}
                                 <span class="badge bg-${accessInfo.color} bg-opacity-10 text-${accessInfo.color} border" style="font-size:.7rem"><i class="fas fa-${accessInfo.icon} me-1"></i>${accessInfo.label}</span>
                                 ${appBadges}
                                 <span class="text-muted" style="font-size:.72rem"><i class="fas fa-clock me-1 opacity-50"></i>${lastLogin}</span>
@@ -36427,6 +36690,10 @@ async function _conciSaveBulkEdits() {
         const isNone   = selectedRaw.length === 0;
         const isAll    = !isNone && selectedRaw.length >= allSecs.length;
         const selected = isNone ? [AU_VIEWS_NONE] : (isAll ? [] : selectedRaw);
+        const rowU = _auRows.find(x => x.user_id === userId);
+        const yaTotal = rowU && auAccessInfo(rowU).type === 'full';
+        if (isAll && !yaTotal && !AU_ROLES_TOTALES.includes(String(rowU?.role || '').toLowerCase())
+            && !confirm('Vas a darle acceso a TODOS los módulos.\n\nVerá información de todas las áreas, datos personales incluidos. Normalmente basta con los módulos de su trabajo.\n\n¿Seguro que lo necesita?')) return;
         const appAccess = Array.from(document.querySelectorAll(`.auv-app-${shortId}:checked`)).map(cb => cb.dataset.app);
         // Niveles por módulo: solo para módulos marcados con override (≠ "Según rol").
         const checkedSet = new Set(selectedRaw);
@@ -36470,6 +36737,11 @@ async function _conciSaveBulkEdits() {
         const row = document.getElementById(`au-row-${shortId}`);
         // Guardar valor previo para revertir si falla
         const prevRole = _auRows.find(x => x.user_id === userId)?.role || (sel?.value);
+        if (AU_ROLES_TOTALES.includes(newRole) && !AU_ROLES_TOTALES.includes(prevRole)
+            && !confirm(`Vas a hacerlo ${AU_ROLE_LABELS[newRole] || newRole}.\n\nTendrá acceso a TODO: todos los módulos, datos personales incluidos, y podrá crear usuarios y cambiar permisos.\n\nDalo sólo a responsables del sistema. ¿Continuar?`)) {
+            if (sel) sel.value = prevRole;
+            return;
+        }
         if (sel) sel.disabled = true;
         if (st) st.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Cambiando rol…';
         try {
@@ -36535,57 +36807,32 @@ async function _conciSaveBulkEdits() {
         if (viewsBtn) { viewsBtn.classList.remove('active','btn-info'); viewsBtn.classList.add('btn-outline-info'); }
 
         const u = _auRows.find(x => x.user_id === userId);
-        const curDir = u?.permissions?.direccion_id    || '';
-        const curSub = u?.permissions?.subdireccion_id || '';
-        const curGer = u?.permissions?.gerencia_id     || '';
         panel.dataset.mode = 'area';
         panel.style.display = 'block';
-        panel.innerHTML = `<div class="border-top px-3 py-2 d-flex align-items-center gap-2 flex-wrap" style="background:#f0f7ff">
-            <i class="fas fa-sitemap text-primary"></i>
-            <select id="au-dir-${shortId}" class="form-select form-select-sm" style="max-width:190px"
-                onchange="auInlineSubdir('au-dir-${shortId}','au-subdir-${shortId}','au-ger-${shortId}')"></select>
-            <select id="au-subdir-${shortId}" class="form-select form-select-sm" style="max-width:190px" disabled
-                onchange="auInlineGerencia('au-subdir-${shortId}','au-ger-${shortId}')"></select>
-            <select id="au-ger-${shortId}" class="form-select form-select-sm" style="max-width:190px" disabled></select>
-            <button class="btn btn-primary btn-sm py-0 px-3 fw-semibold" onclick="auSaveArea('${userId}','${shortId}')">
-                <i class="fas fa-save me-1"></i>Guardar
-            </button>
-            <button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="auToggleAreaEdit('${userId}','${shortId}')">Cancelar</button>
+        const px = `au-area-${shortId}`;
+        const campo = (k, ph) => `<div class="au2-area-campo"><select id="${px}-${k}" class="form-select form-select-sm" aria-label="${ph}"
+                onchange="auAreaCambio('${px}','${k}')"></select></div>`;
+        panel.innerHTML = `<div class="au2-area-inline">
+            <div class="au2-area-inline-t"><i class="fas fa-sitemap"></i>¿Dónde trabaja?</div>
+            <div class="au2-area-grid">${campo('dir', 'Dirección')}${campo('sub', 'Subdirección')}${campo('ger', 'Gerencia')}${campo('coord', 'Coordinación')}</div>
+            <div class="d-flex gap-2 justify-content-end mt-2">
+                <button class="au2-btn" onclick="auToggleAreaEdit('${userId}','${shortId}')">Cancelar</button>
+                <button class="au2-btn is-pri" onclick="auSaveArea('${userId}','${shortId}')"><i class="fas fa-save"></i>Guardar área</button>
+            </div>
         </div>`;
-        _auPopulateDirSelect(`au-dir-${shortId}`, curDir);
-        _auPopulateSubdirSelect(`au-subdir-${shortId}`, curDir, curSub);
-        _auPopulateGerenciaSelect(`au-ger-${shortId}`, curSub, curGer);
-    };
-
-    window.auInlineSubdir = function (dirId, subId, gerId) {
-        const parentId = document.getElementById(dirId)?.value || '';
-        _auPopulateSubdirSelect(subId, parentId);
-        if (gerId) _auPopulateGerenciaSelect(gerId, ''); // reset gerencia al cambiar dir
-    };
-
-    window.auInlineGerencia = function (subId, gerId) {
-        const parentId = document.getElementById(subId)?.value || '';
-        _auPopulateGerenciaSelect(gerId, parentId);
+        _auAreaPintar(px, _auAreaValores(u?.permissions));
     };
 
     window.auSaveArea = async function (userId, shortId) {
-        const dirId      = document.getElementById(`au-dir-${shortId}`)?.value || '';
-        const subdirId   = document.getElementById(`au-subdir-${shortId}`)?.value || '';
-        const gerenciaId = document.getElementById(`au-ger-${shortId}`)?.value || '';
+        const area = _auAreaLeer(`au-area-${shortId}`);
         const st = document.getElementById('au-status');
         if (st) st.textContent = 'Guardando área…';
         try {
-            // Derivar la clave del área (la más específica: gerencia > subdir > dir)
-            const areaId    = gerenciaId || subdirId || dirId;
-            const areaEntry = areaId ? _auAreas.find(a => a.id === areaId) : null;
-            const areaClave = areaEntry?.clave || null;
-
             const { data: ur } = await window.supabaseClient
                 .from('user_roles').select('permissions').eq('user_id', userId).single();
-            const perms = { ...(ur?.permissions || {}), direccion_id: dirId, subdireccion_id: subdirId };
-            if (gerenciaId) perms.gerencia_id = gerenciaId; else delete perms.gerencia_id;
-            // Guardar clave para que el módulo de Agenda pueda leerla directamente
-            if (areaClave) perms.area = areaClave; else delete perms.area;
+            // ids de «areas», ruta del catálogo y la clave (la Agenda lee permissions.area).
+            const perms = _auAreaPermisos(ur?.permissions, area);
+            const areaClave = perms.area || null;
             const { data: res, error } = await window.supabaseClient
                 .rpc('admin_update_user_permissions', { p_user_id: userId, p_permissions: perms });
             if (error) throw error;
@@ -36595,7 +36842,7 @@ async function _conciSaveBulkEdits() {
             if (u) u.permissions = perms;
             const panel = document.getElementById(`au-panel-${shortId}`);
             if (panel) { panel.style.display = 'none'; panel.dataset.mode = ''; }
-            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Área asignada${areaClave ? `: <strong>${areaClave}</strong>` : ''}.</span>`;
+            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Área asignada${area.dirId ? `: <strong>${_auEsc(area.nombre)}</strong>` : ''}.</span>`;
             auRenderRows();
         } catch (e) {
             if (st) st.textContent = '❌ ' + e.message;
@@ -36648,65 +36895,315 @@ async function _conciSaveBulkEdits() {
         }
     };
 
-    // ── Selector de vistas en formulario de creación ──────────────────────
+    // ── Alta de usuario en 4 pasos ────────────────────────────────────────
+    // Paso 3: roles como tarjetas. Los tres comunes a la vista; el resto
+    // (Director General, especiales y administración) plegado.
+    const AU_REG_ROLES = [
+        { v: 'lector',     ico: 'eye',          t: 'Lector',     d: 'Sólo consulta. No cambia nada.', tag: 'Recomendado para empezar' },
+        { v: 'capturista', ico: 'pen-to-square', t: 'Capturista', d: 'Agrega registros nuevos; no edita ni borra.' },
+        { v: 'editor',     ico: 'pen',          t: 'Editor',     d: 'Agrega, corrige y borra en sus módulos.' },
+    ];
+    const AU_REG_ROLES_MAS = [
+        { v: 'director_general', ico: 'medal',          t: 'Director General', d: 'Sólo consulta, vista de Dirección General.' },
+        { v: 'colab_editor',     ico: 'clipboard-list', t: 'Colab Editor',     d: 'Edita el módulo de Colaboradores.' },
+        { v: 'colab_viewer',     ico: 'users',          t: 'Colab Viewer',     d: 'Consulta el módulo de Colaboradores.' },
+        { v: 'control_fauna',    ico: 'crow',           t: 'Control Fauna',    d: 'Rol especial de Control de Fauna.' },
+        { v: 'servicio_medico',  ico: 'kit-medical',    t: 'Serv. Médico',     d: 'Rol especial de Servicio Médico.' },
+        { v: 'admin',            ico: 'key',            t: 'Admin',            d: 'Acceso total y administra usuarios.', riesgo: true },
+        { v: 'superadmin',       ico: 'shield-halved',  t: 'Super Admin',      d: 'Acceso total sin restricciones.', riesgo: true },
+    ];
+    const AU_ROLES_TOTALES = ['admin', 'superadmin'];
+    window.auRegUsuarioTocado = false;
+
+    const _auEsc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const _auNorm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+    // Usuario tal cual se escribe en el inicio de sesión: minúsculas, sin
+    // acentos ni espacios, sólo letras, números, punto, guion y guion bajo.
+    // El login convierte lo que escriben a esta misma forma y le agrega
+    // @aifa.operaciones, así que lo que se ve aquí es exactamente con lo que entra.
+    // Si se escribe un correo completo se respeta (sólo en minúsculas).
+    function _auUsuarioLogin(raw) {
+        const t = String(raw || '').trim();
+        if (t.includes('@')) return t.toLowerCase().replace(/\s+/g, '');
+        return _auNorm(t).replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '').replace(/\.{2,}/g, '.');
+    }
+    // Lo mismo que hace el inicio de sesión con lo que se escribe (script.js · login).
+    function _auEmailLogin(usuario) {
+        if (usuario.includes('@')) return usuario;
+        return `${usuario.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '.')}@aifa.operaciones`;
+    }
+    // Cómo entra un usuario que ya existe: «jose.perez» o su correo.
+    function _auComoEntra(u) {
+        const e = String(u?.email || '').toLowerCase();
+        return e.endsWith('@aifa.operaciones') ? e.slice(0, -'@aifa.operaciones'.length) : e;
+    }
+
+    // Mientras escriben el usuario: se deja en su forma de inicio de sesión y se muestra.
+    window.auRegUsuarioEscrito = function (inp) {
+        if (!inp) return;
+        const limpio = _auUsuarioLogin(inp.value).replace(/^\./, '');
+        if (inp.value !== limpio) {
+            const fin = inp.selectionStart === inp.value.length;
+            inp.value = limpio;
+            if (fin) try { inp.setSelectionRange(limpio.length, limpio.length); } catch (_) {}
+        }
+        window.auRegUsuarioTocado = !!limpio;
+        auRegMostrarLogin();
+        auRegResumen();
+    };
+    function auRegMostrarLogin() {
+        const caja = document.getElementById('au-reg-login');
+        if (!caja) return;
+        const u = _auUsuarioLogin(document.getElementById('au-reg-username')?.value).replace(/\.$/, '');
+        caja.innerHTML = u
+            ? `<i class="fas fa-right-to-bracket"></i><span>En la pantalla de inicio escribirá <b>exactamente</b>: <code>${_auEsc(u)}</code></span>`
+            : `<i class="fas fa-circle-info"></i><span>Sin acentos, sin mayúsculas y sin espacios: así se escribe al entrar.</span>`;
+        caja.classList.toggle('is-listo', !!u);
+    }
+    window.auRegMostrarLogin = auRegMostrarLogin;
+
+    function _auRolCard(r, actual) {
+        return `<label class="au2-rol${r.v === actual ? ' is-on' : ''}${r.riesgo ? ' is-riesgo' : ''}" data-rol="${r.v}">
+            <input type="radio" name="au-reg-rol" value="${r.v}" ${r.v === actual ? 'checked' : ''} onchange="auRegElegirRol('${r.v}')">
+            <span class="au2-rol-ico"><i class="fas fa-${r.ico}"></i></span>
+            <span class="au2-rol-t"><b>${r.t}</b><small>${r.d}</small>${r.tag ? `<em>${r.tag}</em>` : ''}${r.riesgo ? '<em class="is-riesgo">Acceso total</em>' : ''}</span>
+        </label>`;
+    }
+    function auRegPintarRoles() {
+        const actual = document.getElementById('au-reg-role')?.value || 'lector';
+        const a = document.getElementById('au-reg-roles');
+        const b = document.getElementById('au-reg-roles-mas');
+        if (a) a.innerHTML = AU_REG_ROLES.map(r => _auRolCard(r, actual)).join('');
+        if (b) b.innerHTML = AU_REG_ROLES_MAS.map(r => _auRolCard(r, actual)).join('');
+    }
+    window.auRegElegirRol = function (rol) {
+        const inp = document.getElementById('au-reg-role');
+        if (inp) inp.value = rol;
+        document.querySelectorAll('.au2-rol').forEach(el => {
+            const on = el.dataset.rol === rol;
+            el.classList.toggle('is-on', on);
+            const radio = el.querySelector('input');
+            if (radio) radio.checked = on;
+        });
+        const total = AU_ROLES_TOTALES.includes(rol);
+        const aviso = document.getElementById('au-reg-role-aviso');
+        if (aviso) aviso.innerHTML = total ? `<div class="au2-alerta is-danger">
+                <i class="fas fa-triangle-exclamation"></i>
+                <div><b>${rol === 'superadmin' ? 'Super Admin' : 'Admin'} tiene acceso a TODO</b>: ve y modifica todos los módulos, datos personales incluidos, y puede crear usuarios y cambiar permisos.
+                    Dalo sólo a los responsables del sistema.
+                    <label class="form-check mt-2 mb-0"><input class="form-check-input" type="checkbox" id="au-reg-admin-ok" onchange="auRegResumen()">
+                    <span class="form-check-label">Confirmo que esta persona es responsable del sistema y necesita acceso total.</span></label></div></div>`
+            : rol === 'editor' ? `<div class="au2-alerta is-info"><i class="fas fa-circle-info"></i><div>El editor puede <b>borrar</b> información en los módulos que le marques. Si sólo va a capturar, usa <b>Capturista</b>.</div></div>`
+            : '';
+        // Un administrador ve todos los módulos: el paso 4 no aplica.
+        const p4 = document.getElementById('au-reg-paso4');
+        if (p4) p4.classList.toggle('d-none', total);
+        let nota = document.getElementById('au-reg-paso4-nota');
+        if (total && !nota && p4) {
+            p4.insertAdjacentHTML('afterend', '<div id="au-reg-paso4-nota" class="au2-alerta is-warn"><i class="fas fa-lock-open"></i><div>Con este rol ve <b>todos los módulos</b>; no se eligen. Si sólo necesita algunos, regresa al paso 3 y elige otro rol.</div></div>');
+        } else if (!total && nota) nota.remove();
+        auRegResumen();
+    };
+
+    // Usuario sugerido del nombre: «Juan Pérez García» → juan.perez (sin repetir).
+    window.auRegSugerirUsuario = function () {
+        if (window.auRegUsuarioTocado) return;
+        const nombre = document.getElementById('au-reg-fullname')?.value || '';
+        const inp = document.getElementById('au-reg-username');
+        if (!inp) return;
+        const partes = _auNorm(nombre).replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+        if (!partes.length) { inp.value = ''; auRegMostrarLogin(); return; }
+        const base = partes.length > 1 ? `${partes[0]}.${partes[1]}` : partes[0];
+        const usados = new Set(_auRows.flatMap(u => [_auUsuarioLogin(u.username), _auComoEntra(u)]).filter(Boolean));
+        let sug = base;
+        if (usados.has(sug) && partes[2]) sug = `${partes[0]}.${partes[1]}.${partes[2]}`;
+        for (let n = 2; usados.has(sug); n++) sug = base + n;
+        inp.value = _auUsuarioLogin(sug);
+        auRegMostrarLogin();
+    };
+
+    function _auUsuarioExiste(username) {
+        const u = _auUsuarioLogin(username);
+        if (!u) return null;
+        const email = _auEmailLogin(u);
+        return _auRows.find(r => String(r.email || '').toLowerCase() === email || _auComoEntra(r) === u
+            || (!u.includes('@') && _auUsuarioLogin(r.username) === u)) || null;
+    }
+
+    // Paso 4: casillas por grupo, todas SIN marcar al empezar.
     window.auRegViewsToggle = function () {
-        const mode = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'all';
+        const mode = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
         const box  = document.getElementById('au-reg-views-box');
         if (!box) return;
-        if (mode === 'manual') {
-            box.classList.remove('d-none');
-            const grid = document.getElementById('au-reg-views-grid');
-            if (grid && !grid.querySelector('input')) {
-                grid.innerHTML = AU_SUBDIRECCIONES.filter(sd => sd.sections.length).map(sd => {
-                    return `<div class="col-12 col-lg-6">
-                        <div class="border rounded-3 h-100" style="border-color:${sd.color}55 !important;overflow:hidden">
-                            <div class="d-flex align-items-center gap-2 px-2 py-2 m-0" style="background:${sd.color}12;border-bottom:1px solid ${sd.color}22">
+        document.getElementById('au-reg-modo-manual')?.classList.toggle('is-on', mode === 'manual');
+        document.getElementById('au-reg-modo-all')?.classList.toggle('is-on', mode === 'all');
+        const grid = document.getElementById('au-reg-views-grid');
+        if (grid && !grid.querySelector('input')) {
+            grid.innerHTML = AU_SUBDIRECCIONES.filter(sd => sd.sections.length).map(sd => `<div class="col-12 col-lg-6">
+                <div class="au2-grupo" style="--c:${sd.color}">
+                    <div class="au2-grupo-h">
+                        <label class="d-flex align-items-center gap-2 m-0 flex-grow-1" style="cursor:pointer;min-width:0">
+                            <input type="checkbox" class="form-check-input mt-0 au-reg-grp" data-grp="${sd.key}"
+                                onchange="auRegToggleGroup('${sd.key}',this.checked);auRegResumen()">
+                            <span class="au2-grupo-ico"><i class="fas fa-${sd.icon}"></i></span>
+                            <span class="fw-semibold small text-truncate" style="color:${sd.color}" title="${_auEsc(sd.desc || '')}">${sd.short}</span>
+                        </label>
+                        ${auGroupLevelSelect('au-reg-grplvl', sd.key, '', `auRegSetGroupLevel('${sd.key}',this.value)`)}
+                    </div>
+                    <div class="row g-1 px-2 py-2 m-0">
+                        ${sd.sections.map(sec => `<div class="col-12 col-md-6">
+                            <div class="au2-mod">
                                 <label class="d-flex align-items-center gap-2 m-0 flex-grow-1" style="cursor:pointer;min-width:0">
-                                    <input type="checkbox" class="form-check-input mt-0 au-reg-grp" data-grp="${sd.key}" checked
-                                        onchange="auRegToggleGroup('${sd.key}',this.checked)" style="cursor:pointer">
-                                    <span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0" style="width:26px;height:26px;background:${sd.color}1f;color:${sd.color}">
-                                        <i class="fas fa-${sd.icon}" style="font-size:.75rem"></i>
-                                    </span>
-                                    <span class="fw-semibold small" style="color:${sd.color}">${sd.short}</span>
+                                    <input type="checkbox" class="form-check-input mt-0 au-reg-sec" data-grp="${sd.key}" value="${sec}"
+                                        onchange="auRegSyncGroup('${sd.key}');auRegResumen()">
+                                    <span class="small text-truncate">${auSectionLabel(sec)}</span>
                                 </label>
-                                <span class="badge rounded-pill" style="background:${sd.color}26;color:${sd.color};font-weight:600;font-size:.62rem">${sd.sections.length} mód.</span>
-                                ${auGroupLevelSelect('au-reg-grplvl', sd.key, '', `auRegSetGroupLevel('${sd.key}',this.value)`)}
+                                ${auLevelSelect('au-reg-lvl', sec, '', sd.key)}
                             </div>
-                            <div class="row g-1 px-2 py-2 m-0">
-                                ${sd.sections.map(sec => `<div class="col-12 col-md-6">
-                                    <div class="d-flex align-items-center gap-2 px-2 py-1 rounded">
-                                        <label class="d-flex align-items-center gap-2 m-0 flex-grow-1" style="cursor:pointer;min-width:0">
-                                            <input type="checkbox" class="form-check-input mt-0 au-reg-sec" data-grp="${sd.key}" value="${sec}" checked
-                                                onchange="auRegSyncGroup('${sd.key}')" style="cursor:pointer">
-                                            <span class="small text-truncate">${auSectionLabel(sec)}</span>
-                                        </label>
-                                        ${auLevelSelect('au-reg-lvl', sec, '', sd.key)}
-                                    </div>
-                                </div>`).join('')}
-                            </div>
-                        </div>
-                    </div>`;
-                }).join('');
-            }
-        } else {
-            box.classList.add('d-none');
+                        </div>`).join('')}
+                    </div>
+                </div>
+            </div>`).join('');
         }
+        const perf = document.getElementById('au-reg-perfiles');
+        if (perf && !perf.children.length) {
+            perf.innerHTML = AU_SYSTEM_PROFILES.filter(p => p.key !== 'all').map(p =>
+                `<button type="button" class="au2-chip" onclick="auRegApplySystemProfile('${p.key}')"><i class="fas fa-${p.icon} me-1"></i>${p.label}</button>`).join('');
+        }
+        box.classList.toggle('d-none', mode !== 'manual');
+        const aviso = document.getElementById('au-reg-full-aviso');
+        if (aviso) aviso.innerHTML = mode === 'all' ? `<div class="au2-alerta is-danger">
+                <i class="fas fa-triangle-exclamation"></i>
+                <div><b>No se recomienda dar acceso a todos los módulos.</b> Verá información de todas las áreas (datos personales incluidos) y, según su rol, podrá modificarla.
+                    Si sólo necesita algunos, elige <b>«Elegir sus módulos»</b>.
+                    <label class="form-check mt-2 mb-0"><input class="form-check-input" type="checkbox" id="au-reg-full-ok" onchange="auRegResumen()">
+                    <span class="form-check-label">Confirmo que su trabajo requiere ver todos los módulos.</span></label></div></div>` : '';
+        auRegResumen();
     };
 
     window.auRegApplySystemProfile = function (profileKey) {
-        const allRadio = document.getElementById('au-reg-vmode-all');
         const manualRadio = document.getElementById('au-reg-vmode-manual');
-        const profile = AU_SYSTEM_PROFILES.find(p => p.key === profileKey);
-        if (profileKey === 'all') {
-            if (allRadio) allRadio.checked = true;
-            auRegViewsToggle();
-            return;
-        }
         if (manualRadio) manualRadio.checked = true;
         auRegViewsToggle();
+        const profile = AU_SYSTEM_PROFILES.find(p => p.key === profileKey);
         const selected = new Set(profile?.sections || []);
         document.querySelectorAll('#au-reg-views-grid .au-reg-sec').forEach(cb => { cb.checked = selected.has(cb.value); });
         AU_SUBDIRECCIONES.filter(sd => sd.sections.length).forEach(sd => auRegSyncGroup(sd.key));
+        auRegResumen();
+    };
+
+    // Resumen en vivo de lo que se va a crear y qué tanto acceso lleva.
+    function _auRegEstado() {
+        const val = id => (document.getElementById(id)?.value || '').trim();
+        const rol = val('au-reg-role') || 'lector';
+        const modo = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
+        const marcados = Array.from(document.querySelectorAll('#au-reg-views-grid .au-reg-sec:checked')).map(cb => cb.value);
+        const todos = auAllSelectableSections();
+        const total = AU_ROLES_TOTALES.includes(rol) || modo === 'all' || (marcados.length && marcados.length >= todos.length);
+        const areaSel = _auAreaLeer('au-reg');
+        const area = areaSel.dirId ? areaSel : null;
+        const faltan = [];
+        if (!val('au-reg-fullname')) faltan.push('nombre');
+        if (!val('au-reg-username')) faltan.push('usuario');
+        if ((document.getElementById('au-reg-password')?.value || '').length < 8) faltan.push('contraseña (8+ caracteres)');
+        if (!AU_ROLES_TOTALES.includes(rol) && modo === 'manual' && !marcados.length) faltan.push('al menos un módulo');
+        if (AU_ROLES_TOTALES.includes(rol) && !document.getElementById('au-reg-admin-ok')?.checked) faltan.push('confirmar el acceso de administrador');
+        if (!AU_ROLES_TOTALES.includes(rol) && modo === 'all' && !document.getElementById('au-reg-full-ok')?.checked) faltan.push('confirmar el acceso a todos los módulos');
+        return { rol, modo, marcados, todos, total, area, faltan, nombre: val('au-reg-fullname'), usuario: val('au-reg-username') };
+    }
+    window.auRegResumen = function () {
+        const box = document.getElementById('au-reg-resumen');
+        const e = _auRegEstado();
+        const conteo = document.getElementById('au-reg-conteo');
+        if (conteo) conteo.textContent = `${e.marcados.length} ${e.marcados.length === 1 ? 'módulo marcado' : 'módulos marcados'}`;
+        if (!box) return;
+        const amplio = !e.total && e.marcados.length > e.todos.length * 0.6;
+        const nivel = e.total ? ['is-total', 'fa-triangle-exclamation', 'Acceso total']
+            : amplio ? ['is-amplio', 'fa-circle-exclamation', 'Acceso amplio']
+            : ['is-min', 'fa-shield-halved', 'Acceso mínimo'];
+        const mods = AU_ROLES_TOTALES.includes(e.rol) || e.modo === 'all' ? 'todos los módulos'
+            : e.marcados.length ? `${e.marcados.length} ${e.marcados.length === 1 ? 'módulo' : 'módulos'}: ${e.marcados.slice(0, 3).map(auSectionLabel).join(', ')}${e.marcados.length > 3 ? '…' : ''}`
+            : 'sin módulos todavía';
+        const existe = _auUsuarioExiste(e.usuario);
+        box.innerHTML = `<span class="au2-nivel ${nivel[0]}"><i class="fas ${nivel[1]}"></i>${nivel[2]}</span>
+            <span class="au2-resumen-t"><b>${_auEsc(e.nombre || 'Nuevo usuario')}</b>${e.usuario ? ` · entra como <code>${_auEsc(e.usuario)}</code>` : ''}
+                · ${_auEsc(AU_ROLE_LABELS[e.rol] || e.rol)}${e.area ? ` · ${_auEsc(e.area.nombre)}` : ''} · ${_auEsc(mods)}
+                ${existe ? `<br><span class="text-danger"><i class="fas fa-circle-xmark me-1"></i>Ya existe un usuario «${_auEsc(e.usuario)}» (${_auEsc(existe.full_name || existe.email || '')}${existe.permissions?.estado === 'INACTIVO' ? ', dado de baja: puedes reactivarlo' : ''}).</span>` : ''}
+                ${e.faltan.length ? `<br><span class="au2-faltan">Falta: ${e.faltan.join(' · ')}</span>` : ''}</span>`;
+        const btn = document.getElementById('au-reg-crear');
+        if (btn) btn.classList.toggle('is-listo', !e.faltan.length && !existe);
+    };
+
+    window.auRegLimpiar = function () {
+        ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        window.auRegUsuarioTocado = false;
+        auRegMostrarLogin();
+        const pw = document.getElementById('au-reg-password'); if (pw) pw.type = 'password';
+        const eye = document.getElementById('au-pwd-eye'); if (eye) eye.className = 'fas fa-eye';
+        const hint = document.getElementById('au-pwd-hint'); if (hint) { hint.classList.add('d-none'); hint.textContent = ''; }
+        const forzar = document.getElementById('au-reg-forzar'); if (forzar) forzar.checked = true;
+        _auAreaPintar('au-reg', { dir: '', sub: '', ger: '', coord: '' });
+        const manual = document.getElementById('au-reg-vmode-manual'); if (manual) manual.checked = true;
+        auRegViewsSelectAll(false);
+        document.querySelectorAll('#au-reg-views-grid .au-reg-lvl, #au-reg-views-grid .au-reg-grplvl').forEach(s => { s.value = ''; });
+        const mas = document.getElementById('au-reg-mas-roles'); if (mas) mas.open = false;
+        auRegElegirRol('lector');
+        auRegViewsToggle();
+    };
+
+    // Deja listo el formulario (roles, casillas, resumen). Se llama al cargar el panel.
+    function auRegPreparar() {
+        if (!document.getElementById('au-reg-roles')) return;
+        if (!document.querySelector('#au-reg-roles .au2-rol')) auRegPintarRoles();
+        auRegViewsToggle();
+        auRegResumen();
+    }
+    window.auRegPreparar = auRegPreparar;
+
+    window.auAbrirAlta = function () {
+        const tab = document.getElementById('au-tab-usuarios');
+        if (tab && window.bootstrap?.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        auRegPreparar();
+        const col = document.getElementById('au-new-collapse');
+        if (col && !col.classList.contains('show')) {
+            if (window.bootstrap?.Collapse) window.bootstrap.Collapse.getOrCreateInstance(col, { toggle: false }).show();
+            else col.classList.add('show');
+            document.querySelector('[data-bs-target="#au-new-collapse"]')?.classList.remove('collapsed');
+        }
+        setTimeout(() => {
+            document.getElementById('au-alta')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+            document.getElementById('au-reg-fullname')?.focus();
+        }, 250);
+    };
+
+    window.auAbrirAyuda = function (tema) {
+        const tab = document.getElementById('au-tab-ayuda');
+        if (tab && window.bootstrap?.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        if (tema === 'alta') setTimeout(() => document.querySelector('#au-pane-ayuda .au2-ay-pasos')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 200);
+    };
+
+    window.auAyudaFiltrar = function (q) {
+        const partes = _auNorm(q).split(/\s+/).filter(Boolean);
+        let n = 0;
+        document.querySelectorAll('#au-ay-lista .au2-faq').forEach(d => {
+            const ok = partes.every(p => _auNorm(d.textContent + ' ' + (d.dataset.tema || '')).includes(p));
+            d.hidden = !ok;
+            if (ok) n++;
+            d.open = Boolean(partes.length && ok && n <= 2);
+        });
+        const nada = document.getElementById('au-ay-nada');
+        if (nada) nada.style.display = n ? 'none' : 'block';
+    };
+
+    // Las tarjetas de arriba filtran la lista (estado y tipo de acceso).
+    window.auVerFiltro = function (estado, acceso) {
+        const tab = document.getElementById('au-tab-usuarios');
+        if (tab && window.bootstrap?.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        const sel = document.getElementById('au-access-filter');
+        if (sel) sel.value = acceso || 'all';
+        auSetFilter(estado || 'all');
+        setTimeout(() => document.getElementById('au-search')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 150);
     };
 
     window.auRegToggleGroup = function (grpKey, checked) {
@@ -36793,15 +37290,17 @@ async function _conciSaveBulkEdits() {
 
     // ── Crear nuevo usuario ───────────────────────────────────────────────
     window.auCreateUser = async function () {
-        const username   = document.getElementById('au-reg-username')?.value.trim() || '';
+        // Exactamente lo que escribirá en el inicio de sesión.
+        const username   = _auUsuarioLogin(document.getElementById('au-reg-username')?.value).replace(/^\.+|\.+$/g, '');
         const password   = document.getElementById('au-reg-password')?.value || '';
         const fullName   = document.getElementById('au-reg-fullname')?.value.trim() || '';
         const emailInput = document.getElementById('au-reg-email')?.value.trim() || '';
-        const role       = document.getElementById('au-reg-role')?.value || 'viewer';
-        const dirId      = document.getElementById('au-reg-dir')?.value || '';
-        const subdirId   = document.getElementById('au-reg-subdir')?.value || '';
-        const gerenciaId = document.getElementById('au-reg-gerencia')?.value || '';
-        const viewMode   = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'all';
+        const role       = document.getElementById('au-reg-role')?.value || 'lector';
+        const areaSel    = _auAreaLeer('au-reg');
+        const dirId      = areaSel.dirId;
+        const subdirId   = areaSel.subId;
+        const esAdmin    = AU_ROLES_TOTALES.includes(role);
+        const viewMode   = esAdmin ? 'all' : (document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual');
         const selectedSecs = viewMode === 'manual'
             ? Array.from(document.querySelectorAll('#au-reg-views-grid .au-reg-sec:checked')).map(cb => cb.value)
             : [];
@@ -36824,11 +37323,19 @@ async function _conciSaveBulkEdits() {
         }
         const msgEl      = document.getElementById('au-reg-msg');
 
-        if (!username || !password) {
-            if (msgEl) msgEl.innerHTML = '<span class="text-danger"><i class="fas fa-exclamation-circle me-1"></i>Usuario y contraseña son obligatorios.</span>';
-            return;
-        }
-        if (msgEl) msgEl.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Creando usuario…';
+        const forzarCambio = document.getElementById('au-reg-forzar')?.checked !== false;
+        const _falla = t => { if (msgEl) msgEl.innerHTML = `<div class="au2-alerta is-danger"><i class="fas fa-circle-exclamation"></i><div>${t}</div></div>`; };
+        if (!fullName) { _falla('Escribe su <b>nombre completo</b>.'); document.getElementById('au-reg-fullname')?.focus(); return; }
+        if (!username) { _falla('Falta el <b>usuario</b> con el que va a entrar.'); document.getElementById('au-reg-username')?.focus(); return; }
+        if (password.length < 8) { _falla('La contraseña debe tener al menos <b>8 caracteres</b>. Usa <b>Generar</b> para una segura.'); document.getElementById('au-reg-password')?.focus(); return; }
+        const repetido = _auUsuarioExiste(username);
+        if (repetido) { _falla(`Ya existe el usuario <b>${_auEsc(username)}</b>${repetido.permissions?.estado === 'INACTIVO' ? ' y está dado de baja: búscalo en la lista y <b>Reactívalo</b>' : ''}.`); return; }
+        if (viewMode === 'manual' && selectedSecs.length === 0) { _falla('Marca <b>al menos un módulo</b> en el paso 4 (o usa un atajo).'); return; }
+        if (esAdmin && !document.getElementById('au-reg-admin-ok')?.checked) { _falla('Confirma en el paso 3 que esta persona <b>necesita acceso total</b> de administrador.'); return; }
+        if (!esAdmin && viewMode === 'all' && !document.getElementById('au-reg-full-ok')?.checked) { _falla('Confirma en el paso 4 que su trabajo <b>requiere todos los módulos</b>, o elige sólo sus módulos.'); return; }
+        const btnCrear = document.getElementById('au-reg-crear');
+        if (btnCrear) btnCrear.disabled = true;
+        if (msgEl) msgEl.innerHTML = '<div class="au2-alerta is-info"><span class="spinner-border spinner-border-sm"></span><div>Creando usuario…</div></div>';
 
         try {
             // ── Guardar sesión del admin ANTES de signUp ─────────────────────
@@ -36840,12 +37347,8 @@ async function _conciSaveBulkEdits() {
                 adminSession = sd?.session || null;
             } catch (_) {}
 
-            let authEmail = username;
-            if (!authEmail.includes('@')) {
-                const normalized = username.toLowerCase()
-                    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '.');
-                authEmail = `${normalized}@aifa.operaciones`;
-            }
+            // Mismo correo que arma el inicio de sesión con lo que escriben.
+            const authEmail = _auEmailLogin(username);
             const { data, error } = await window.supabaseClient.auth.signUp({
                 email: authEmail,
                 password,
@@ -36887,46 +37390,61 @@ async function _conciSaveBulkEdits() {
             });
             if (appAccessError) throw appAccessError;
 
-            // Guardar clave de área en permissions.area
-            const areaId    = gerenciaId || subdirId || dirId;
-            const areaEntry = areaId ? _auAreas.find(a => a.id === areaId) : null;
-            if (areaEntry?.clave) {
-                const { data: ur2 } = await window.supabaseClient
-                    .from('user_roles').select('permissions').eq('user_id', userId).maybeSingle();
-                const updatedPerms = { ...(ur2?.permissions || {}), area: areaEntry.clave };
-                await window.supabaseClient
-                    .from('user_roles').update({ permissions: updatedPerms }).eq('user_id', userId);
-            }
-
             // Guardar aplicaciones externas explícitas junto con las vistas.
             const appAccess = viewMode !== 'manual'
                 ? AU_APP_REGISTRY.map(app => app.key)
                 : AU_APP_REGISTRY.filter(app => selectedSecs.includes(app.section)).map(app => app.key);
             const { data: urApps } = await window.supabaseClient
                 .from('user_roles').select('permissions').eq('user_id', userId).maybeSingle();
+            const extra = { app_access: appAccess };
+            // Área: ids de «areas», ruta del catálogo y clave (la Agenda lee permissions.area).
+            const conArea = _auAreaPermisos({}, areaSel);
+            // Al entrar por primera vez se le pide su propia contraseña.
+            if (forzarCambio) extra.must_change_password = true;
             await window.supabaseClient.from('user_roles').update({
-                permissions: { ...(urApps?.permissions || {}), app_access: appAccess }
+                permissions: { ...(urApps?.permissions || {}), ...conArea, ...extra }
             }).eq('user_id', userId);
+            // El inicio de sesión lee OPERACIONES primero: copiar ahí área y aplicaciones.
+            let avisoSync = '';
+            try { await auSincronizarOperaciones(userId); } catch (se) { avisoSync = se.message; }
 
-            if (msgEl) msgEl.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Usuario <strong>${username}</strong> creado con rol <strong>${role}</strong>.</span>`;
-            // Limpiar formulario
-            const vModeAll = document.getElementById('au-reg-vmode-all');
-            if (vModeAll) { vModeAll.checked = true; const vBox = document.getElementById('au-reg-views-box'); if (vBox) vBox.classList.add('d-none'); }
-            ['au-reg-username','au-reg-password','au-reg-fullname','au-reg-email'].forEach(id => {
-                const el = document.getElementById(id); if (el) el.value = '';
-            });
-            const hint = document.getElementById('au-pwd-hint');
-            if (hint) hint.classList.add('d-none');
-            const dirSel = document.getElementById('au-reg-dir');
-            if (dirSel) dirSel.value = '';
-            const subSel = document.getElementById('au-reg-subdir');
-            if (subSel) { subSel.innerHTML = '<option value="">— Subdir —</option>'; subSel.disabled = true; }
-            const gerSel = document.getElementById('au-reg-gerencia');
-            if (gerSel) { gerSel.innerHTML = '<option value="">— Gerencia —</option>'; gerSel.disabled = true; }
+            const modsTxt = esAdmin || viewMode !== 'manual' ? 'todos los módulos'
+                : `${selectedSecs.length} ${selectedSecs.length === 1 ? 'módulo' : 'módulos'}`;
+            window._auUltimasCred = { nombre: fullName, usuario: username, password };
+            if (msgEl) msgEl.innerHTML = `<div class="au2-listo" id="au-reg-listo">
+                <span class="au2-listo-ico"><i class="fas fa-check"></i></span>
+                <div class="flex-grow-1">
+                    <b>${_auEsc(fullName)} ya tiene acceso</b>
+                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}</div>
+                    <div class="au2-cred"><span>Usuario <code>${_auEsc(username)}</code></span><span>Contraseña <code>${_auEsc(password)}</code></span>
+                        <button type="button" class="au2-btn" onclick="auCopiarCredenciales(this)"><i class="far fa-copy"></i>Copiar datos</button></div>
+                    <div class="small">Entrégaselos en persona o por correo institucional, no en grupos de chat.${forzarCambio ? ' Al entrar se le pedirá crear su propia contraseña.' : ''}</div>
+                    ${avisoSync ? `<div class="small text-danger mt-1"><i class="fas fa-triangle-exclamation me-1"></i>${_auEsc(avisoSync)}</div>` : ''}
+                </div>
+                <button type="button" class="au2-btn" onclick="document.getElementById('au-reg-msg').innerHTML='';document.getElementById('au-reg-fullname')?.focus()"><i class="fas fa-user-plus"></i>Dar de alta a otro</button>
+            </div>`;
+            auRegLimpiar();
             setTimeout(() => adminUsersLoad(), 900);
         } catch (e) {
-            let hint = e.message?.includes('already registered') ? ' (ya existe)' : '';
-            if (msgEl) msgEl.innerHTML = `<span class="text-danger"><i class="fas fa-times me-1"></i>Error: ${e.message}${hint}</span>`;
+            const yaExiste = /already registered|already been registered|ya existe/i.test(e.message || '');
+            if (msgEl) msgEl.innerHTML = `<div class="au2-alerta is-danger"><i class="fas fa-circle-xmark"></i><div>${yaExiste
+                ? `Ya existe una cuenta con el usuario <b>${_auEsc(username)}</b>. Búscalo en la lista (también entre los dados de baja) o usa otro usuario.`
+                : 'No se pudo crear: ' + _auEsc(e.message)}</div></div>`;
+        } finally {
+            if (btnCrear) btnCrear.disabled = false;
+        }
+    };
+
+    window.auCopiarCredenciales = async function (btn) {
+        const c = window._auUltimasCred;
+        if (!c) return;
+        const url = location.origin + location.pathname;
+        const txt = `Acceso a AIFA Operaciones\nNombre: ${c.nombre}\nUsuario: ${c.usuario}\nContraseña: ${c.password}\nEntra en: ${url}`;
+        try {
+            await navigator.clipboard.writeText(txt);
+            if (btn) btn.innerHTML = '<i class="fas fa-check"></i>Copiado';
+        } catch (_) {
+            if (btn) btn.innerHTML = '<i class="fas fa-circle-info"></i>Cópialos a mano';
         }
     };
 
@@ -36949,7 +37467,7 @@ async function _conciSaveBulkEdits() {
             if (!_auSubdirMap[a.parent_area_id]) _auSubdirMap[a.parent_area_id] = [];
             _auSubdirMap[a.parent_area_id].push(a);
         });
-        _auPopulateDirSelect('au-reg-dir');
+        _auAreaPintar('au-reg');
     }
 
     window.auOrgRender = async function () {
@@ -37510,10 +38028,10 @@ async function _conciSaveBulkEdits() {
         if (btnNuevaReunion) btnNuevaReunion.style.display = _editableAreas.length ? '' : 'none';
 
         // Mostrar/ocultar filtro de área según la pestaña activa
-        const TABS_WITH_FILTER = ['#ag-pane-comites', '#ag-pane-reuniones', '#ag-pane-acuerdos'];
-        function _toggleAreaFilter(targetPane) {
+        // El filtro de área aplica a todas las pestañas (calendario y vista anual incluidos).
+        function _toggleAreaFilter() {
             const fil = document.getElementById('ag-area-filters');
-            if (fil) fil.style.display = TABS_WITH_FILTER.includes(targetPane) ? '' : 'none';
+            if (fil) fil.style.display = '';
         }
         document.querySelectorAll('#ag-main-tabs .nav-link').forEach(btn => {
             btn.addEventListener('shown.bs.tab', function () {
@@ -37565,6 +38083,7 @@ async function _conciSaveBulkEdits() {
             if (target === '#ag-pane-reuniones')  agLoadReuniones();
             if (target === '#ag-pane-acuerdos')   agLoadAcuerdos();
             if (target === '#ag-pane-calendario') agLoadCalendario();
+            if (target === '#ag-pane-anual' && typeof agLoadAnual === 'function') agLoadAnual();
         }
     };
 
@@ -37642,8 +38161,19 @@ async function _conciSaveBulkEdits() {
                     <span><i class="fas fa-user-tie text-muted me-1"></i>${agEsc(c.presidente || '—')}</span>
                 </div>
                 ${participantes ? `<p class="small text-muted mt-1 mb-0"><i class="fas fa-users me-1"></i>${agEsc(participantes)}</p>` : ''}
+                ${agChipDO(c)}
             </div>
         </div>`;
+    }
+
+    // Cargo del Director de Operación en el comité (js/agenda.js · AG_DESIGNACIONES_DO).
+    function agChipDO(c) {
+        const d = typeof agDesignacionDO === 'function' ? agDesignacionDO(c) : null;
+        if (!d) return '';
+        if (typeof _agCss === 'function') _agCss();
+        return d.cargo
+            ? `<div><span class="ag-do-chip" title="Cargo del Director de Operación en este comité"><i class="fas fa-user-tie"></i>Dir. de Operación: ${agEsc(d.cargo)}</span></div>`
+            : `<div><span class="ag-do-chip is-pend" title="Aún no se registra en la tabla de designaciones"><i class="fas fa-user-tie"></i>Dir. de Operación: por definir</span></div>`;
     }
 
     window.agToggleHorarioFijo = async function (comiteId) {
@@ -37796,6 +38326,8 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: NUEVA REUNIÓN ──
     window.agOpenNuevaReunion = async function () {
+        // Alta sencilla de js/agenda.js: comité, fecha y listo.
+        if (typeof window.agNuevaSesion === 'function') { window.agNuevaSesion(); return; }
         // Obtener comités según área del usuario
         let comitesDisp = [];
         try {
@@ -37923,6 +38455,14 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: DETALLE REUNIÓN ──
     window.agOpenDetalleReunion = async function (reunionId) {
+        // La ficha de js/agenda.js reúne sesión, acta (PDF), acuerdos y observaciones.
+        if (typeof agAbrirSesion === 'function' && typeof _agEnsureData === 'function') {
+            try {
+                await _agEnsureData();
+                if (!_ag.reuniones.some(r => r.id === reunionId)) await _agEnsureData(true);
+                if (_ag.reuniones.some(r => r.id === reunionId)) { agAbrirSesion(reunionId); return; }
+            } catch (e) { console.warn('[Agenda] ficha de la sesión:', e); }
+        }
         try {
             const { data, error } = await sb()
                 .from('agenda_reuniones')
@@ -38068,6 +38608,13 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: DETALLE COMITÉ ──
     window.agOpenDetalleComite = async function (comiteId) {
+        // El detalle de js/agenda.js trae las sesiones con su acta, acuerdos y observaciones.
+        if (typeof _agShowComiteDetail === 'function' && typeof _agEnsureData === 'function') {
+            try {
+                await _agEnsureData();
+                if (_ag.comites.some(c => c.id === comiteId)) { _agShowComiteDetail(comiteId); return; }
+            } catch (e) { console.warn('[Agenda] detalle del comité:', e); }
+        }
         try {
             const { data: c, error } = await sb()
                 .from('agenda_comites').select('*').eq('id', comiteId).single();
@@ -38421,6 +38968,8 @@ async function _conciSaveBulkEdits() {
 
     // ── MODAL: NUEVO COMITÉ ──
     window.agOpenNuevoComite = function () {
+        // Alta corta de js/agenda.js: nombre, siglas, área y listo.
+        if (typeof agNuevoComite === 'function') { agNuevoComite(); return; }
         if (!_editableAreas.length) { alert('No tienes permiso para crear comités.'); return; }
         const areaOpts = Object.entries(AREA_LABELS)
             .filter(([a]) => _editableAreas.includes(a))

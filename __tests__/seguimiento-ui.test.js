@@ -57,7 +57,7 @@ function fakeSupabase(db, opciones) {
     }
     const cliente = {
         llamadas,
-        rpc: jest.fn(async () => ({ data: opciones.rol(), error: null })),
+        rpc: jest.fn(async nombre => (nombre === 'seguimiento_responsables' ? { data: db.responsables || [], error: null } : { data: opciones.rol(), error: null })),
         from(tabla) {
             const q = { tabla, op: 'select', filtros: [], datos: null, uno: false };
             const api = {
@@ -112,6 +112,12 @@ beforeAll(async () => {
         ],
         seguimiento_comentarios: [{ id: 'k1', tarea_id: 'a1', texto: 'Ya se pidió cotización', autor: 'Isaac' }],
         seguimiento_actividad: [],
+        // Usuarios dados de alta (seguimiento_responsables): uno sin nombre, que se completa con Colaboradores.
+        responsables: [
+            { email: 'ana.ruiz@aifa.operaciones', nombre: 'Ana Ruiz Pérez', subdireccion: 'SSO', gerencia: null, en_seguimiento: true },
+            { email: 'gonzalo.sandoval@aifa.operaciones', nombre: null, subdireccion: null, gerencia: null, en_seguimiento: false },
+            { email: 'marta.diaz@aifa.operaciones', nombre: 'Marta Díaz', subdireccion: 'SI', gerencia: null, en_seguimiento: true },
+        ],
         agenda_2026: [{ 'No. Empleado': '1020', 'Nombre': 'Gonzalo Sandoval González', 'Puesto': 'Director de Operación', 'No. telefónico': '3338448450', 'Estatus': 'Activo' }],
     };
     sb = fakeSupabase(db, { rol: () => rol, sesion: () => sesion });
@@ -223,8 +229,8 @@ test('una parecida se avisa mientras se escribe y se puede crear si es otra', as
     const enVivo = document.getElementById('seg-dr-dup');
     expect(enVivo.hidden).toBe(false);
     expect(enVivo.textContent).toContain('Revisar programa de seguridad');
-    document.querySelector('#seg-drawer [data-dr="subdireccion"]').click();
-    [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Aviación')).click();
+    // Alta rápida: el área se elige con un clic.
+    document.querySelector('#seg-drawer [data-dr="q-sd"][data-v="SSA"]').click();
     const antes = db.seguimiento_tareas.length;
     document.querySelector('#seg-drawer [data-dr="crear"]').click();
     await esperar();
@@ -361,7 +367,7 @@ test('la guía completa explica cómo organizar la tarea y lleva a crear una', a
     const modal = document.getElementById('seg-modal');
     expect(modal.hidden).toBe(false);
     const texto = modal.textContent;
-    ['Antes de capturar', 'Escribe un nombre', 'Divide el trabajo en subtareas', 'Captúrala, paso a paso', 'Durante el seguimiento', 'Al terminar']
+    ['Antes de capturar', 'Escribe un nombre', 'Divide el trabajo en subtareas', 'Captúrala en menos de un minuto', 'Durante el seguimiento', 'Al terminar']
         .forEach(t => expect(texto).toContain(t));
     expect(modal.querySelectorAll('.seg-gc-ejemplo .seg-ck-tramo')).toHaveLength(4);
     modal.querySelector('[data-m="nueva"]').click();
@@ -387,9 +393,10 @@ test('crear desde el panel exige subdirección', async () => {
     document.querySelector('#seg-drawer [data-dr="crear"]').click();
     await esperar();
     expect(db.seguimiento_tareas.length).toBe(antes);
-    expect(document.getElementById('seg-toasts').textContent).toContain('subdirección');
-    // Se elige del menú y ya se crea.
-    [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Ingeniería')).click();
+    expect(document.getElementById('seg-toasts').textContent).toContain('el área');
+    // El área queda marcada como faltante; con un clic en ella ya se crea.
+    expect(document.querySelector('#seg-drawer [data-campo-de="subdireccion"]').classList.contains('is-falta')).toBe(true);
+    document.querySelector('#seg-drawer [data-dr="q-sd"][data-v="SI"]').click();
     document.querySelector('#seg-drawer [data-dr="crear"]').click();
     await esperar();
     const creada = db.seguimiento_tareas.find(t => t.titulo === 'Orden sin área');
@@ -423,6 +430,60 @@ test('repetir con un tiempo personalizado: cada 18 meses', async () => {
     document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
 });
 
+test('alta rápida: área y fecha a un clic, lo demás plegado y «Crear y otra» deja lista la siguiente', async () => {
+    document.getElementById('seg-btn-nueva').click();
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    // Lo opcional no estorba: va plegado en «Más detalles».
+    expect(dr().querySelector('[data-campo="descripcion"]')).toBeNull();
+    expect(dr().querySelector('#seg-ck')).toBeNull();
+    const ti = document.getElementById('seg-dr-titulo');
+    ti.value = 'Entregar informe de fauna';
+    ti.dispatchEvent(new Event('input', { bubbles: true }));
+    dr().querySelector('[data-dr="q-sd"][data-v="SSO"]').click();
+    const manana = dr().querySelectorAll('[data-dr="q-fecha"]')[1];
+    const fecha = manana.dataset.v;
+    manana.click();
+    expect(dr().querySelector('[data-dr="q-fecha"].is-on').dataset.v).toBe(fecha);
+    dr().querySelector('[data-dr="q-prio"][data-v="alta"]').click();
+    dr().querySelector('[data-dr="detalles"]').click();
+    expect(dr().querySelector('[data-campo="descripcion"]')).not.toBeNull();
+    dr().querySelector('[data-dr="crear-otra"]').click();
+    await esperar(4);
+    expect(db.seguimiento_tareas.find(t => t.titulo === 'Entregar informe de fauna')).toMatchObject({ subdireccion: 'SSO', fecha_limite: fecha, prioridad: 'alta' });
+    // El panel queda vacío para la siguiente, con la misma área y fecha.
+    expect(document.getElementById('seg-dr-titulo').value).toBe('');
+    expect(dr().querySelector('[data-dr="q-sd"].is-on').dataset.v).toBe('SSO');
+    expect(dr().querySelector('[data-dr="q-fecha"].is-on').dataset.v).toBe(fecha);
+    dr().querySelector('[data-dr="cerrar"]').click();
+});
+
+test('el responsable se sugiere de los usuarios dados de alta, primero los del área de la tarea', async () => {
+    document.getElementById('seg-btn-nueva').click();
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    dr().querySelector('[data-dr="q-sd"][data-v="SSO"]').click();
+    dr().querySelector('[data-dr="responsable"]').click();
+    await esperar();
+    const menu = document.getElementById('seg-menu');
+    const grupos = [...menu.querySelectorAll('.seg-menu-grupo')].map(g => g.textContent);
+    expect(grupos[0]).toBe('Usuarios de Seguridad Operacional');
+    expect(grupos).toContain('Otros usuarios del sistema');
+    const nombres = [...menu.querySelectorAll('.seg-menu-item[data-i]')].map(b => b.textContent);
+    expect(nombres[1]).toContain('Ana Ruiz Pérez');
+    expect(nombres.some(n => n.includes('Marta Díaz'))).toBe(true);
+    // La cuenta sin nombre se reconoce en Colaboradores: nombre, puesto y teléfono.
+    const gonzalo = [...menu.querySelectorAll('.seg-menu-item[data-i]')].find(b => b.textContent.includes('Gonzalo Sandoval González'));
+    expect(gonzalo.textContent).toContain('Director de Operación');
+    expect(nombres.filter(n => n.includes('Gonzalo')).length).toBe(1);
+    gonzalo.click();
+    expect(dr().querySelector('[data-campo="responsable_tel"]').value).toBe('3338448450');
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    document.querySelector('#seg-confirm [data-cf="si"]')?.click();
+    await esperar();
+});
+
 test('al crear se pueden adjuntar PDF o fotos y se suben con la tarea', async () => {
     document.getElementById('seg-btn-nueva').click();
     const ti = document.getElementById('seg-dr-titulo');
@@ -442,8 +503,7 @@ test('al crear se pueden adjuntar PDF o fotos y se suben con la tarea', async ()
     expect(aviso.textContent).toContain('No se adjuntó «virus.exe»');
     expect(aviso.textContent).toContain('Tipo no permitido');
     aviso.querySelector('[data-cf="si"]').click();
-    [...document.querySelectorAll('#seg-drawer [data-dr="subdireccion"]')][0].click();
-    [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Servicios Conexos')).click();
+    document.querySelector('#seg-drawer [data-dr="q-sd"][data-v="SSC"]').click();
     document.querySelector('#seg-drawer [data-dr="crear"]').click();
     await esperar(12);
     const creada = db.seguimiento_tareas.find(t => t.titulo === 'Renovar póliza de seguro');
@@ -610,15 +670,22 @@ test('al volver a tener acceso, reaparece', async () => {
 
 test('index.html sólo agrega el botón oculto y los archivos del módulo', () => {
     const html = leer('index.html');
-    expect(html).toMatch(/<a class="menu-item si-link si-link--l1" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">/);
-    // Va dentro de la tarjeta de Operación, al final: después de Archivo.
+    expect(html).toMatch(/<a class="menu-item si-link si-link--l2" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">/);
+    // Va en Operación → Dirección (abajo de GPyC, antes de Archivo), junto
+    // con la Agenda de Comités.
     const op = html.indexOf('id="sg-operacion"');
+    const gpyc = html.indexOf('id="sg-gpyc"');
+    const dir = html.indexOf('id="sg-direccion"');
     const archivo = html.indexOf('id="sg-archivo"');
-    const sso = html.indexOf('<!-- SSO -->');
     const link = html.indexOf('id="menu-seguimiento"');
-    expect(link).toBeGreaterThan(op);
-    expect(link).toBeGreaterThan(archivo);
-    expect(link).toBeLessThan(sso);
+    const agenda = html.indexOf('data-section="agenda"');
+    expect(op).toBeLessThan(gpyc);
+    expect(gpyc).toBeLessThan(dir);
+    expect(dir).toBeLessThan(agenda);
+    expect(agenda).toBeLessThan(link);
+    expect(link).toBeLessThan(archivo);
+    expect(html.match(/<a class="menu-item[^>]*data-section="agenda"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="si-grp-lbl">Dirección</span>');
     expect(html).toContain('<script src="js/seguimiento-core.js');
     expect(html).toContain('<script src="js/seguimiento.js');
 });

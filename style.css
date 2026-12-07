@@ -25259,6 +25259,206 @@ body.navdeck-mode.dark-mode .ndw-card-tag {
    }
 }
 
+/* Dirección (Operación): si no queda ningún módulo visible para la cuenta
+   (sin Agenda y sin acceso a Seguimiento), no se muestra la tarjeta vacía. */
+#sidebar-nav .si-group--dir:not(:has(.menu-item[data-section]:not(.perm-hidden):not([style*="display:none"]):not([style*="display: none"]))) { display: none; }
+
+
+/* =====================================================================
+   GERENCIAS DESPLEGADAS (inicio en tarjetas) — v=20261208-gerencias
+   Al abrir una gerencia la tarjeta se marca con el color de su
+   subdirección y sus módulos salen como una lista: ícono en cuadrito
+   de color, nombre a la izquierda (completo, sin cortarse) y flecha al
+   pasar el mouse. Sólo una gerencia abierta a la vez (js/navigation.js).
+   ===================================================================== */
+body.navdeck-mode .si-group--ger:has(> .collapse.show),
+body.navdeck-mode .si-group--ger:has(> .collapsing) {
+    border-color: color-mix(in srgb, var(--sub-c, #3b82f6) 40%, transparent) !important;
+    box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--sub-c, #3b82f6) 70%, transparent),
+                0 2px 6px -3px rgba(15, 23, 42, .12) !important;
+    transform: none !important;
+}
+body.navdeck-mode:not(.dark-mode) .si-group--ger:has(> .collapse.show),
+body.navdeck-mode:not(.dark-mode) .si-group--ger:has(> .collapsing) {
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--sub-c, #3b82f6) 9%, #fff) 0,
+        #fff 64px) !important;
+}
+body.navdeck-mode.dark-mode .si-group--ger:has(> .collapse.show),
+body.navdeck-mode.dark-mode .si-group--ger:has(> .collapsing) {
+    background: color-mix(in srgb, var(--sub-c, #3b82f6) 16%, transparent) !important;
+}
+/* Encabezado de la gerencia abierta: nombre en el color del área */
+body.navdeck-mode:not(.dark-mode) .sidebar.nav-deck .si-grp-btn--ger:not(.collapsed) .si-grp-lbl {
+    color: color-mix(in srgb, var(--sub-c, #1d4ed8) 72%, #000) !important;
+}
+body.navdeck-mode .sidebar.nav-deck .si-grp-btn--ger:not(.collapsed) .si-ger-ico {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--sub-c, #3b82f6) 22%, transparent),
+                0 4px 10px -2px color-mix(in srgb, var(--sub-c, #3b82f6) 55%, transparent);
+}
+
+/* Cuerpo: lista vertical con una guía de color a la izquierda */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger {
+    position: relative;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch !important;
+    gap: 2px !important;
+    text-align: left !important;
+    /* Sin margen abajo: Bootstrap mide la altura para animar el despliegue
+       y un margen se le escapa (al terminar daba un brinco). */
+    margin: 0 .6rem !important;
+    padding: .35rem .35rem .95rem .55rem !important;
+    border-top: 1px dashed color-mix(in srgb, var(--sub-c, #3b82f6) 28%, transparent);
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger::before {
+    content: '';
+    position: absolute;
+    left: 0; top: .6rem; bottom: 1.2rem;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--sub-c, #3b82f6) 55%, transparent),
+        color-mix(in srgb, var(--sub-c, #3b82f6) 8%, transparent));
+}
+
+/* Cada módulo: renglón con ícono, nombre y flecha */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2 {
+    position: relative;
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-start !important;
+    gap: .65rem !important;
+    width: 100%;
+    margin: 0 !important;
+    padding: .34rem .5rem !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-align: left !important;
+    font-size: .8rem;
+    font-weight: 500;
+    line-height: 1.2;
+    transform: none;
+}
+body.navdeck-mode:not(.dark-mode) .sidebar.nav-deck .si-body--ger > .si-link--l2 { color: #334155 !important; }
+body.navdeck-mode.dark-mode .sidebar.nav-deck .si-body--ger > .si-link--l2 { color: rgba(255, 255, 255, .86) !important; }
+
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2 .si-txt {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+
+/* Cuadrito del ícono (y un punto para los módulos que no traen ícono) */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2 > .si-ico,
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:not(:has(> .si-ico))::before {
+    flex: 0 0 26px;
+    width: 26px;
+    height: 26px;
+    margin: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: .78rem;
+    background: color-mix(in srgb, var(--sub-c, #3b82f6) 13%, transparent);
+    color: color-mix(in srgb, var(--sub-c, #1d4ed8) 82%, #000) !important;
+    transition: background .15s ease, color .15s ease, transform .15s ease;
+}
+body.navdeck-mode.dark-mode .sidebar.nav-deck .si-body--ger > .si-link--l2 > .si-ico {
+    background: color-mix(in srgb, var(--sub-c, #3b82f6) 28%, transparent);
+    color: #fff !important;
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:not(:has(> .si-ico))::before {
+    content: '';
+    position: static;
+    background:
+        radial-gradient(circle, var(--sub-c, #3b82f6) 0 3.5px, transparent 4px),
+        color-mix(in srgb, var(--sub-c, #3b82f6) 13%, transparent);
+}
+
+/* Flecha a la derecha que aparece al pasar el mouse */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:not([target="_blank"])::after {
+    content: "\f054";
+    font-family: "Font Awesome 6 Free", "Font Awesome 5 Free";
+    font-weight: 900;
+    font-size: .6rem;
+    margin-left: auto;
+    padding-left: .4rem;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity .15s ease, transform .15s ease;
+    color: var(--sub-c, #3b82f6);
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2[target="_blank"] > .fa-external-link-alt { margin-left: auto; }
+
+/* Mouse encima / módulo activo */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:hover,
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:focus-visible {
+    background: color-mix(in srgb, var(--sub-c, #3b82f6) 10%, transparent) !important;
+    border-color: color-mix(in srgb, var(--sub-c, #3b82f6) 22%, transparent) !important;
+    transform: none !important;
+}
+body.navdeck-mode:not(.dark-mode) .sidebar.nav-deck .si-body--ger > .si-link--l2:hover {
+    color: color-mix(in srgb, var(--sub-c, #1d4ed8) 75%, #000) !important;
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:hover::after { opacity: 1; transform: none; }
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:hover > .si-ico,
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:hover:not(:has(> .si-ico))::before {
+    background: var(--sub-c, #3b82f6);
+    color: #fff !important;
+    transform: scale(1.06);
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2:hover:not(:has(> .si-ico))::before {
+    background: radial-gradient(circle, #fff 0 3.5px, transparent 4px), var(--sub-c, #3b82f6);
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-link--l2.active {
+    background: color-mix(in srgb, var(--sub-c, #3b82f6) 14%, transparent) !important;
+    font-weight: 700;
+}
+
+/* Subtítulos dentro de una gerencia (SSEI, Coordinación de medidas…) */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-sub-lbl {
+    justify-content: flex-start !important;
+    text-align: left;
+    padding: .6rem .55rem .2rem !important;
+    line-height: 1.25;
+}
+
+/* «Próximamente» centrado como antes */
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > .si-coming { align-self: center; }
+
+/* Entrada suave de los módulos al abrir.
+   Va en los dos estados del despliegue: mientras crece (.collapsing) y ya
+   abierto (.collapse.show). Si sólo fuera en el segundo, la lista salía
+   completa mientras crecía y al terminar se borraba y volvía a aparecer.
+   Con el mismo nombre en ambos la animación corre una sola vez. */
+@keyframes siGerEntra {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+body.navdeck-mode .sidebar.nav-deck .si-group--ger > .collapsing > .si-body--ger > *,
+body.navdeck-mode .sidebar.nav-deck .si-group--ger > .collapse.show > .si-body--ger > * {
+    animation: siGerEntra .2s ease-out both;
+}
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > :nth-child(2) { animation-delay: .02s; }
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > :nth-child(3) { animation-delay: .04s; }
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > :nth-child(4) { animation-delay: .06s; }
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > :nth-child(5) { animation-delay: .08s; }
+body.navdeck-mode .sidebar.nav-deck .si-body--ger > :nth-child(n+6) { animation-delay: .1s; }
+
+/* Flecha: a la derecha cerrada y hacia abajo abierta, con un cuarto de
+   vuelta. Antes abierta apuntaba hacia arriba y daba tres cuartos de vuelta. */
+body.navdeck-mode .sidebar.nav-deck .si-grp-btn--ger > .si-chev { transition: transform .2s ease !important; }
+body.navdeck-mode .sidebar.nav-deck .si-grp-btn--ger:not(.collapsed) > .si-chev { transform: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+    body.navdeck-mode .sidebar.nav-deck .si-group--ger > .collapsing > .si-body--ger > *,
+    body.navdeck-mode .sidebar.nav-deck .si-group--ger > .collapse.show > .si-body--ger > * { animation: none; }
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
    PASADA MÓVIL — TELÉFONOS
    Las medidas de tableta (≥ 576 px) ya estaban resueltas y no se tocan: todo

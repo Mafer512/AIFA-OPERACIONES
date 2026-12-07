@@ -364,6 +364,9 @@ describe('qué queda fuera y qué se agrega a la pantalla', () => {
     test('index.html carga la hoja y el script de la vista, y el rol está en el selector', () => {
         expect(html).toMatch(/<link rel="stylesheet" href="director-general\.css\?v=[^"]+">/);
         expect(html).toMatch(/<script src="js\/vista-director-general\.js\?v=[^"]+" defer><\/script>/);
-        expect(html).toContain('<option value="director_general">');
+        // El alta de usuarios ofrece el rol como tarjeta (paso 3, «Otros roles»).
+        const roles = script.slice(script.indexOf('const AU_REG_ROLES_MAS'), script.indexOf('const AU_ROLES_TOTALES'));
+        expect(roles).toContain("v: 'director_general'");
+        expect(html).toContain('id="au-reg-roles-mas"');
     });
 });

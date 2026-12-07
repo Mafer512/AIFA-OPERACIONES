@@ -1,309 +1,189 @@
 /* ===================================================================
-   AIFA OPERACIONES — Push Notifications (cliente)
-   js/notifications.js  ·  cargado en index.html
-   =================================================================== */
+   AIFA OPERACIONES — Notificaciones push (cliente)
+   js/notifications.js
 
+   window.AifaPush: activar / desactivar las notificaciones en ESTE
+   teléfono o computadora, saber cómo están y mandarse una prueba.
+   Cada teléfono queda registrado con push_registrar (una persona puede
+   tener varios). Los avisos los manda supabase/functions/agenda-alertas;
+   sw.js los muestra.
+   =================================================================== */
 (function () {
     'use strict';
 
-    /* ── Clave pública VAPID ─────────────────────────────────────── */
-    const VAPID_PUBLIC_KEY = 'BDsVrKqqW_C289jgxaut8vbosD8yCM1oRcJ-qjLvwOP0tS2jzgHoAbmeCJTNVW_ZCGC0eSyzgTcjUSyeYnwuO5c';
+    const FUNCION = 'agenda-alertas';
+    const CLAVE_CACHE = 'aifa.push.clave';
 
-    /* ── Mapeo rol → área ────────────────────────────────────────── */
-    const ROLE_AREA_MAP = {
-        operacion:    'DO',
-        administracion:'DA',
-        planeacion:   'DPE',
-        comercial:    'DCS',
-        seguridad_op: 'GSO',
-        transparencia:'UT',
-        calidad:      'GC',
-    };
-
-    /* ── Helpers ─────────────────────────────────────────────────── */
-    function getUserArea() {
-        const role = sessionStorage.getItem('user_role') || 'viewer';
-        if (['admin', 'editor', 'superadmin'].includes(role)) return 'all';
-        return ROLE_AREA_MAP[role] || null;
+    async function sb() {
+        let c = window.supabaseClient || null;
+        if (!c && typeof window.ensureSupabaseClient === 'function') {
+            try { c = await window.ensureSupabaseClient(); } catch (_) { c = null; }
+        }
+        return c || window.supabaseClient || null;
     }
 
-    function getUserId() {
-        try {
-            const u = JSON.parse(sessionStorage.getItem('user') || '{}');
-            return u.id || null;
-        } catch (_) { return null; }
+    function b64aBytes(b64) {
+        const pad = '='.repeat((4 - b64.length % 4) % 4);
+        const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+        return Uint8Array.from(raw, ch => ch.charCodeAt(0));
+    }
+    function mismosBytes(a, b) {
+        if (!a || !b) return false;
+        const x = new Uint8Array(a), y = new Uint8Array(b);
+        return x.length === y.length && x.every((v, i) => v === y[i]);
     }
 
-    function urlBase64ToUint8Array(base64String) {
-        const padding = '='.repeat((4 - base64String.length % 4) % 4);
-        const base64  = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-        const rawData = atob(base64);
-        return Uint8Array.from([...rawData].map(c => c.charCodeAt(0)));
+    const ua = () => navigator.userAgent || '';
+    const esIOS = () => /iPhone|iPad|iPod/i.test(ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const instalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    const esLocal = () => location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/i.test(location.hostname) || !!window.__NO_SW__;
+
+    /** «Android · Chrome», «iPhone», «Windows · Edge»… para saber qué teléfono es. */
+    function nombreDispositivo() {
+        const u = ua();
+        const so = /Android/i.test(u) ? 'Android' : /iPhone/i.test(u) ? 'iPhone' : /iPad/i.test(u) ? 'iPad'
+            : /Windows/i.test(u) ? 'Windows' : /Mac OS X/i.test(u) ? 'Mac' : /Linux/i.test(u) ? 'Linux' : 'Equipo';
+        const nav = /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/i.test(u) ? 'Samsung Internet' : /Firefox/i.test(u) ? 'Firefox'
+            : /OPR\//.test(u) ? 'Opera' : /Chrome\//.test(u) ? 'Chrome' : /Safari/i.test(u) ? 'Safari' : '';
+        return nav && so !== 'iPhone' ? `${so} · ${nav}` : so;
     }
 
-    /* ── Registro del Service Worker ────────────────────────────── */
-    async function registerServiceWorker() {
+    /** ¿Se puede en este teléfono? Devuelve el motivo cuando no. */
+    function soporte() {
+        if (esLocal()) return { ok: false, motivo: 'local' };
+        const sw = 'serviceWorker' in navigator, push = 'PushManager' in window && 'Notification' in window;
+        // En iPhone sólo funciona con la app agregada a la pantalla de inicio (iOS 16.4+).
+        if (esIOS() && !instalada()) return { ok: false, motivo: 'ios_instalar' };
+        if (!sw || !push) return { ok: false, motivo: 'sin_soporte' };
+        if (Notification.permission === 'denied') return { ok: false, motivo: 'bloqueado' };
+        return { ok: true, motivo: null };
+    }
+
+    async function registro() {
         if (!('serviceWorker' in navigator)) return null;
-        try {
-            /* Intentar registrar/obtener el SW con ruta relativa */
-            const reg = await navigator.serviceWorker.register('sw.js');
-            /* Esperar a que esté activo (máx 5s) */
-            if (reg.active) return reg;
-            return await new Promise((resolve) => {
-                const timeout = setTimeout(() => resolve(reg), 5000);
-                const sw = reg.installing || reg.waiting;
-                if (sw) {
-                    sw.addEventListener('statechange', function onState() {
-                        if (sw.state === 'activated') {
-                            clearTimeout(timeout);
-                            sw.removeEventListener('statechange', onState);
-                            resolve(reg);
-                        }
-                    });
-                } else {
-                    clearTimeout(timeout);
-                    resolve(reg);
+        let reg = await navigator.serviceWorker.getRegistration().catch(() => null);
+        if (!reg) reg = await navigator.serviceWorker.register('sw.js').catch(() => null);
+        if (!reg) return null;
+        if (reg.active) return reg;
+        return Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(reg), 8000))]);
+    }
+
+    async function suscripcionActual() {
+        const reg = await registro();
+        return reg ? reg.pushManager.getSubscription().catch(() => null) : null;
+    }
+
+    /** La llave pública la da la función (así siempre coincide con la privada). */
+    async function clavePublica() {
+        const c = await sb();
+        if (c && c.functions) {
+            try {
+                const { data, error } = await c.functions.invoke(FUNCION, { body: { modo: 'clave' } });
+                if (!error && data && data.clave) {
+                    try { localStorage.setItem(CLAVE_CACHE, data.clave); } catch (_) { }
+                    return data.clave;
                 }
-            });
-        } catch (err) {
-            console.warn('[AIFA Notif] Error registrando SW:', err);
-            return null;
+            } catch (_) { }
         }
+        try { return localStorage.getItem(CLAVE_CACHE) || ''; } catch (_) { return ''; }
     }
 
-    /* ── Suscribir al push ───────────────────────────────────────── */
-    async function subscribePush(swReg) {
+    /** activo | inactivo | bloqueado | sin_soporte | ios_instalar | local */
+    async function estado() {
+        const s = soporte();
+        if (!s.ok) return s.motivo;
+        if (Notification.permission !== 'granted') return 'inactivo';
+        const sub = await suscripcionActual();
+        if (!sub) return 'inactivo';
+        const c = await sb();
+        if (!c) return 'inactivo';
         try {
-            const existing = await swReg.pushManager.getSubscription();
-            if (existing) return existing;
-
-            const subscription = await swReg.pushManager.subscribe({
-                userVisibleOnly:      true,
-                applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-            });
-            return subscription;
-        } catch (err) {
-            console.warn('[AIFA Notif] Error al suscribir push:', err);
-            return null;
-        }
+            const { data } = await c.from('push_subscriptions').select('id').eq('endpoint', sub.endpoint).maybeSingle();
+            return data ? 'activo' : 'inactivo';
+        } catch (_) { return 'inactivo'; }
     }
 
-    /* ── Guardar suscripción en Supabase ─────────────────────────── */
-    async function saveSubscription(subscription) {
-        const area = getUserArea();
-        if (!area || !subscription) return false;
+    async function activar() {
+        const s = soporte();
+        if (!s.ok) return { ok: false, motivo: s.motivo };
+        const permiso = await Notification.requestPermission();
+        if (permiso !== 'granted') return { ok: false, motivo: permiso === 'denied' ? 'bloqueado' : 'sin_permiso' };
 
-        const sb = window.supabaseClient || (window.ensureSupabaseClient && window.ensureSupabaseClient());
-        if (!sb) return false;
+        const reg = await registro();
+        if (!reg) return { ok: false, motivo: 'sin_sw', error: 'No se pudo preparar el servicio de notificaciones.' };
+        const clave = await clavePublica();
+        if (!clave) return { ok: false, motivo: 'sin_funcion', error: 'Falta publicar la función agenda-alertas en Supabase.' };
 
-        /* Obtener el userId desde Supabase auth (v2) */
-        let userId = null;
+        const llave = b64aBytes(clave);
+        let sub = await reg.pushManager.getSubscription().catch(() => null);
+        if (sub && sub.options && sub.options.applicationServerKey && !mismosBytes(sub.options.applicationServerKey, llave)) {
+            await sub.unsubscribe().catch(() => { });
+            sub = null;
+        }
         try {
-            const { data: { user } } = await sb.auth.getUser();
-            userId = user?.id || null;
-        } catch (_) {}
-
-        if (!userId) {
-            console.warn('[AIFA Notif] No se pudo obtener el userId de Supabase auth');
-            _agToastNotif('Inicia sesión antes de activar las notificaciones', '#ef4444');
-            return false;
+            if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave });
+        } catch (err) {
+            return { ok: false, motivo: 'suscripcion', error: err && err.message || String(err) };
         }
 
-        const role = sessionStorage.getItem('user_role') || 'viewer';
-        const keys = subscription.toJSON().keys || {};
-
-        const { error } = await sb.from('push_subscriptions').upsert({
-            user_id:    userId,
-            area,
-            role,
-            endpoint:   subscription.endpoint,
-            p256dh:     keys.p256dh  || '',
-            auth_key:   keys.auth    || '',
-            user_agent: navigator.userAgent.slice(0, 200),
-        }, { onConflict: 'user_id' });
-
+        const k = sub.toJSON().keys || {};
+        const c = await sb();
+        if (!c) return { ok: false, motivo: 'sin_sesion', error: 'Inicia sesión para activar las notificaciones.' };
+        const { data, error } = await c.rpc('push_registrar', {
+            p_endpoint: sub.endpoint, p_p256dh: k.p256dh || '', p_auth: k.auth || '', p_dispositivo: nombreDispositivo(),
+        });
         if (error) {
-            console.error('[AIFA Notif] Error guardando suscripción:', error);
-            _agToastNotif('Error al guardar: ' + (error.message || error.code || JSON.stringify(error)), '#ef4444');
-            return false;
+            const falta = /push_registrar|PGRST202|42883|function/i.test(error.message || error.code || '');
+            return { ok: false, motivo: falta ? 'sin_sql' : 'guardar', error: falta ? 'Falta correr db/agenda_alertas_push.sql en Supabase.' : error.message };
         }
-        return true;
+        avisarCambio();
+        return { ok: true, dispositivos: data && data.dispositivos };
     }
 
-    /* ── Eliminar suscripción ────────────────────────────────────── */
-    async function unsubscribe() {
-        const userId = getUserId();
-        if (!userId) return;
-
-        if ('serviceWorker' in navigator) {
-            const reg = await navigator.serviceWorker.ready.catch(() => null);
-            if (reg) {
-                const sub = await reg.pushManager.getSubscription().catch(() => null);
-                if (sub) await sub.unsubscribe().catch(() => {});
-            }
-        }
-
-        const sb = window.supabaseClient || (window.ensureSupabaseClient && window.ensureSupabaseClient());
-        if (sb) {
-            await sb.from('push_subscriptions').delete().eq('user_id', userId);
-        }
+    async function desactivar() {
+        const sub = await suscripcionActual();
+        if (!sub) { avisarCambio(); return { ok: true }; }
+        const c = await sb();
+        if (c) { try { await c.rpc('push_quitar', { p_endpoint: sub.endpoint }); } catch (_) { } }
+        await sub.unsubscribe().catch(() => { });
+        avisarCambio();
+        return { ok: true };
     }
 
-    /* ── Actualiza el botón de la UI ─────────────────────────────── */
-    function refreshBellUI(granted) {
-        const btn  = document.getElementById('ag-notif-btn');
-        const icon = document.getElementById('ag-notif-icon');
-        const lbl  = document.getElementById('ag-notif-label');
-        if (!btn) return;
-        if (granted) {
-            btn.classList.remove('btn-outline-secondary');
-            btn.classList.add('btn-success');
-            if (icon) { icon.className = 'fas fa-bell'; }
-            if (lbl)  lbl.textContent = 'Notificaciones activas';
-            btn.title = 'Desactivar notificaciones';
-            btn.dataset.active = '1';
-        } else {
-            btn.classList.remove('btn-success');
-            btn.classList.add('btn-outline-secondary');
-            if (icon) { icon.className = 'fas fa-bell-slash'; }
-            if (lbl)  lbl.textContent = 'Activar notificaciones';
-            btn.title = 'Recibir recordatorios de sesiones';
-            btn.dataset.active = '0';
-        }
-    }
-
-    /* ── Flujo principal: activar/desactivar ─────────────────────── */
-    async function toggleNotifications() {
-        const btn = document.getElementById('ag-notif-btn');
-        if (btn) btn.disabled = true;
-
+    /** Pide a la función que mande lo que haya en la fila (pruebas, alertas). */
+    async function despachar() {
+        const c = await sb();
+        if (!c || !c.functions) return { ok: false, error: 'Sin conexión con Supabase' };
         try {
-            /* Si ya está activo → desactivar */
-            if (btn && btn.dataset.active === '1') {
-                await unsubscribe();
-                refreshBellUI(false);
-                _agToastNotif('Notificaciones desactivadas', '#6b7280');
-                return;
+            const { data, error } = await c.functions.invoke(FUNCION, { body: { modo: 'enviar' } });
+            if (error) {
+                let msg = error.message || String(error);
+                try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (_) { }
+                return { ok: false, error: /not found|404|Failed to send/i.test(msg) ? 'Falta publicar la función agenda-alertas en Supabase.' : msg };
             }
-
-            /* Verificar soporte */
-            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-                _agToastNotif('Tu navegador no soporta notificaciones push', '#ef4444');
-                return;
-            }
-
-            /* En modo local (localhost) el SW está bloqueado intencionalmente */
-            if (window.__NO_SW__) {
-                _agToastNotif('Las notificaciones push solo están disponibles en producción', '#6b7280');
-                return;
-            }
-
-            /* Pedir permiso */
-            const permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-                _agToastNotif('Permiso denegado. Actívalo en la configuración del navegador.', '#ef4444');
-                refreshBellUI(false);
-                return;
-            }
-
-            /* Registrar SW y suscribir */
-            const swReg = await registerServiceWorker();
-            console.log('[AIFA Notif] swReg:', swReg);
-            if (!swReg) {
-                _agToastNotif('No se pudo registrar el servicio de notificaciones', '#ef4444');
-                return;
-            }
-
-            const sub = await subscribePush(swReg);
-            console.log('[AIFA Notif] sub:', sub);
-            if (!sub) {
-                _agToastNotif('No se pudo crear la suscripción push', '#ef4444');
-                return;
-            }
-
-            const saved = await saveSubscription(sub);
-            if (!saved) {
-                /* El error específico ya fue mostrado por saveSubscription */
-                return;
-            }
-            refreshBellUI(true);
-            _agToastNotif('¡Notificaciones activadas! Recibirás recordatorios de tus sesiones.', '#059669');
-            showWelcomeNotification();
-        } finally {
-            if (btn) btn.disabled = false;
+            return { ok: true, ...(data || {}) };
+        } catch (err) {
+            return { ok: false, error: err && err.message || String(err) };
         }
     }
 
-    /* ── Notificación de bienvenida (local, no push) ─────────────── */
-    function showWelcomeNotification() {
-        if (Notification.permission !== 'granted') return;
-        const area = getUserArea();
-        const areaLabel = {
-            DO:'Operación', DA:'Administración', DPE:'Planeación',
-            DCS:'Comercial', GSO:'Seg. Operacional', UT:'Transparencia',
-            GC:'Calidad', AFAC:'AFAC', all:'Todas las áreas',
-        }[area] || area;
-
-        navigator.serviceWorker.ready.then(reg => {
-            reg.showNotification('AIFA Operaciones — Notificaciones activas', {
-                body:    `Recibirás recordatorios de los comités y sesiones de: ${areaLabel}`,
-                icon:    '/images/icons/aifa-app-icon-192.png',
-                badge:   '/images/icons/aifa-app-icon-192.png',
-                tag:     'aifa-welcome',
-                vibrate: [100, 50, 100],
-            });
-        }).catch(() => {});
+    async function probar() {
+        const c = await sb();
+        if (!c) return { ok: false, error: 'Sin conexión con Supabase' };
+        const { error } = await c.rpc('push_probar');
+        if (error) return { ok: false, error: error.message };
+        return despachar();
     }
 
-    /* ── Toast (reutiliza _agToast si existe, o crea uno) ────────── */
-    function _agToastNotif(msg, color) {
-        if (typeof window._agToast === 'function') {
-            window._agToast(msg, color);
-            return;
-        }
-        /* Fallback simple */
-        const t = document.createElement('div');
-        t.style.cssText = `position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
-            background:${color};color:#fff;padding:10px 22px;border-radius:10px;
-            font-size:.9rem;z-index:99999;box-shadow:0 4px 16px rgba(0,0,0,.25);
-            font-family:sans-serif;max-width:90vw;text-align:center`;
-        t.textContent = msg;
-        document.body.appendChild(t);
-        setTimeout(() => t.remove(), 4500);
+    function avisarCambio() {
+        try { window.dispatchEvent(new CustomEvent('aifa:push-cambio')); } catch (_) { }
     }
 
-    /* ── Inicializar: verificar estado actual ───────────────────────
-       Llamado desde agenda.js o directamente cuando el usuario ya
-       está autenticado y la sección Agenda está activa.
-    ─────────────────────────────────────────────────────────────── */
-    async function agNotificationsInit() {
-        /* Solo si el usuario está autenticado y tiene área asignada */
-        if (!getUserId() || !getUserArea()) return;
-        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, nombreDispositivo, esIOS, instalada };
 
-        /* Verificar si ya tiene suscripción activa */
-        const alreadyGranted = Notification.permission === 'granted';
-        if (alreadyGranted) {
-            /* Verificar que hay suscripción en la BD */
-            const sb = window.supabaseClient || (window.ensureSupabaseClient && window.ensureSupabaseClient());
-            if (sb) {
-                const userId = getUserId();
-                const { data } = await sb.from('push_subscriptions')
-                    .select('id').eq('user_id', userId).maybeSingle();
-                refreshBellUI(!!data);
-                return;
-            }
-        }
-        refreshBellUI(false);
-    }
-
-    /* ── Exponer al global ───────────────────────────────────────── */
-    window.agToggleNotifications  = toggleNotifications;
-    window.agNotificationsInit    = agNotificationsInit;
-
-    /* ── Re-inicializar tras login ───────────────────────────────── */
-    window.addEventListener('aifa:login', function () {
-        setTimeout(agNotificationsInit, 500); // pequeño delay para que Supabase client esté listo
-    });
-
+    // Compatibilidad con el botón viejo de la Agenda.
+    window.agNotificationsInit = function () { avisarCambio(); };
+    window.agToggleNotifications = async function () {
+        return (await estado()) === 'activo' ? desactivar() : activar();
+    };
 })();
