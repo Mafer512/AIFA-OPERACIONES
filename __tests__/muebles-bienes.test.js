@@ -762,6 +762,78 @@ describe('modulo Muebles y Bienes', () => {
     expect(moduleSource).toContain("if(state.uploading){event.preventDefault()");
   });
 
+  describe('PDF con el mismo contenido: se liga, no se sube otra copia', () => {
+    const start = moduleSource.indexOf('async function uploadDocumentSafe(options={})');
+    const end = moduleSource.indexOf('function historyActionLabel(', start);
+    const existente = { id: 'doc-1', sha256: 'hash-igual', nombre_original: 'C._Resguardo.pdf', tamano_bytes: 24e6, storage_path: 'bien-a/uuid-C._Resguardo.pdf', tipo_documento: 'Resguardo', version: 1 };
+
+    function montar({ yaLigado = false, decision = 'version' } = {}) {
+      const calls = { uploads: [], inserts: [], deletes: [], history: [], toasts: [], decisions: 0 };
+      const query = table => {
+        const q = { filters: {}, op: 'select', head: false };
+        q.select = (_c, opts) => { if (opts?.head) q.head = true; return q; };
+        q.eq = (col, val) => { q.filters[col] = val; return q; };
+        q.limit = async () => table === 'muebles_bienes_documentos_archivos' && q.filters.sha256 === 'hash-igual' ? { data: [existente], error: null } : { data: [], error: null };
+        q.insert = row => { calls.inserts.push([table, row]); const r = { data: { id: 'doc-nuevo', ...row }, error: null }; return { ...Promise.resolve(r), then: (f, g) => Promise.resolve(r).then(f, g), select: () => ({ single: async () => r }) }; };
+        q.delete = () => { calls.deletes.push(table); return q; };
+        q.then = (f, g) => Promise.resolve(q.head ? { count: yaLigado ? 1 : 0, error: null } : { data: [], error: null }).then(f, g);
+        return q;
+      };
+      const sb = {
+        from: query,
+        auth: { getUser: async () => ({ data: { user: { id: 'u1', email: 'a@b.mx' } }, error: null }) },
+        storage: { from: () => ({ upload: async path => { calls.uploads.push(path); return { error: null }; } }) }
+      };
+      const state = { docs: new Map(), docsLoaded: new Set(), quickUploads: new Set(), all: [{ id: 'bien-b', familia: 'Cómputo' }], editingId: 'bien-b', replacingDocId: null, uploading: false };
+      const el = { value: 'x', files: [], classList: { add() {}, remove() {} } };
+      const fn = new Function('deps', `
+        const state=deps.state,$=deps.$,canEdit=()=>true,setQuickCardState=()=>{},validateFile=()=>{},setUploadState=()=>{};
+        const sha256=async()=>'hash-igual',validateReadablePdf=async()=>{},window={ensureSupabaseClient:async()=>deps.sb};
+        const duplicateDecision=async()=>{deps.calls.decisions++;return deps.decision;},BUCKET='muebles-bienes-documentos';
+        const crypto={randomUUID:()=>'uuid'},safePath=v=>v,verifyStoredPdf=async()=>{},referenciaBien=b=>b.id;
+        const insertDocumentHistory=async(_sb,_u,action,_id,details)=>deps.calls.history.push([action,details]);
+        const removeDocumentLink=async()=>{},invalidateDocumentThumbnail=()=>{},refreshDocumentUI=()=>{};
+        const bootstrap={Modal:{getInstance:()=>({hide(){}})}},toast=(m)=>deps.calls.toasts.push(m),uploadErrorMessage=e=>e.message;
+        const rollbackNewDocument=async()=>{throw new Error('no debe borrar el archivo compartido');};
+        ${moduleSource.slice(start, end)}
+        return uploadDocumentSafe;
+      `)({ state, $: () => el, sb, calls, decision });
+      return { run: () => fn({ bienId: 'bien-b', file: { name: 'C._Resguardo.pdf', size: 24e6 }, type: 'Resguardo' }), calls, state };
+    }
+
+    test('liga el archivo existente al nuevo bien sin subirlo otra vez', async () => {
+      const { run, calls, state } = montar();
+      await run();
+      expect(calls.decisions).toBe(1);
+      expect(calls.uploads).toEqual([]);
+      expect(calls.inserts).toEqual([['muebles_bienes_documentos', { bien_id: 'bien-b', documento_id: 'doc-1' }]]);
+      expect(calls.history[0][0]).toBe('AGREGAR_DOCUMENTO');
+      expect(calls.history[0][1].reutilizado).toBe(true);
+      expect(state.docs.get('bien-b').map(d => d.id)).toEqual(['doc-1']);
+    });
+
+    test('si ya estaba ligado a ese bien no hace nada', async () => {
+      const { run, calls } = montar({ yaLigado: true });
+      await run();
+      expect(calls.uploads).toEqual([]);
+      expect(calls.inserts).toEqual([]);
+      expect(calls.history).toEqual([]);
+      expect(calls.toasts[0]).toContain('ya está ligado');
+    });
+
+    test('cancelar no sube ni liga nada', async () => {
+      const { run, calls } = montar({ decision: 'cancel' });
+      await run();
+      expect(calls.uploads).toEqual([]);
+      expect(calls.inserts).toEqual([]);
+    });
+
+    test('el diálogo avisa que se reutiliza el archivo cuando el contenido es idéntico', () => {
+      expect(moduleSource).toContain('no se sube otra copia.');
+      expect(moduleSource).toContain("versionButton.textContent=exactHash?'Ligar a este bien':'Guardar como nueva versión'");
+    });
+  });
+
   test('evita desbordamiento, texto corrupto y múltiples filas por hash', () => {
     expect(moduleSource).toContain('class="content-section container-fluid"');
     expect(moduleSource).not.toMatch(/#muebles-bienes-section[^}]*overflow-x\s*:\s*hidden/);

@@ -567,7 +567,7 @@
     }
     async function validateSelectedFile(input) { const file=input?.files?.[0],err=$('mb-doc-error'); if(!file){err?.classList.add('d-none');return false;} try{validateFile(file);await validateReadablePdf(file);err?.classList.add('d-none');$('mb-upload-label').textContent=`PDF listo: ${file.name}`;return true;}catch(e){if(input)input.value='';if(err){err.textContent=e.message;err.classList.remove('d-none');}return false;} }
     function resolveDuplicate(choice, close=true) { const resolver=state.duplicateResolver; if(!resolver)return;state.duplicateResolver=null;if(close)bootstrap.Modal.getInstance($('mb-duplicate-modal'))?.hide();resolver(choice); }
-    function duplicateDecision(duplicate, exactHash){ $('mb-duplicate-info').innerHTML=`<b>${esc(duplicate.nombre_original||'Documento')}</b><br>${Math.round((duplicate.tamano_bytes||0)/1024)} KB${exactHash?' · coincidencia exacta por contenido':' · coincidencia por nombre y tamano'}`;return new Promise(resolve=>{state.duplicateResolver=resolve;bootstrap.Modal.getOrCreateInstance($('mb-duplicate-modal')).show();}); }
+    function duplicateDecision(duplicate, exactHash){ $('mb-duplicate-info').innerHTML=`<b>${esc(duplicate.nombre_original||'Documento')}</b><br>${Math.round((duplicate.tamano_bytes||0)/1024)} KB${exactHash?' · coincidencia exacta por contenido<br>Se ligará el archivo que ya está guardado; no se sube otra copia.':' · coincidencia por nombre y tamano'}`;const versionButton=$('mb-duplicate-version');if(versionButton)versionButton.textContent=exactHash?'Ligar a este bien':'Guardar como nueva versión';return new Promise(resolve=>{state.duplicateResolver=resolve;bootstrap.Modal.getOrCreateInstance($('mb-duplicate-modal')).show();}); }
     function setQuickCardState(bienId,status='idle'){
         clearTimeout(state.quickTimers.get(bienId));state.quickTimers.delete(bienId);
         if(status==='success')state.quickSuccess.add(bienId);else state.quickSuccess.delete(bienId);
@@ -905,7 +905,7 @@
     }
     async function uploadDocumentSafe(options={}) {
         const quick=options.quick===true,bienId=options.bienId||state.editingId,input=quick?$('mb-quick-doc-file'):$('mb-doc-file'),file=options.file||input?.files?.[0],type=(options.type||$('mb-doc-type')?.value||'Documento').trim(),err=$('mb-doc-error'),bien=state.all.find(r=>r.id===bienId),replaceId=quick?null:state.replacingDocId;
-        let sb=null,uploadedPath=null,created=null,linked=false,committed=false,succeeded=false,visualStarted=false;
+        let sb=null,uploadedPath=null,created=null,linked=false,reused=false,committed=false,succeeded=false,visualStarted=false;
         try {
             if(!canEdit())throw new Error('No tienes permiso de edición para cargar documentos.');
             if(state.uploading)throw new Error('Ya hay una carga en curso.');
@@ -922,13 +922,26 @@
             const currentDocs=state.docs.get(bienId)||[];
             const selectedPrevious=currentDocs.find(d=>d.id===replaceId);
             const previous=choice==='replace'?(selectedPrevious||currentDocs.find(d=>d.tipo_documento===type)||null):null;
-            const storagePath=`${bienId}/${crypto.randomUUID()}-${safePath(file.name)}`;const up=await sb.storage.from(BUCKET).upload(storagePath,file,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploadedPath=storagePath;
-            setUploadState(true,`Verificando ${file.name} en el almacenamiento…`);await verifyStoredPdf(sb,storagePath,{name:file.name,size:file.size,hash});
-            const userResult=await sb.auth.getUser();if(userResult.error)throw userResult.error;const user=userResult.data?.user,version=Math.max(0,...currentDocs.filter(d=>d.tipo_documento===type).map(d=>Number(d.version)||1))+1;
-            const createdResult=await sb.from('muebles_bienes_documentos_archivos').insert({tipo_documento:type,nombre_original:file.name,storage_path:storagePath,mime_type:'application/pdf',tamano_bytes:file.size,sha256:hash,version,uploader_email:user?.email||null}).select().single();
-            if(createdResult.error)throw createdResult.error;created=createdResult.data;
+            // Mismo contenido (SHA-256) ya guardado: se liga ese archivo en vez de
+            // subir otra copia. Un resguardo que ampara varios bienes vive una sola
+            // vez en Storage; removeDocumentLink ya cuenta referencias antes de borrar.
+            const sameFile=exact.data?.[0]&&exact.data[0].sha256===hash?exact.data[0]:null;
+            const userResult=await sb.auth.getUser();if(userResult.error)throw userResult.error;const user=userResult.data?.user;
+            let version;
+            if(sameFile){
+                const already=await sb.from('muebles_bienes_documentos').select('bien_id',{count:'exact',head:true}).eq('bien_id',bienId).eq('documento_id',sameFile.id);if(already.error)throw already.error;
+                if((already.count||0)>0){setUploadState(false);if(!quick){bootstrap.Modal.getInstance($('mb-doc-modal'))?.hide();}toast(`Ese PDF ya está ligado a ${referenciaBien(bien)}; no se subió otra copia.`,'info');return;}
+                setUploadState(true,`Ligando ${file.name} (ya guardado) a ${bien.familia}…`);
+                created=sameFile;reused=true;version=Number(sameFile.version)||1;
+            }else{
+                const storagePath=`${bienId}/${crypto.randomUUID()}-${safePath(file.name)}`;const up=await sb.storage.from(BUCKET).upload(storagePath,file,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploadedPath=storagePath;
+                setUploadState(true,`Verificando ${file.name} en el almacenamiento…`);await verifyStoredPdf(sb,storagePath,{name:file.name,size:file.size,hash});
+                version=Math.max(0,...currentDocs.filter(d=>d.tipo_documento===type).map(d=>Number(d.version)||1))+1;
+                const createdResult=await sb.from('muebles_bienes_documentos_archivos').insert({tipo_documento:type,nombre_original:file.name,storage_path:storagePath,mime_type:'application/pdf',tamano_bytes:file.size,sha256:hash,version,uploader_email:user?.email||null}).select().single();
+                if(createdResult.error)throw createdResult.error;created=createdResult.data;
+            }
             const link=await sb.from('muebles_bienes_documentos').insert({bien_id:bienId,documento_id:created.id});if(link.error)throw link.error;linked=true;
-            await insertDocumentHistory(sb,user,previous?'REEMPLAZAR_DOCUMENTO':'AGREGAR_DOCUMENTO',bienId,{bien:referenciaBien(bien),documento:file.name,archivo:file.name,tipo:type,version,anterior:previous?.nombre_original||null,nuevo:file.name});
+            await insertDocumentHistory(sb,user,previous?'REEMPLAZAR_DOCUMENTO':'AGREGAR_DOCUMENTO',bienId,{bien:referenciaBien(bien),documento:file.name,archivo:file.name,tipo:reused?(created.tipo_documento||type):type,version,anterior:previous?.nombre_original||null,nuevo:file.name,reutilizado:reused});
             committed=true;
 
             let previousRemoved=false,cleanupWarning=null;
@@ -950,7 +963,10 @@
         } catch(e) {
             let message=uploadErrorMessage(e);
             if(!committed&&sb){
-                try{await rollbackNewDocument(sb,created,uploadedPath,bienId,linked);}
+                try{
+                    if(reused){if(linked){const unlink=await sb.from('muebles_bienes_documentos').delete().eq('bien_id',bienId).eq('documento_id',created.id);if(unlink.error)throw unlink.error;}}
+                    else await rollbackNewDocument(sb,created,uploadedPath,bienId,linked);
+                }
                 catch(cleanupError){console.error('[muebles-bienes] recuperación de carga fallida',cleanupError);message+=` No se pudo limpiar por completo la carga nueva: ${cleanupError.message}`;}
             }
             setUploadState(false);
