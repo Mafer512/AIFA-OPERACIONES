@@ -201,6 +201,6 @@ describe('index.html', () => {
     // Cualquier versión desde la de "Limpiar registro" (otros cambios la vuelven a subir).
     const v = (html.match(/src="script\.js\?v=(\d{8})/) || [])[1];
     expect(Number(v)).toBeGreaterThanOrEqual(20261125);
-    expect(html).toMatch(/src="js\/conci-cierre-subsecretaria\.js\?v=20261207-editar-079b"/);
+    expect(html).toMatch(/src="js\/conci-cierre-subsecretaria\.js\?v=20261207-editar-sin-nuevo"/);
   });
 });

@@ -436,6 +436,28 @@ describe('Editar cerrado (079): ampliar el cierre de hoy', () => {
     expect(parte.nuevo.cuentan.map(f => f.id)).toEqual([10, 30]);
   });
 
+  test('sin nada nuevo: Nuevo en 0 aunque el día tenga oficio, y no hay cantidad que elegir', () => {
+    // Con los saldos de la página: el 07/12 lleva el SWEAR enviado (26,072 pax).
+    new Function(leer('conci-saldos-oficio.js'))();
+    try {
+      expect(window.ConciSaldosOficio.vigente('2026-12-07').fecha).toBe('2026-12-07');
+      const vacia = { ...FOTO, filas: [], ajustes: [], mixta: [] };
+      const r = L.analizarAmpliacion(vacia, null, opciones());
+      expect(r.cerrado.cifras.pax.total).toBe(26072);
+      expect(r.nuevo.cifras.pax.total).toBe(0);
+      expect(r.nuevo.cifras.opsPax.total).toBe(0);
+      expect(r.total.cifras.pax.total).toBe(26072);
+      // Con algo nuevo, el total es lo enviado más lo nuevo.
+      const con = L.analizarAmpliacion(FOTO, null, opciones());
+      expect([con.nuevo.cifras.pax.total, con.total.cifras.pax.total]).toEqual([400, 26472]);
+    } finally {
+      delete window.ConciSaldosOficio;
+    }
+    const vacia = { ...FOTO, filas: [], ajustes: [], mixta: [] };
+    expect(L.hayPendienteAmpliacion(vacia)).toBe(false);
+    expect(L.hayPendienteAmpliacion(FOTO)).toBe(true);
+  });
+
   test('el Excel trae ya cerrado | nuevo | total y las hojas de cada parte', async () => {
     const exportarHoja = jest.fn(async (kind, wb, opts) => { wb.addWorksheet(opts.sheetName); return true; });
     const r = L.analizarAmpliacion(FOTO, { pasajeros: 350 }, opciones());

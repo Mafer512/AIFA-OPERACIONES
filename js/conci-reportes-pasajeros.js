@@ -349,7 +349,8 @@
         // se calcula también la columna de su fecha para saber cuánto le falta
         // a la base, y esa diferencia se aplica a las dos columnas del oficio.
         // Hay varios saldos; cada columna usa el suyo (ConciSaldosOficio.vigente).
-        const saldos = window.ConciSaldosOficio && window.ConciSaldosOficio.pasajeros ? window.ConciSaldosOficio : null;
+        // datos.sinSaldos: sólo las filas, sin oficios (lo nuevo de un cierre editado).
+        const saldos = !datos.sinSaldos && window.ConciSaldosOficio && window.ConciSaldosOficio.pasajeros ? window.ConciSaldosOficio : null;
         if (saldos) for (const s of cortesDeSaldo(saldos)) cierres[`saldo ${s.fecha}`] = s.fecha;
 
         // Subsecretaría: por columna, LLEGADA/SALIDA × NACIONAL/INTERNACIONAL

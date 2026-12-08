@@ -845,6 +845,7 @@
                 <input type="radio" class="btn-check" name="conci-editar-modo" id="conci-editar-cantidad" value="cantidad">
                 <label class="btn btn-outline-primary" for="conci-editar-cantidad">Hasta una cantidad</label>
             </div>
+            <div class="text-muted mb-2 d-none" id="conci-editar-sin-nuevo"><i class="fas fa-info-circle me-1"></i>No hay nada nuevo capturado después del cierre de hoy: no hay qué agregar.</div>
             <div class="row g-2 mb-1 d-none" id="conci-editar-cajas">${cajas}</div>
             <div class="text-muted mb-2 d-none" id="conci-editar-ayuda"></div>
             <div id="conci-editar-tabla"></div>
@@ -866,7 +867,19 @@
         const L = window.ConciExportLoteCierre;
         const P = window.conciReportesPasajeros;
         const C = window.conciReportesCarga;
-        const cantidad = el.querySelector('#conci-editar-cantidad')?.checked === true;
+        // Sin nada pendiente no hay cantidad que elegir: sólo "Todo lo pendiente" (0).
+        const hayPendiente = !(L && typeof L.hayPendienteAmpliacion === 'function') || L.hayPendienteAmpliacion(_foto.data);
+        const radioCantidad = el.querySelector('#conci-editar-cantidad');
+        if (radioCantidad) {
+            radioCantidad.disabled = !hayPendiente;
+            if (!hayPendiente && radioCantidad.checked) {
+                radioCantidad.checked = false;
+                el.querySelector('#conci-editar-todo').checked = true;
+            }
+        }
+        const sinNuevo = el.querySelector('#conci-editar-sin-nuevo');
+        if (sinNuevo) sinNuevo.classList.toggle('d-none', hayPendiente);
+        const cantidad = radioCantidad?.checked === true;
         el.querySelector('#conci-editar-cajas').classList.toggle('d-none', !cantidad);
         el.querySelector('#conci-editar-ayuda').classList.toggle('d-none', !cantidad);
 

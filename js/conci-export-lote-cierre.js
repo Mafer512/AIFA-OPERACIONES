@@ -274,18 +274,18 @@
     }
 
     /** El bloque del día del SWEAR, con las funciones del SWEAR (js/conci-mensaje-envio.js). */
-    function cifrasDelDia(filas, fechaIso, P, C) {
+    function cifrasDelDia(filas, fechaIso, P, C, sinSaldos = false) {
         const tercia = (b, campo) => {
             const nacional = b.LLEGADA.NACIONAL[campo] + b.SALIDA.NACIONAL[campo];
             const internacional = b.LLEGADA.INTERNACIONAL[campo] + b.SALIDA.INTERNACIONAL[campo];
             return { total: nacional + internacional, nacional, internacional };
         };
         const columnas = P.columnas(filas[0] || {});
-        const pax = P.agregar({ filas, columnas, hasta: fechaIso }, fechaIso).sub.actual.dia;
+        const pax = P.agregar({ filas, columnas, hasta: fechaIso, sinSaldos }, fechaIso).sub.actual.dia;
         // _carga_mixta se nombra aquí: las columnas salen del primer renglón,
         // que es del lote y no la trae, y sin ella la carga mixta contaba
         // operación.
-        const carga = C.agregar({ filas, columnas: { ...C.columnas(filas[0] || {}), cierre: columnas.cierre, cargaMixta: '_carga_mixta' } }, fechaIso).sub.actual.dia;
+        const carga = C.agregar({ filas, columnas: { ...C.columnas(filas[0] || {}), cierre: columnas.cierre, cargaMixta: '_carga_mixta' }, sinSaldos }, fechaIso).sub.actual.dia;
         const ton = C.toneladas(carga).enteras;
         const tot = C.totales(carga);
         return {
@@ -300,7 +300,7 @@
     /**
      * Todo lo que va en el archivo. leido: { filas, ajustes, catalogo, fechaCorte }.
      */
-    function analizar(leido, { P, C, rutaOperacion } = {}) {
+    function analizar(leido, { P, C, rutaOperacion, sinSaldos = false } = {}) {
         const fechaCorte = leido.fechaCorte;
         const lote = prepararLote(leido.filas, leido.catalogo, fechaCorte);
         const cuentan = [];
@@ -317,7 +317,7 @@
             ? filasCargaMixtaServidor(leido.mixtaServidor, fechaCorte)
             : leido.servidor && leido.servidor.por_tipo ? filasCargaMixta(lote) : [];
         // Como la vista reportable: sin INFORMATIVOS en ningún bloque.
-        const cifras = cifrasDelDia([...lote.filter(f => !esInformativo(f)), ...filasAjuste, ...cargaMixta], fechaCorte, P, C);
+        const cifras = cifrasDelDia([...lote.filter(f => !esInformativo(f)), ...filasAjuste, ...cargaMixta], fechaCorte, P, C, sinSaldos);
         // Registros de carga que suman kilos pero no operación (aerolíneas mixtas).
         const cargaConAerolinea = cuentan.filter(f => f.cierre_es_carga_reportado && !vacio(f.AEROLINEA));
         const mixtas = cargaConAerolinea.length
@@ -690,9 +690,22 @@
 
     const juntar = (a, b) => ({ ...a, filas: [...a.filas, ...b.filas], ajustes: [...a.ajustes, ...b.ajustes], mixtaServidor: [...a.mixtaServidor, ...b.mixtaServidor] });
 
+    /** Suma campo por campo de dos cifras del día ({ total, nacional, internacional } en cada una). */
+    function sumarCifras(a, b) {
+        const out = {};
+        for (const k of Object.keys(a)) {
+            out[k] = {};
+            for (const c of Object.keys(a[k])) out[k][c] = (Number(a[k][c]) || 0) + (Number(b[k] && b[k][c]) || 0);
+        }
+        return out;
+    }
+
     /**
      * Ya cerrado, nuevo y total (cifras del SWEAR) para la pantalla y el
      * Excel. objetivos como en seleccionAmpliacion.
+     * Ya cerrado lleva el oficio del día si lo hay (lo que se envió); lo nuevo
+     * son sólo sus filas (sin oficio, para que sin nada nuevo dé 0), y el total
+     * es la suma de los dos.
      */
     function analizarAmpliacion(foto, objetivos, opciones) {
         const cerrado = leidoCerrado(foto);
@@ -700,12 +713,16 @@
         const ya = { pasajeros: aCerrado.cifras.pax.total, carga: aCerrado.cifras.kilos.total };
         const sel = seleccionAmpliacion(foto, objetivos, ya);
         const nuevo = leidoNuevo(foto, sel);
-        return {
-            sel,
-            cerrado: aCerrado,
-            nuevo: analizar(nuevo, opciones),
-            total: analizar(juntar(cerrado, nuevo), opciones)
-        };
+        const aNuevo = analizar(nuevo, { ...opciones, sinSaldos: true });
+        const total = analizar(juntar(cerrado, nuevo), opciones);
+        total.cifras = sumarCifras(aCerrado.cifras, aNuevo.cifras);
+        return { sel, cerrado: aCerrado, nuevo: aNuevo, total };
+    }
+
+    /** ¿Hay algo pendiente que pueda entrar al cierre de hoy? */
+    function hayPendienteAmpliacion(foto) {
+        return tiposDe((foto || {}).tipo).some(t => ordenLista(foto, t).length > 0)
+            || ((foto && foto.ajustes) || []).length > 0;
     }
 
     const TIPO_TEXTO = { pasajeros: 'de pasajeros', carga: 'de carga', ambos: 'de pasajeros y carga' };
@@ -941,7 +958,7 @@
         clasificar, numeroSeguro, prepararLote, filasDeAjustes, filasCargaMixta, filasCargaMixtaServidor, motivoNoCuenta, revisar,
         cifrasDelDia, analizar, leerLote, totalesDelLote, armarLibro, exportarLoteCierre,
         leidoDeFoto, analizarFoto, descargarFoto,
-        ordenLista, cuantosHasta, seleccionAmpliacion, analizarAmpliacion, armarLibroAmpliacion, descargarAmpliacion
+        ordenLista, cuantosHasta, seleccionAmpliacion, analizarAmpliacion, hayPendienteAmpliacion, sumarCifras, armarLibroAmpliacion, descargarAmpliacion
     };
     root.ConciExportLoteCierre = api;
     root.conciExportLoteCierre = exportarLoteCierre;

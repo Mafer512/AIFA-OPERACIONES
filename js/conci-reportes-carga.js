@@ -383,7 +383,8 @@
         // como en el de pasajeros: la columna auxiliar de su fecha da cuánto
         // le falta a la base.
         // Hay varios saldos; cada columna usa el suyo (ConciSaldosOficio.vigente).
-        const saldos = window.ConciSaldosOficio && window.ConciSaldosOficio.carga ? window.ConciSaldosOficio : null;
+        // datos.sinSaldos: sólo las filas, sin oficios (lo nuevo de un cierre editado).
+        const saldos = !datos.sinSaldos && window.ConciSaldosOficio && window.ConciSaldosOficio.carga ? window.ConciSaldosOficio : null;
         if (saldos) for (const s of cortesDeSaldo(saldos)) cierres[`saldo ${s.fecha}`] = s.fecha;
 
         const sub = {};
