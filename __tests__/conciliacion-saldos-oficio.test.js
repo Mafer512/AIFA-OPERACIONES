@@ -248,7 +248,8 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.cortes.map(c => c.fecha).slice(1)).toEqual([
       ...Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`), '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04',
       '2026-11-07', '2026-11-08', '2026-11-10', '2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17', '2026-11-19',
-      '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-12-07']);
+      '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30',
+      '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07']);
     expect(S.vigente('2026-10-17').fecha).toBe('2026-10-17');
     expect(S.vigente('2026-11-02').fecha).toBe('2026-11-02');
     expect(S.vigente('2026-11-03').fecha).toBe('2026-11-03');
@@ -260,8 +261,8 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.vigente('2026-11-26').fecha).toBe('2026-11-26');
     expect(S.vigente('2026-11-27').fecha).toBe('2026-11-27');
     expect(S.vigente('2026-11-29').fecha).toBe('2026-11-29');
-    expect(S.vigente('2026-11-30').fecha).toBe('2026-11-29');
-    expect(S.vigente('2026-12-06').fecha).toBe('2026-11-29');
+    expect(S.vigente('2026-11-30').fecha).toBe('2026-11-30');
+    expect(S.vigente('2026-12-06').fecha).toBe('2026-12-06');
     expect(S.vigente('2026-12-07').fecha).toBe('2026-12-07');
     expect(S.vigente('2026-12-08').fecha).toBe('2026-12-07');
     expect(S.vigente('2026-08-15').fecha).toBe('2026-09-30');
@@ -621,6 +622,17 @@ d. Operaciones: 47,036 (4,965 Nacionales, 42,071 Internacionales).
 A.\tAcumulado Pasajeros del 1 de enero al 07 diciembre 2026: 7,101,528 (⬆️ 8.93%)
 B.\tAcumulado Carga del 1 de enero al 07 diciembre 2026: 406,225 (⬆️ 7.36%)`;
   ENVIADOS['2026-12-07'] = MENSAJE_0712.split('\n');
+  // 04/12 como en los libros del 07/12 (hojas de Subsecretaría).
+  ENVIADOS['2026-12-04'] = [
+    'a.\tPasajeros: 19,971 (17,730 Nacionales, 2,241 Internacionales).',
+    'b.\tOperaciones: 169 (149 Nacionales, 20 Internacionales).',
+    'c. Carga: 1,832 (8 Nacionales, 1,824 Internacionales).',
+    'd. Operaciones: 48 (1 Nacionales, 47 Internacionales).',
+    'a. Pasajeros: 77,344 (70,498 Nacionales, 6,846 Internacionales).',
+    'c. Carga: 6,090 (271 Nacionales, 5,819 Internacionales).',
+    'a. Pasajeros: 7,034,560 (6,638,982 Nacionales, 395,578 Internacionales).',
+    'c. Carga: 402,271 (9,268 Nacionales, 393,003 Internacionales).'
+  ];
   test.each(Object.keys(ENVIADOS))('el mensaje del %s sale igual al enviado', fecha => {
     const texto = mensajeCon([...OCTUBRE, ...BASE_HOY], fecha);
     ENVIADOS[fecha].forEach(renglon => expect(texto).toContain(renglon));
