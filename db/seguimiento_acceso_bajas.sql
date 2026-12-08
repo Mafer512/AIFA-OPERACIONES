@@ -56,6 +56,9 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.seguimiento_estado_cuenta(text) FROM public;
+-- Supabase da EXECUTE a anon y authenticated por omisión: se quita, para que nadie
+-- pueda preguntar por un correo si tiene cuenta o si está de baja.
+REVOKE ALL ON FUNCTION public.seguimiento_estado_cuenta(text) FROM anon, authenticated;
 
 -- 2. Para Seguimiento → Acceso (sólo un admin de Seguimiento) --------------------
 CREATE OR REPLACE FUNCTION public.seguimiento_acceso_estado()
