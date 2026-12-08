@@ -13,10 +13,11 @@
 -- Además, una tarea puede tener varios responsables: el principal sigue en
 -- «responsable» (con él se agrupa y se cuenta) y los demás van en
 -- «corresponsables», cada uno con la misma forma:
---   [{ "responsable": …, "responsable_nombre": …, "responsable_tel": …, "responsable_num": … }]
+--   [{ "responsable": …, "responsable_nombre": …, "responsable_tel": …, "responsable_num": …, "responsable_nota": … }]
 --
 -- 1. Columna responsable_nombre.
--- 1b. Columna corresponsables (otros responsables, hasta 10).
+-- 1b. Columna corresponsables (otros responsables, hasta 10, cada uno con su nota).
+-- 1c. Columna responsable_nota (nota para el responsable principal).
 -- 2. seguimiento_responsables() devuelve también el cargo de cada cuenta.
 -- 3. (Opcional, al final) pasar al cargo las tareas que ya estaban asignadas.
 --
@@ -47,6 +48,16 @@ ALTER TABLE public.seguimiento_tareas ADD CONSTRAINT seguimiento_tareas_corresp_
   CHECK (CASE WHEN jsonb_typeof(corresponsables) = 'array'
               THEN jsonb_array_length(corresponsables) <= 10 AND length(corresponsables::text) <= 8000
               ELSE false END);
+
+-- 1c. Nota para el responsable principal (va en su recordatorio) -------------
+ALTER TABLE public.seguimiento_tareas ADD COLUMN IF NOT EXISTS responsable_nota text;
+
+COMMENT ON COLUMN public.seguimiento_tareas.responsable_nota IS
+  'Nota para el responsable principal: lo que le toca. Se manda en su recordatorio por WhatsApp.';
+
+ALTER TABLE public.seguimiento_tareas DROP CONSTRAINT IF EXISTS seguimiento_tareas_resp_nota_chk;
+ALTER TABLE public.seguimiento_tareas ADD CONSTRAINT seguimiento_tareas_resp_nota_chk
+  CHECK (length(coalesce(responsable_nota, '')) <= 400);
 
 -- 2. Responsables sugeridos, ahora con su cargo -------------------------------
 -- Cambia lo que devuelve: hay que quitar la versión anterior.

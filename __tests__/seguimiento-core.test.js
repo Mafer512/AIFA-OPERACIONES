@@ -380,6 +380,13 @@ describe('varios responsables', () => {
         expect(C.filtrar([t], { responsable: 'Luis' }, HOY)).toHaveLength(1);
         expect(C.filtrar([t], { responsable: 'Otro' }, HOY)).toHaveLength(0);
     });
+    test('el recordatorio lleva la nota de quien lo recibe (y la renovación la conserva)', () => {
+        const t = tarea({ responsable: 'Luis García', responsable_nota: 'Tú firmas el oficio.', recurrencia: 'anual', fecha_limite: '2026-10-20' });
+        expect(C.mensajeWhatsApp(t, HOY, 'Isaac')).toContain('📝 *Nota para ti:* Tú firmas el oficio.');
+        expect(C.mensajeWhatsApp(tarea({ responsable: 'Luis García' }), HOY, 'Isaac')).not.toContain('Nota para ti');
+        expect(C.siguienteOcurrencia(t).responsable_nota).toBe('Tú firmas el oficio.');
+        expect(C.filtrar([t], { texto: 'firmas oficio' }, HOY)).toHaveLength(1);
+    });
     test('la bitácora detecta el cambio y guarda sólo los nombres', () => {
         expect(C.cambios({ corresponsables: [] }, { corresponsables: otros })).toEqual([
             { campo: 'corresponsables', de: null, a: 'Gerente de Ingeniería Civil' },
@@ -387,5 +394,44 @@ describe('varios responsables', () => {
         // Cambiar sólo el teléfono de alguien no es un cambio de responsables.
         expect(C.cambios({ corresponsables: otros }, { corresponsables: [Object.assign({}, otros[0], { responsable_tel: '1' })] })).toEqual([]);
         expect(C.corresponsablesDe({ corresponsables: [null, { responsable: ' ' }, 'x', otros[0]] })).toEqual(otros);
+    });
+});
+
+describe('lineasDeLista (pegar subtareas)', () => {
+    test('un texto por renglón, sin viñetas ni renglones vacíos', () => {
+        expect(C.lineasDeLista('- Uno\n* Dos\n• Tres\n1. Cuatro\n2) Cinco\n(3) Seis\n[ ] Siete\n[x] Ocho\n\n   \n  Nueve   con  espacios ')).toEqual(
+            ['Uno', 'Dos', 'Tres', 'Cuatro', 'Cinco', 'Seis', 'Siete', 'Ocho', 'Nueve con espacios']);
+    });
+    test('respeta lo que no es viñeta y recorta lo muy largo', () => {
+        expect(C.lineasDeLista('Revisar 2 antenas\r\nNOM-001 vigente')).toEqual(['Revisar 2 antenas', 'NOM-001 vigente']);
+        expect(C.lineasDeLista('x'.repeat(500), 300)[0]).toHaveLength(300);
+        expect(C.lineasDeLista('')).toEqual([]);
+    });
+});
+
+describe('folios por subdirección (db/seguimiento_folios_area.sql)', () => {
+    test('SSO-001: iniciales de la subdirección y su consecutivo; sin él, el folio general de antes', () => {
+        expect(C.folio({ subdireccion: 'SSO', folio_area: 1, folio: 40 })).toBe('SSO-001');
+        expect(C.folio({ subdireccion: 'SI', folio_area: 14 })).toBe('SI-014');
+        expect(C.folio({ subdireccion: 'DO', folio_area: 1234 })).toBe('DO-1234');
+        expect(C.folio({ subdireccion: 'SSA', folio: 7 })).toBe('SEG-0007');
+        expect(C.folio(7)).toBe('SEG-0007');
+        expect(C.folio(null)).toBe('');
+    });
+    test('se busca por el folio nuevo y por el de antes; el WhatsApp lleva el nuevo', () => {
+        const t = tarea({ subdireccion: 'SSO', folio: 7, folio_area: 3, titulo: 'Bacheo' });
+        expect(C.filtrar([t], { texto: 'sso-003' }, HOY)).toHaveLength(1);
+        expect(C.filtrar([t], { texto: 'SEG-0007' }, HOY)).toHaveLength(1);
+        expect(C.mensajeWhatsApp(t, HOY, 'Isaac')).toContain('(SSO-003)');
+    });
+    test('la base numera cada subdirección por separado, sin repetir, y no deja cambiarlo a mano', () => {
+        const sql = require('fs').readFileSync(require('path').join(__dirname, '..', 'db', 'seguimiento_folios_area.sql'), 'utf8');
+        expect(sql).toContain('PARTITION BY t.subdireccion ORDER BY t.creado_en, t.folio');
+        expect(sql).toContain('ON CONFLICT (subdireccion) DO UPDATE SET ultimo = f.ultimo + 1');
+        expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS ux_seguimiento_tareas_folio_area');
+        expect(sql).toMatch(/NEW\.folio_area IS DISTINCT FROM OLD\.folio_area THEN\s+-- El folio no se cambia a mano\.\s+NEW\.folio_area := OLD\.folio_area;/);
+        // La numeración de las que ya existen no ensucia el Historial ni la fecha de actualización.
+        expect(sql.indexOf('DISABLE TRIGGER USER')).toBeLessThan(sql.indexOf('UPDATE public.seguimiento_tareas t SET folio_area'));
+        expect(sql.indexOf('ENABLE TRIGGER USER')).toBeGreaterThan(sql.indexOf('UPDATE public.seguimiento_tareas t SET folio_area'));
     });
 });

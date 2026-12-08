@@ -243,6 +243,17 @@ describe('un editor entrega; el Director valida', () => {
         await esperar(2);
     });
 
+    test('un editor sin «Valida» no puede eliminar: sólo cancelar', async () => {
+        window.seguimientoModule.abrir('e1');
+        await esperar(4);
+        document.querySelector('#seg-drawer [data-dr="mas"]').click();
+        const ops = [...document.querySelectorAll('#seg-menu .seg-menu-item')].map(b => b.textContent);
+        expect(ops.some(t => t.includes('Eliminar'))).toBe(false);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        document.querySelector('#seg-drawer [data-dr="cerrar"]')?.click();
+        await esperar();
+    });
+
     test('lo que el Director ya validó no lo puede reabrir', async () => {
         // Las validadas están entre las cerradas.
         document.getElementById('seg-btn-cerradas').click();

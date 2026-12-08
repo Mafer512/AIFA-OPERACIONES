@@ -318,6 +318,7 @@
             responsable_tel: t.responsable_tel || null,
             // Asignada a un cargo: sigue con quien lo ocupa (sólo si la base ya tiene la columna).
             ...('responsable_nombre' in t ? { responsable_nombre: t.responsable_nombre || null } : {}),
+            ...('responsable_nota' in t ? { responsable_nota: t.responsable_nota || null } : {}),
             // Y con los mismos responsables adicionales.
             ...('corresponsables' in t ? { corresponsables: corresponsablesDe(t).map(x => Object.assign({}, x)) } : {}),
             fecha_inicio: duracion != null ? sumarDias(limite, -duracion) : null,
@@ -338,7 +339,27 @@
 
     const normalizar = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-    function folio(n) { return n == null ? '' : 'SEG-' + String(n).padStart(4, '0'); }
+    /**
+     * Folio de una tarea: por subdirección y consecutivo (SSO-001, SI-014…), con
+     * db/seguimiento_folios_area.sql. Sin él (o con sólo el número), el folio
+     * general de antes: SEG-0001. Acepta la tarea o el número.
+     */
+    function folio(x) {
+        if (x == null) return '';
+        if (typeof x === 'object') {
+            if (x.folio_area != null && x.subdireccion) return x.subdireccion + '-' + String(x.folio_area).padStart(3, '0');
+            return x.folio == null ? '' : folio(x.folio);
+        }
+        return 'SEG-' + String(x).padStart(4, '0');
+    }
+
+    /** Una lista pegada («- uno», «1. dos», «• tres»…) → un texto por renglón, sin viñetas. */
+    function lineasDeLista(texto, max) {
+        return String(texto || '').split(/\r?\n/)
+            .map(l => l.replace(/^\s*(?:[-*•·▪▫◦‣–—>]+|\(?\d{1,3}[.)\-:]|\[\s?[xX]?\s?\])\s*/, '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+            .map(l => l.slice(0, max || 300));
+    }
 
     /** Responsables adicionales de una tarea (además del principal). */
     function corresponsablesDe(t) {
@@ -348,8 +369,8 @@
 
     function textoBuscable(t) {
         return normalizar([
-            t.titulo, t.descripcion, t.responsable, t.responsable_nombre, t.referencia, t.gerencia, folio(t.folio),
-            corresponsablesDe(t).map(x => [x.responsable, x.responsable_nombre].filter(Boolean).join(' ')).join(' '),
+            t.titulo, t.descripcion, t.responsable, t.responsable_nombre, t.responsable_nota, t.referencia, t.gerencia, folio(t), folio(t.folio),
+            corresponsablesDe(t).map(x => [x.responsable, x.responsable_nombre, x.responsable_nota].filter(Boolean).join(' ')).join(' '),
             SUBDIR[t.subdireccion] && SUBDIR[t.subdireccion].nombre,
             TIPO[t.tipo] && TIPO[t.tipo].nombre,
             (t.etiquetas || []).join(' '),
@@ -1166,7 +1187,7 @@
         evidenciasPorTarea: 30,
         archivosPorSubtarea: 10,
         subtareas: 60,
-        titulo: 300, descripcion: 8000, referencia: 200, responsable: 200, gerencia: 200, telefono: 30,
+        titulo: 300, descripcion: 8000, referencia: 200, responsable: 200, gerencia: 200, telefono: 30, nota: 400,
         obs: 2000, comentario: 4000, nombreArchivo: 180,
     });
 
@@ -1260,7 +1281,7 @@
             '',
             saludo + 'te comparto el recordatorio de esta actividad:',
             '',
-            '📌 *' + String(t.titulo || '').trim() + '*' + (t.folio ? ' (' + folio(t.folio) + ')' : ''),
+            '📌 *' + String(t.titulo || '').trim() + '*' + (t.folio || t.folio_area ? ' (' + folio(t) + ')' : ''),
         ];
         if (sd) lineas.push('🏢 ' + sd.nombre + (t.gerencia ? ' · ' + t.gerencia : ''));
         if (t.fecha_limite) {
@@ -1270,6 +1291,9 @@
         }
         if (est) lineas.push('🚦 Estatus: ' + est.nombre + (prio ? ' · Prioridad ' + prio.nombre.toLowerCase() : ''));
         if (t.referencia) lineas.push('📄 Referencia: ' + t.referencia);
+        // La nota para quien recibe el recordatorio (cada responsable tiene la suya).
+        const nota = String(t.responsable_nota || '').trim();
+        if (nota) lineas.push('', '📝 *Nota para ti:* ' + nota);
         const pendientes = (Array.isArray(t.checklist) ? t.checklist : []).filter(i => i && !i.hecho).map(i => '   ▫️ ' + i.texto);
         if (pendientes.length) lineas.push('', 'Pendiente por atender:', ...pendientes.slice(0, 8));
         lineas.push('', sit === 'vencida'
@@ -1342,7 +1366,7 @@
         estaAbierta, aISO, hoyISO, deISO, diasEntre, sumarDias, sumarMeses, fechaCorta, fechaLarga, relativo,
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
-        normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe,
+        normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
         estadisticas, estadisticasPorSubdireccion, avanceChecklist,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
@@ -1353,6 +1377,6 @@
         ALCANCE_DIRECCION, alcanceDeAcceso, dentroDeAlcance, subdireccionesPermitidas, gerenciasPermitidas, nombreAlcanceArea,
         areaDeColaborador, colaboradorDeCuenta,
         iniciales, colorDeNombre, telefonoWhatsApp, mensajeWhatsApp, urlWhatsApp,
-        idCorto, etiquetasDeTexto, cambios, etiquetaValor, MESES_LARGOS,
+        idCorto, etiquetasDeTexto, cambios, etiquetaValor, MESES_LARGOS, MESES_CORTOS,
     });
 });

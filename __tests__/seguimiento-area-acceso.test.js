@@ -21,11 +21,15 @@ function fakeSupabase(db) {
         const coincide = r => q.filtros.every(([c, v]) => r[c] === v);
         if (q.op === 'insert') { filas.push(Object.assign({ creado_en: new Date().toISOString() }, q.datos)); return { data: null, error: null }; }
         if (q.op === 'update') { filas.filter(coincide).forEach(r => Object.assign(r, q.datos)); return { data: null, error: null }; }
+        if (q.op === 'delete') { db[q.tabla] = filas.filter(r => !coincide(r)); return { data: null, error: null }; }
         return { data: filas.filter(coincide).map(r => Object.assign({}, r)), error: null };
     }
     return {
         llamadas,
-        rpc: async nombre => (nombre === 'seguimiento_cuentas' ? { data: db.cuentas, error: null } : { data: 'admin', error: null }),
+        rpc: async nombre => (nombre === 'seguimiento_cuentas' ? { data: db.cuentas, error: null }
+            // Sin db.estados, como si no se hubiera corrido db/seguimiento_acceso_bajas.sql.
+            : nombre === 'seguimiento_acceso_estado' ? (db.estados ? { data: db.estados, error: null } : { data: null, error: { message: 'Could not find the function' } })
+            : { data: 'admin', error: null }),
         from(tabla) {
             const q = { tabla, op: 'select', filtros: [], datos: null };
             const api = {
@@ -33,6 +37,7 @@ function fakeSupabase(db) {
                 eq(c, v) { q.filtros.push([c, v]); return api; },
                 insert(d) { q.op = 'insert'; q.datos = d; return api; },
                 update(d) { q.op = 'update'; q.datos = d; return api; },
+                delete() { q.op = 'delete'; return api; },
                 then(ok, mal) { return Promise.resolve(correr(q)).then(ok, mal); },
             };
             return api;
@@ -54,10 +59,10 @@ beforeAll(async () => {
         <main><div id="coord-auditoria-section" class="content-section"></div></main>`;
     db = {
         seguimiento_acceso: [
-            { email: 'isaac.lopez@aifa.operaciones', nombre: 'Isaac López', rol: 'admin', subdireccion: null, gerencia: null, creado_en: '1' },
-            { email: 'maria.torres@aifa.operaciones', nombre: 'María Torres Vega', rol: 'editor', subdireccion: null, gerencia: null, creado_en: '2' },
-            { email: 'carlos.mena@aifa.operaciones', nombre: null, rol: 'editor', subdireccion: null, gerencia: null, creado_en: '3' },
-            { email: 'luis.rey@aifa.operaciones', nombre: 'Luis Rey', rol: 'lector', subdireccion: 'SI', gerencia: null, creado_en: '4' },
+            { email: 'isaac.lopez@aifa.operaciones', nombre: 'Isaac López', rol: 'admin', subdireccion: null, gerencia: null, puede_validar: false, creado_en: '1' },
+            { email: 'maria.torres@aifa.operaciones', nombre: 'María Torres Vega', rol: 'editor', subdireccion: null, gerencia: null, puede_validar: false, creado_en: '2' },
+            { email: 'carlos.mena@aifa.operaciones', nombre: null, rol: 'editor', subdireccion: null, gerencia: null, puede_validar: false, creado_en: '3' },
+            { email: 'luis.rey@aifa.operaciones', nombre: 'Luis Rey', rol: 'lector', subdireccion: 'SI', gerencia: null, puede_validar: false, creado_en: '4' },
         ],
         seguimiento_tareas: [], seguimiento_comentarios: [], seguimiento_actividad: [],
         // Cuentas de la plataforma (seguimiento_cuentas).
@@ -180,6 +185,33 @@ test('al escribir aparecen las cuentas de la plataforma; elegir una llena usuari
     document.getElementById('seg-acc-nombre').value = '';
 });
 
+test('«Valida»: el admin siempre valida; a un editor se le marca para que valide lo de su área; un lector no', async () => {
+    const casilla = email => [...document.querySelectorAll('.seg-acc-row')].find(r => r.querySelector('small').textContent === email).querySelector('.seg-acc-valida input');
+    const admin = casilla('isaac.lopez@aifa.operaciones');
+    expect(admin.checked).toBe(true);
+    expect(admin.disabled).toBe(true);
+    expect(casilla('luis.rey@aifa.operaciones').disabled).toBe(true);
+    const maria = document.querySelector('[data-acc-valida="maria.torres@aifa.operaciones"]');
+    expect(maria.checked).toBe(false);
+    maria.checked = true;
+    maria.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar();
+    expect(acceso('maria.torres@aifa.operaciones').puede_validar).toBe(true);
+    expect(document.querySelector('[data-acc-valida="maria.torres@aifa.operaciones"]').checked).toBe(true);
+    expect(document.getElementById('seg-toasts').textContent).toContain('ya puede validar las tareas de su área');
+    // La ayuda del acceso explica quién valida.
+    expect(document.querySelector('.seg-acc-ayuda').textContent).toContain('Valida');
+});
+
+test('sin la columna «puede_validar», avisa qué correr y la casilla no se puede usar', async () => {
+    db.seguimiento_acceso.forEach(a => { delete a.puede_validar; });
+    document.querySelector('[data-m="cerrar"]').click();
+    document.getElementById('seg-btn-acceso').click();
+    await esperar();
+    expect([...document.querySelectorAll('.seg-acc-aviso')].map(x => x.textContent).join(' ')).toContain('db/seguimiento_validadores.sql');
+    expect(document.querySelectorAll('[data-acc-valida]')).toHaveLength(0);
+});
+
 test('si la base todavía no tiene las columnas, lo dice y no se rompe', async () => {
     db.seguimiento_acceso.forEach(a => { delete a.subdireccion; delete a.gerencia; });
     document.querySelector('[data-m="cerrar"]').click();
@@ -188,4 +220,31 @@ test('si la base todavía no tiene las columnas, lo dice y no se rompe', async (
     expect(document.querySelector('.seg-acc-aviso').textContent).toContain('db/seguimiento_alcance_por_area.sql');
     expect(document.querySelectorAll('[data-acc-area]')).toHaveLength(0);
     expect(document.getElementById('seg-acc-area').disabled).toBe(true);
+});
+
+test('las cuentas dadas de baja ya no aparecen; se les puede quitar el acceso de una vez', async () => {
+    db.estados = [
+        { email: 'isaac.lopez@aifa.operaciones', estado: 'activa' },
+        { email: 'maria.torres@aifa.operaciones', estado: 'activa' },
+        { email: 'carlos.mena@aifa.operaciones', estado: 'baja' },
+        { email: 'luis.rey@aifa.operaciones', estado: 'sin_cuenta' },
+    ];
+    document.querySelector('[data-m="cerrar"]').click();
+    document.getElementById('seg-btn-acceso').click();
+    await esperar();
+    const correos = [...document.querySelectorAll('.seg-acc-row small')].map(x => x.textContent);
+    expect(correos.some(t => t.includes('carlos.mena'))).toBe(false);
+    const total = db.seguimiento_acceso.length;
+    expect(document.querySelectorAll('.seg-acc-row')).toHaveLength(total - 1);
+    expect(document.querySelector('.seg-acc-bar.is-bajas').textContent).toContain('carlos.mena');
+    // Quien no tiene usuario en la plataforma se marca, pero sigue en la lista.
+    expect([...document.querySelectorAll('.seg-acc-row')].find(r => r.textContent.includes('Luis Rey')).textContent).toContain('Sin cuenta');
+    expect(document.body.textContent).not.toContain('db/seguimiento_acceso_bajas.sql');
+    document.querySelector('[data-m="limpiar-bajas"]').click();
+    await esperar();
+    document.querySelector('#seg-confirm [data-cf="si"]').click();
+    await esperar();
+    expect(db.seguimiento_acceso.some(a => a.email === 'carlos.mena@aifa.operaciones')).toBe(false);
+    expect(db.seguimiento_acceso).toHaveLength(total - 1);
+    expect(document.querySelector('.seg-acc-bar.is-bajas')).toBeNull();
 });

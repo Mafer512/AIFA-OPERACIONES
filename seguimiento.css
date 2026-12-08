@@ -397,7 +397,8 @@ body.dark-mode .seg-barra-txt b { color: #4ade80; }
 .seg-gantt { background: var(--seg-surface); border: 1px solid var(--seg-border); border-radius: var(--seg-radius); box-shadow: var(--seg-shadow); overflow: hidden; }
 .seg-gantt-scroll { overflow-x: auto; }
 .seg-gantt-inner { min-width: 1080px; }
-.seg-gantt-row { display: grid; grid-template-columns: 280px 1fr; border-bottom: 1px solid var(--seg-border); min-height: 40px; }
+.seg-gantt { --seg-gantt-lbl: 280px; }
+.seg-gantt-row { display: grid; grid-template-columns: var(--seg-gantt-lbl) 1fr; border-bottom: 1px solid var(--seg-border); min-height: 40px; }
 .seg-gantt-row.is-grupo { background: var(--seg-surface-2); min-height: 34px; }
 .seg-gantt-label { padding: 8px 12px; border-right: 1px solid var(--seg-border); display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .8rem; position: sticky; left: 0; background: inherit; z-index: 1; }
 .seg-gantt-row:not(.is-grupo) .seg-gantt-label { background: var(--seg-surface); cursor: pointer; }
@@ -2099,3 +2100,206 @@ body.dark-mode .seg-rep-rango { color: #a5b4fc; }
     border: 1px dashed var(--seg-border-strong); background: transparent; color: var(--seg-accent); font-size: .8rem; font-weight: 700;
 }
 .seg-otro-mas:hover { border-color: var(--seg-accent-2); background: var(--seg-accent-soft); }
+
+/* Nota para cada responsable. */
+.seg-otro { align-items: center; }
+.seg-otro.has-nota { border-radius: 16px; padding-top: 6px; padding-bottom: 6px; }
+.seg-otro-nota {
+    display: flex !important; align-items: center; gap: 5px; margin-top: 3px; max-width: 280px;
+    color: var(--seg-text) !important; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.seg-otro-nota i { color: #d97706; font-size: .66rem; flex: 0 0 auto; }
+.seg-otro-btn { width: 26px; height: 26px; flex: 0 0 auto; border: 0; border-radius: 50%; background: transparent; color: var(--seg-faint); cursor: pointer; display: inline-grid; place-items: center; }
+.seg-otro-btn:hover { background: var(--seg-hover); color: var(--seg-accent); }
+.seg-otro-btn.seg-otro-x:hover { background: var(--seg-danger-soft); color: var(--seg-danger); }
+.seg-otro-btn:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+.seg-otro-btn + .seg-otro-btn { margin-left: -4px; }
+.seg-menu-nota-box { padding: 2px 2px 6px; }
+.seg-menu-nota {
+    width: 100%; min-height: 76px; resize: vertical; border: 1px solid var(--seg-border-strong); border-radius: 9px; padding: 8px 10px;
+    font: inherit; font-size: .84rem; color: var(--seg-text); background: var(--seg-surface); box-sizing: border-box;
+}
+.seg-menu-nota:focus { outline: none; border-color: var(--seg-accent-2); box-shadow: 0 0 0 3px var(--seg-accent-soft); }
+.seg-menu-nota-ayuda { display: block; margin-top: 4px; font-size: .72rem; color: var(--seg-faint); }
+.seg-otro-nota span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Subtareas: agregar en un renglón, borrador visible y aviso de guardado. */
+.seg-ck-new-fila { display: flex; gap: 8px; align-items: center; }
+.seg-ck-new-fila .seg-ck-new-txt { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
+.seg-ck-new-fila .seg-ck-add { margin-left: 0; flex: 0 0 auto; height: 34px; }
+.seg-ck-new.has-borrador .seg-ck-new-txt { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .14); }
+.seg-ck-borrador { color: #b45309; font-weight: 700; }
+.seg-ck-borrador i { margin-right: 3px; }
+.seg-ck-new-ayuda .seg-link { font-size: .72rem; padding: 0; border: 0; background: none; color: var(--seg-accent); font-weight: 700; cursor: pointer; }
+.seg-ck-new-ayuda .seg-link i { margin-right: 4px; }
+.seg-ck-sin-fechas { margin-left: auto; font-size: .74rem; padding: 0; border: 0; background: none; color: var(--seg-muted); font-weight: 600; cursor: pointer; }
+.seg-ck-sin-fechas:hover { color: var(--seg-danger); }
+.seg-ck-estado { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: .72rem; font-weight: 600; color: var(--seg-faint); text-transform: none; letter-spacing: 0; }
+.seg-ck-estado.is-ok { color: var(--seg-ok); }
+.seg-ck-estado.is-error { color: var(--seg-danger); }
+
+/* Plan de subtareas: cada una en su renglón, con nombre, fechas y su tramo. */
+.seg-ck-plan-h .seg-btn { flex: 0 0 auto; }
+.seg-ck-pl { border: 1px solid var(--seg-border); border-radius: 10px; background: var(--seg-surface); overflow: hidden; }
+.seg-ck-pl-fila { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); align-items: stretch; border-top: 1px solid color-mix(in srgb, var(--seg-border) 70%, transparent); }
+.seg-ck-pl-fila:first-child { border-top: 0; }
+.seg-ck-pl-fila[data-ck-ir] { cursor: pointer; }
+.seg-ck-pl-fila[data-ck-ir]:hover { background: var(--seg-hover); }
+.seg-ck-pl-fila[data-ck-ir]:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: -2px; }
+.seg-ck-pl-nombre { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border-right: 1px solid var(--seg-border); }
+.seg-ck-pl-nombre small { font-size: .68rem; font-weight: 700; color: var(--seg-faint); text-transform: uppercase; letter-spacing: .04em; }
+.seg-ck-pl-n { width: 22px; height: 22px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 7px; background: var(--seg-accent-soft); color: var(--seg-accent); font-size: .68rem; font-weight: 800; }
+.seg-ck-pl-fila.is-done .seg-ck-pl-n { background: var(--seg-ok-soft); color: var(--seg-ok); }
+.seg-ck-pl-fila.is-atrasada .seg-ck-pl-n { background: var(--seg-danger-soft); color: var(--seg-danger); }
+.seg-ck-pl-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.seg-ck-pl-txt b { font-size: .8rem; font-weight: 700; color: var(--seg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-ck-pl-fila.is-done .seg-ck-pl-txt b { color: var(--seg-muted); text-decoration: line-through; }
+.seg-ck-pl-txt small { font-size: .7rem; color: var(--seg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; letter-spacing: 0; font-weight: 500; }
+.seg-ck-pl-txt small i { color: #d97706; margin-right: 4px; }
+.seg-ck-pl-track { position: relative; min-height: 38px; }
+.seg-ck-pl-track.is-regla { min-height: 26px; }
+.seg-ck-pl-fila.is-cob .seg-ck-pl-track { min-height: 16px; }
+.seg-ck-pl-fila.is-cob .seg-ck-pl-nombre, .seg-ck-pl-fila.is-cab .seg-ck-pl-nombre { padding-top: 3px; padding-bottom: 3px; }
+.seg-ck-pl-fila.is-cab, .seg-ck-pl-fila.is-cob { background: var(--seg-surface-2); }
+.seg-ck-pl-dias { position: absolute; inset: 0; display: grid; }
+.seg-ck-pl-dias span { display: grid; place-items: center; font-size: .6rem; font-weight: 700; color: var(--seg-faint); border-right: 1px solid color-mix(in srgb, var(--seg-border) 55%, transparent); }
+.seg-ck-pl-dias span:last-child { border-right: 0; }
+.seg-ck-pl-dias span.is-finde { background: color-mix(in srgb, var(--seg-border) 35%, transparent); }
+.seg-ck-pl-dias span.is-hoy { color: var(--seg-accent); }
+.seg-ck-pl-meses { position: absolute; inset: 0; }
+.seg-ck-pl-meses span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding-left: 6px; font-size: .66rem; font-weight: 800; color: var(--seg-muted); text-transform: uppercase; letter-spacing: .03em; border-left: 1px solid var(--seg-border); white-space: nowrap; overflow: hidden; }
+.seg-ck-pl-meses span:first-child { border-left: 0; }
+.seg-ck-pl-hoy { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--seg-accent); opacity: .6; z-index: 2; pointer-events: none; }
+.seg-ck-pl-fuera { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--seg-border) 55%, transparent) 5px 7px); pointer-events: none; }
+.seg-ck-pl-cob { position: absolute; top: 4px; bottom: 4px; }
+.seg-ck-pl-cob.is-si { background: color-mix(in srgb, var(--seg-accent) 55%, transparent); }
+.seg-ck-pl-cob.is-no { background: repeating-linear-gradient(135deg, #fcd34d 0 4px, #fef3c7 4px 8px); }
+.seg-ck-pl-bar {
+    position: absolute; top: 8px; bottom: 8px; min-width: 6px; border-radius: 6px; z-index: 1;
+    background: color-mix(in srgb, var(--seg-accent) 22%, var(--seg-surface)); border: 1.5px solid var(--seg-accent);
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.seg-ck-pl-bar span { font-size: .64rem; font-weight: 800; color: var(--seg-accent); white-space: nowrap; padding: 0 4px; }
+.seg-ck-pl-bar.is-done { background: var(--seg-ok); border-color: var(--seg-ok); }
+.seg-ck-pl-bar.is-done span { color: #fff; }
+.seg-ck-pl-bar.is-atrasada { background: var(--seg-danger-soft); border-color: var(--seg-danger); }
+.seg-ck-pl-bar.is-atrasada span { color: var(--seg-danger); }
+.seg-ck-pl-bar.is-fuera { border-style: dashed; }
+.seg-ck-pl-vacio { padding: 12px; text-align: center; font-size: .76rem; color: var(--seg-faint); border-top: 1px solid var(--seg-border); }
+.seg-ck-pl-ley { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; font-size: .7rem; color: var(--seg-muted); }
+.seg-ck-pl-ley > span { display: inline-flex; align-items: center; gap: 5px; }
+.seg-ck-pl-sw { display: inline-block; width: 14px; height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--seg-accent) 22%, var(--seg-surface)); border: 1.5px solid var(--seg-accent); }
+.seg-ck-pl-sw.is-done { background: var(--seg-ok); border-color: var(--seg-ok); }
+.seg-ck-pl-sw.is-atrasada { background: var(--seg-danger-soft); border-color: var(--seg-danger); }
+.seg-ck-pl-sw.is-no { border: 0; background: repeating-linear-gradient(135deg, #fcd34d 0 3px, #fef3c7 3px 6px); }
+.seg-ck-pl-sw.is-hoy { width: 2px; height: 12px; border: 0; border-radius: 0; background: var(--seg-accent); }
+.seg-ck-pl-sw.is-fuera { border: 1px solid var(--seg-border); background: repeating-linear-gradient(135deg, transparent 0 3px, var(--seg-border) 3px 5px); }
+.seg-ck-pl-sinfecha { margin-left: auto; color: #b45309; font-weight: 600; }
+@media (max-width: 560px) { .seg-ck-pl-fila { grid-template-columns: minmax(110px, 40%) minmax(0, 1fr); } }
+
+/* Cronograma: «Ver todo» y una sola tarea. */
+.seg-gantt-enfocar { flex: 0 0 auto; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--seg-faint); cursor: pointer; display: grid; place-items: center; font-size: .72rem; opacity: 0; transition: opacity .12s; }
+.seg-gantt-row:hover .seg-gantt-enfocar, .seg-gantt-enfocar:focus-visible { opacity: 1; }
+.seg-gantt-enfocar:hover { background: var(--seg-accent-soft); color: var(--seg-accent); border-color: color-mix(in srgb, var(--seg-accent) 30%, transparent); }
+@media (hover: none) { .seg-gantt-enfocar { opacity: 1; } }
+.seg-gantt-foco { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--seg-accent-soft); color: var(--seg-accent); font-size: .76rem; font-weight: 700; }
+.seg-gantt-foco button { width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
+.seg-gantt-foco button:hover { background: color-mix(in srgb, var(--seg-accent) 18%, transparent); }
+.seg-cal-head .seg-tool i { margin-right: 5px; }
+
+/* ---------- Cronograma: plazos, tamaño y nombres a la vista ----------
+   Corto / mediano / largo plazo, «Acercar» para agrandarlo (se recorre de lado)
+   y lo que dice cada tarea y subtarea junto a su barra cuando no cabe dentro. */
+.seg-gantt-plazos { display: flex; gap: 4px; margin-left: 8px; }
+.seg-gantt-plazos .seg-tool { height: auto; min-height: 34px; padding: 3px 10px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; line-height: 1.15; }
+.seg-gantt-plazos .seg-tool small { font-size: .6rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--seg-faint); }
+.seg-gantt-plazos .seg-tool.is-on small { color: inherit; opacity: .8; }
+.seg-gantt-zoom { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--seg-border); border-radius: 10px; background: var(--seg-surface); }
+.seg-gantt-zoom .seg-icon-btn { width: 30px; height: 30px; }
+.seg-gantt-zoom .seg-icon-btn:disabled { opacity: .35; cursor: default; background: transparent; border-color: transparent; }
+.seg-gantt-zoom-val { min-width: 42px; text-align: center; font-size: .74rem; font-weight: 700; color: var(--seg-muted); font-variant-numeric: tabular-nums; }
+.seg-gantt-meses.is-anios > div { color: var(--seg-text); font-weight: 800; text-transform: none; }
+/* Títulos largos: hasta dos renglones antes de cortarse. */
+.seg-gantt-row:not(.is-grupo) .seg-gantt-label .seg-titulo { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+.seg-gantt-fuera {
+    position: absolute; top: 9px; height: 22px; display: flex; align-items: center; z-index: 2; pointer-events: none;
+    padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--seg-surface) 88%, transparent);
+    font-size: .7rem; font-weight: 600; color: var(--seg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.seg-gantt-fuera.is-izq { justify-content: flex-end; }
+.seg-gantt-row.is-sub .seg-gantt-fuera { top: 50%; height: 20px; transform: translateY(-50%); font-size: .68rem; color: var(--seg-muted); }
+.seg-gantt-sub.con-txt { display: flex; align-items: center; justify-content: flex-start; gap: 4px; padding: 0 7px; overflow: hidden; }
+.seg-gantt-sub-txt { font-size: .68rem; font-weight: 600; color: var(--seg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.seg-gantt-sub.is-done .seg-gantt-sub-txt { color: #fff; }
+@media (max-width: 720px) {
+    .seg-gantt { --seg-gantt-lbl: 190px; }
+    .seg-gantt-plazos { margin-left: 0; }
+}
+
+/* Cronograma: la columna de nombres siempre encima de las barras. Al acercar o
+   recorrer de lado, los bloques y sus textos pasan por debajo, nunca encima. */
+.seg-gantt-label { z-index: 6; background-color: var(--seg-surface); box-shadow: 6px 0 8px -7px rgba(15, 23, 42, .22); }
+.seg-gantt-row.is-grupo .seg-gantt-label { background-color: var(--seg-surface-2); }
+.seg-gantt-row:not(.is-grupo):hover .seg-gantt-label { background: linear-gradient(var(--seg-hover), var(--seg-hover)), var(--seg-surface); }
+.seg-gantt-track { overflow: hidden; }
+.seg-gantt-row.is-grupo:first-child .seg-gantt-track { overflow: visible; }
+/* «Sin nombres»: sólo los bloques de color. */
+.seg-gantt.is-sin-textos .seg-gantt-bar-txt,
+.seg-gantt.is-sin-textos .seg-gantt-fuera,
+.seg-gantt.is-sin-textos .seg-gantt-sub-txt { display: none !important; }
+.seg-gantt-textos { gap: 6px; }
+.seg-gantt-textos:not(.is-on) { color: var(--seg-muted); }
+
+/* Acceso: casilla «Valida» (quién más valida las tareas entregadas). */
+.seg-acc-row { grid-template-columns: auto minmax(0, 1fr) minmax(150px, 230px) 100px auto auto; }
+.seg-acc-valida { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--seg-border-strong); border-radius: 8px; cursor: pointer; font-size: .78rem; font-weight: 600; color: var(--seg-muted); background: var(--seg-surface); white-space: nowrap; user-select: none; }
+.seg-acc-valida input { margin: 0; accent-color: #0891b2; width: 15px; height: 15px; cursor: inherit; }
+.seg-acc-valida span i { margin-right: 4px; font-size: .72rem; }
+.seg-acc-valida:hover { border-color: #0891b2; }
+.seg-acc-valida.is-on { border-color: #0891b2; background: #ecfeff; color: #0e7490; }
+.seg-acc-valida.is-fija { border-color: transparent; background: #ecfeff; color: #0e7490; cursor: default; }
+.seg-acc-valida.is-off { opacity: .55; cursor: not-allowed; }
+.seg-acc-valida:focus-within { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+@media (max-width: 575px) { .seg-acc-row { grid-template-columns: 1fr; } }
+.seg-modal-box.seg-acc-box { width: min(940px, 100%); }
+
+/* Acceso: cuentas dadas de baja (ocultas) y cuentas sin usuario. */
+.seg-acc-bar.is-bajas { background: var(--seg-surface-2); border-color: var(--seg-border); color: var(--seg-muted); }
+.seg-acc-bar.is-bajas > i { color: var(--seg-faint); }
+.seg-tag.seg-acc-sincuenta { background: #fef3c7; color: #b45309; border-color: #fde68a; }
+
+/* Historial: la huella de altas, cambios y eliminaciones. */
+.seg-modal-box.seg-hist-box { width: min(860px, 100%); }
+.seg-hist-intro { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; font-size: .82rem; color: var(--seg-muted); line-height: 1.45; }
+.seg-hist-intro i { color: var(--seg-accent); margin-top: 3px; }
+.seg-hist-barra { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.seg-hist-buscar { flex: 1 1 220px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border: 1px solid var(--seg-border-strong); border-radius: 10px; background: var(--seg-surface); color: var(--seg-faint); }
+.seg-hist-buscar input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--seg-text); font-size: .84rem; }
+.seg-hist-buscar input:focus { outline: none; }
+.seg-hist-buscar:focus-within { border-color: var(--seg-accent-2); box-shadow: 0 0 0 3px var(--seg-accent-soft); }
+.seg-hist-dia { position: sticky; top: -16px; z-index: 1; margin: 10px 0 4px; padding: 4px 0; background: var(--seg-surface); font-size: .7rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--seg-faint); }
+.seg-hist-item { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--seg-border); }
+.seg-hist-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: .78rem; background: var(--seg-accent-soft); color: var(--seg-accent); }
+.seg-hist-item.is-alta .seg-hist-ico { background: var(--seg-ok-soft); color: var(--seg-ok); }
+.seg-hist-item.is-eliminacion .seg-hist-ico { background: var(--seg-danger-soft); color: var(--seg-danger); }
+.seg-hist-txt { min-width: 0; font-size: .84rem; line-height: 1.4; }
+.seg-hist-txt > small { display: block; margin-top: 3px; font-size: .72rem; color: var(--seg-faint); }
+.seg-hist-tarea { font-weight: 700; color: var(--seg-text); }
+.seg-hist-item.is-eliminacion .seg-hist-tarea { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--seg-danger) 60%, transparent); }
+.seg-hist-cambios { margin: 5px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.seg-hist-cambios li { font-size: .78rem; color: var(--seg-muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.seg-hist-cambios li b { color: var(--seg-text); font-weight: 700; }
+.seg-hist-cambios li b::after { content: ':'; }
+.seg-hist-cambios li i { font-size: .66rem; color: var(--seg-faint); }
+.seg-hist-de { text-decoration: line-through; color: var(--seg-faint); }
+.seg-hist-a { color: var(--seg-text); font-weight: 600; }
+.seg-hist-nota { margin-top: 3px; font-size: .74rem; font-style: italic; color: var(--seg-faint); }
+.seg-hist-foto { margin-top: 6px; padding: 10px 12px; border: 1px dashed var(--seg-border-strong); border-radius: 10px; background: var(--seg-surface-2); display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; font-size: .78rem; }
+.seg-hist-foto > div { display: flex; flex-direction: column; min-width: 0; }
+.seg-hist-foto span { font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--seg-faint); }
+.seg-hist-foto b { font-weight: 600; color: var(--seg-text); overflow-wrap: anywhere; }
+.seg-hist-foto p { grid-column: 1 / -1; margin: 2px 0 0; color: var(--seg-muted); white-space: pre-wrap; }
+.seg-hist-item > .seg-btn { white-space: nowrap; }
+.seg-hist-item > .seg-btn i { margin-right: 5px; }
+.seg-hist-mas { display: block; margin: 12px auto 0; }
+@media (max-width: 575px) { .seg-hist-item { grid-template-columns: 30px minmax(0, 1fr); } .seg-hist-item > .seg-btn { grid-column: 2; justify-self: start; } }
