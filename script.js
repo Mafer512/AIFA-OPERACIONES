@@ -36252,7 +36252,8 @@ async function _conciSaveBulkEdits() {
         { key: 'colaboradores',        label: 'Colaboradores',           icon: 'id-badge',          group: 'Personal' },
         { key: 'coord-auditoria',      label: 'Coord. Auditoría',        icon: 'clipboard-check',   group: 'Personal' },
         { key: 'muebles-bienes',       label: 'Muebles y Bienes',        icon: 'boxes-stacked',     group: 'Personal' },
-        { key: 'agenda',               label: 'Agenda de Comités',       icon: 'calendar-check',    group: 'Personal' },
+        { key: 'agenda',               label: 'Agenda de Comités',       icon: 'calendar-check',    group: 'Dirección' },
+        { key: 'seguimiento',          label: 'Seguimiento',             icon: 'list-check',        group: 'Dirección' },
         { key: 'biblioteca',           label: 'Biblioteca',              icon: 'book',              group: 'Personal' },
         { key: 'historia',             label: 'Historia',                icon: 'history',           group: 'Personal' },
         { key: 'miscelanea',           label: 'Miscelánea',             icon: 'toolbox',           group: 'Personal' },
@@ -36271,7 +36272,19 @@ async function _conciSaveBulkEdits() {
             desc: 'Coord. Auditoría · GPyC · Archivo',
             icon: 'sitemap',
             color: '#1e40af',
-            sections: ['colaboradores', 'coord-auditoria', 'muebles-bienes', 'agenda']
+            sections: ['colaboradores', 'coord-auditoria', 'muebles-bienes']
+        },
+        {
+            // Dirección (en el menú: Operación → Dirección, abajo de GPyC).
+            key: 'DIR',
+            label: 'Dirección',
+            short: 'Dirección',
+            desc: 'Agenda de Comités · Seguimiento',
+            icon: 'user-tie',
+            color: '#0f766e',
+            sections: ['agenda', 'seguimiento'],
+            // Seguimiento además tiene su propia lista (qué tareas ve cada quien).
+            nota: 'Seguimiento: además da de alta a la persona en Seguimiento → Acceso; ahí se elige su rol y qué tareas ve.'
         },
         {
             key: 'UTIL',
@@ -36557,6 +36570,7 @@ async function _conciSaveBulkEdits() {
                             <span class="badge rounded-pill" style="background:${sd.color}26;color:${sd.color};font-weight:600;font-size:.62rem">${sd.sections.length} mód.</span>
                             ${auGroupLevelSelect('auv-grplvl-'+shortId, sd.key, grpCommonLevel, `auSetGroupLevel('${shortId}','${sd.key}',this.value)`)}
                         </div>
+                        ${sd.nota ? `<div class="px-2 pt-2 small text-muted" style="font-size:.7rem"><i class="fas fa-circle-info me-1" style="color:${sd.color}"></i>${_auEsc(sd.nota)}</div>` : ''}
                         <div class="row g-1 px-2 py-2 m-0">
                             ${sd.sections.map(sec => {
                                 const ck = checkedSet.has(sec);
@@ -37051,6 +37065,7 @@ async function _conciSaveBulkEdits() {
                         </label>
                         ${auGroupLevelSelect('au-reg-grplvl', sd.key, '', `auRegSetGroupLevel('${sd.key}',this.value)`)}
                     </div>
+                    ${sd.nota ? `<div class="px-2 pt-2 small text-muted" style="font-size:.7rem"><i class="fas fa-circle-info me-1" style="color:${sd.color}"></i>${_auEsc(sd.nota)}</div>` : ''}
                     <div class="row g-1 px-2 py-2 m-0">
                         ${sd.sections.map(sec => `<div class="col-12 col-md-6">
                             <div class="au2-mod">

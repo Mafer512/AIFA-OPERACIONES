@@ -355,6 +355,41 @@ describe('área con el catálogo de Colaboradores', () => {
     });
 });
 
+describe('módulo Dirección en los permisos', () => {
+    const grupo = (raizSel, sel) => {
+        const cb = document.querySelector(`${raizSel} input[data-grp="DIR"]${sel}`);
+        return cb && cb.closest(raizSel === '#au-reg-views-grid' ? '.au2-grupo' : '.border.rounded-3');
+    };
+
+    test('en Vistas aparece Dirección con Agenda de Comités y Seguimiento, y Operación ya no trae la Agenda', () => {
+        window.auToggleViews('u3', 'u3');
+        const secs = [...document.querySelectorAll('#au-panel-u3 .auv-sec-u3[data-grp="DIR"]')].map(c => c.value);
+        expect(secs).toEqual(['agenda', 'seguimiento']);
+        const caja = grupo('#au-panel-u3', '.auv-grp-u3');
+        expect(caja.textContent).toContain('Dirección');
+        expect(caja.textContent).toContain('Agenda de Comités');
+        expect(caja.textContent).toContain('Seguimiento');
+        expect(caja.textContent).toMatch(/Seguimiento → Acceso/);
+        const op = [...document.querySelectorAll('#au-panel-u3 .auv-sec-u3[data-grp="OP"]')].map(c => c.value);
+        expect(op).not.toContain('agenda');
+    });
+
+    test('marcar Dirección guarda las dos vistas', async () => {
+        window.auToggleViews('u3', 'u3');
+        const cb = document.querySelector('#au-panel-u3 .auv-grp-u3[data-grp="DIR"]');
+        cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true }));
+        await window.auSaveViews('u3', 'u3');
+        await esperar();
+        const guardo = llamadas.filter(l => l.rpc === 'admin_update_user_permissions').pop().args.p_permissions;
+        expect(guardo.allowed_sections).toEqual(expect.arrayContaining(['inicio', 'agenda', 'seguimiento']));
+    });
+
+    test('el alta también ofrece Dirección', () => {
+        const secs = [...document.querySelectorAll('#au-reg-views-grid .au-reg-sec[data-grp="DIR"]')].map(c => c.value);
+        expect(secs).toEqual(['agenda', 'seguimiento']);
+    });
+});
+
 describe('indicadores y ayuda', () => {
     test('cuenta quién tiene acceso total (sólo usuarios activos)', () => {
         expect($('au-stat-total').textContent).toBe('4');
