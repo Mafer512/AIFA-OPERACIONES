@@ -227,6 +227,27 @@ describe('el usuario se ve tal cual se escribe al entrar', () => {
         expect($('au-reg-login').querySelector('code').textContent).toBe(queda);
     });
 
+    test('al crear abre su pase de acceso con nombre, usuario, contraseña, rol y módulos', async () => {
+        const abrir = jest.fn();
+        window.TarjetaAcceso = { abrir };
+        escribir('au-reg-fullname', 'José Pérez');
+        escribir('au-reg-password', 'ClaveSegura1');
+        const mods = document.querySelectorAll('#au-reg-views-grid .au-reg-sec');
+        mods[0].checked = true; mods[0].dispatchEvent(new Event('change', { bubbles: true }));
+        await window.auCreateUser();
+        await esperar();
+        expect(abrir).toHaveBeenCalledTimes(1);
+        const d = abrir.mock.calls[0][0];
+        expect(d).toMatchObject({ nombre: 'José Pérez', usuario: 'jose.perez', password: 'ClaveSegura1', rol: 'Lector', forzarCambio: true, motivo: 'alta' });
+        expect(d.modulos).toHaveLength(1);
+        expect(typeof d.modulos[0]).toBe('string');
+        // Se puede volver a abrir desde el aviso de listo.
+        expect($('au-reg-listo').textContent).toMatch(/Ver y enviar su pase/);
+        $('au-reg-listo').querySelector('[onclick="auAbrirPase()"]').click();
+        expect(abrir).toHaveBeenCalledTimes(2);
+        delete window.TarjetaAcceso;
+    });
+
     test('la cuenta se crea con el mismo correo que arma el inicio de sesión', async () => {
         escribir('au-reg-fullname', 'José Pérez');
         const inp = $('au-reg-username');

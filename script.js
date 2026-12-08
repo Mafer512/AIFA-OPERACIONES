@@ -2695,17 +2695,42 @@ function startPermissionsAutoRefresh() {
 (function _pwPasswordModule() {
     let _forcedOpen = false;
 
-    function genTempPassword() {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    // Contraseña temporal fácil de dictar y teclear: sólo mayúsculas y números
+    // que no se confunden entre sí (sin 0/O, 1/I/L, 2/Z, 5/S, 6/G, 8/B), en
+    // grupos de 4. Así no falla por leerla mal, ni lleva símbolos difíciles de
+    // escribir en el teléfono. Ej.: Aifa-K7MX-RT4P
+    const PW_CHARS = 'ACDEFHJKMNPQRTUVWXY34679';
+    function genTempPassword(grupos) {
+        const n = (grupos || 2) * 4;
+        const arr = new Uint32Array(n);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+        else for (let i = 0; i < n; i++) arr[i] = Math.floor(Math.random() * 1e9);
         let out = '';
-        const arr = new Uint32Array(10);
-        if (window.crypto && window.crypto.getRandomValues) {
-            window.crypto.getRandomValues(arr);
-        } else {
-            for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 1e9);
-        }
-        for (let i = 0; i < 10; i++) out += chars[arr[i] % chars.length];
+        for (let i = 0; i < n; i++) out += (i && i % 4 === 0 ? '-' : '') + PW_CHARS[arr[i] % PW_CHARS.length];
         return 'Aifa-' + out;
+    }
+    window.aifaClaveTemporal = genTempPassword;
+
+    // Errores de Supabase Auth al fijar contraseña, en español y con qué hacer.
+    function pwErrorAmigable(e) {
+        const t = String((e && (e.code || '')) + ' ' + ((e && e.message) || '')).toLowerCase();
+        if (/same_password|different from the old/.test(t)) return 'Debe ser distinta a la contraseña temporal. Escribe una nueva.';
+        if (/weak_password|should be at least|should contain|weak/.test(t)) return 'Esa contraseña es muy débil: usa al menos 8 caracteres, con letras y números.';
+        if (/reauthentication/.test(t)) return 'Por seguridad, cierra sesión y vuelve a entrar con la contraseña temporal.';
+        if (/rate limit|too many/.test(t)) return 'Demasiados intentos. Espera un minuto y vuelve a intentar.';
+        if (/failed to fetch|network|load failed/.test(t)) return 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+        return (e && e.message) || 'No se pudo guardar la contraseña.';
+    }
+    window.pwErrorAmigable = pwErrorAmigable;
+
+    // Fija la contraseña propia; si la sesión aún no estaba lista, la renueva y reintenta.
+    async function pwFijarPropia(nueva) {
+        let { error } = await window.supabaseClient.auth.updateUser({ password: nueva });
+        if (error && /session|jwt|not authenticated|auth session missing/i.test(error.message || '')) {
+            try { await window.supabaseClient.auth.refreshSession(); } catch (_) {}
+            ({ error } = await window.supabaseClient.auth.updateUser({ password: nueva }));
+        }
+        if (error) throw new Error(pwErrorAmigable(error));
     }
 
     function ensureUI() {
@@ -2727,7 +2752,7 @@ function startPermissionsAutoRefresh() {
                 <div class="mb-3">
                   <label class="form-label small fw-semibold">Nueva contraseña</label>
                   <input type="password" class="form-control" id="pw-new" autocomplete="new-password">
-                  <div class="form-text">Mínimo 6 caracteres.</div>
+                  <div class="form-text">Mínimo 8 caracteres, con letras y números.</div>
                 </div>
                 <div class="mb-2">
                   <label class="form-label small fw-semibold">Confirmar nueva contraseña</label>
@@ -2750,11 +2775,11 @@ function startPermissionsAutoRefresh() {
                 <h5 class="modal-title"><i class="fas fa-shield-alt me-2 text-warning"></i>Debes cambiar tu contraseña</h5>
               </div>
               <div class="modal-body">
-                <p class="small text-muted">Tu contraseña fue restablecida por un administrador. Define una nueva para continuar.</p>
+                <p class="small text-muted">Entraste con una contraseña temporal. Crea la tuya para continuar; debe ser distinta a la temporal.</p>
                 <div class="mb-3">
                   <label class="form-label small fw-semibold">Nueva contraseña</label>
                   <input type="password" class="form-control" id="pwf-new" autocomplete="new-password">
-                  <div class="form-text">Mínimo 6 caracteres.</div>
+                  <div class="form-text">Mínimo 8 caracteres, con letras y números.</div>
                 </div>
                 <div class="mb-2">
                   <label class="form-label small fw-semibold">Confirmar nueva contraseña</label>
@@ -2779,18 +2804,19 @@ function startPermissionsAutoRefresh() {
               </div>
               <div class="modal-body">
                 <p class="small text-muted mb-2">Usuario: <strong id="pw-reset-email"></strong></p>
-                <label class="form-label small fw-semibold">Contraseña temporal</label>
+                <label class="form-label small fw-semibold" for="pw-reset-temp">Contraseña temporal</label>
                 <div class="input-group">
-                  <input type="text" class="form-control" id="pw-reset-temp">
+                  <input type="text" class="form-control" id="pw-reset-temp" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="font-family:'Roboto Mono',Consolas,monospace;font-weight:600;letter-spacing:.04em">
                   <button class="btn btn-outline-secondary" type="button" id="pw-reset-gen" title="Generar otra"><i class="fas fa-dice"></i></button>
                   <button class="btn btn-outline-secondary" type="button" id="pw-reset-copy" title="Copiar"><i class="fas fa-copy"></i></button>
                 </div>
-                <div class="form-text">El usuario deberá cambiarla al iniciar sesión. Mínimo 6 caracteres.</div>
-                <div id="pw-reset-msg" class="small mt-2"></div>
+                <div class="form-text" id="pw-reset-ayuda">Sin letras que se confundan (0/O, 1/I…). Al entrar se le pedirá crear la suya.</div>
+                <div id="pw-reset-msg" class="small mt-2" role="status" aria-live="polite"></div>
               </div>
               <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="pw-reset-cancel">Cancelar</button>
                 <button type="button" class="btn btn-primary" id="pw-reset-save"><i class="fas fa-check me-1"></i>Restablecer</button>
+                <button type="button" class="btn btn-primary" id="pw-reset-pase" hidden><i class="fas fa-id-card me-1"></i>Enviarle su pase</button>
               </div>
             </div>
           </div>
@@ -2816,7 +2842,8 @@ function startPermissionsAutoRefresh() {
             const cur = document.getElementById('pw-current').value || '';
             const nw  = document.getElementById('pw-new').value || '';
             const nw2 = document.getElementById('pw-new2').value || '';
-            if (nw.length < 6)  { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>La nueva contraseña debe tener al menos 6 caracteres.', 'danger'); return; }
+            if (nw.length < 8)  { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>La nueva contraseña debe tener al menos 8 caracteres.', 'danger'); return; }
+            if (nw !== nw.trim()) { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios al inicio o al final.', 'danger'); return; }
             if (nw !== nw2)     { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>Las contraseñas no coinciden.', 'danger'); return; }
             const email = sessionStorage.getItem(SESSION_USER) || '';
             const btn = document.getElementById('pw-change-save');
@@ -2826,8 +2853,7 @@ function startPermissionsAutoRefresh() {
                 // Verificar contraseña actual re-autenticando al mismo usuario.
                 const { error: authErr } = await window.supabaseClient.auth.signInWithPassword({ email, password: cur });
                 if (authErr) throw new Error('La contraseña actual es incorrecta.');
-                const { error } = await window.supabaseClient.auth.updateUser({ password: nw });
-                if (error) throw error;
+                await pwFijarPropia(nw);
                 msg('pw-change-msg', '<i class="fas fa-check-circle me-1"></i>Contraseña actualizada correctamente.', 'success');
                 setTimeout(() => { const m = bsModal('pw-change-modal'); if (m) m.hide(); }, 1200);
             } catch (e) {
@@ -2841,21 +2867,31 @@ function startPermissionsAutoRefresh() {
         document.getElementById('pwf-save').addEventListener('click', async () => {
             const nw  = document.getElementById('pwf-new').value || '';
             const nw2 = document.getElementById('pwf-new2').value || '';
-            if (nw.length < 6) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 6 caracteres.', 'danger'); return; }
+            if (nw.length < 8) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 8 caracteres.', 'danger'); return; }
+            if (nw !== nw.trim()) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios al inicio o al final.', 'danger'); return; }
             if (nw !== nw2)    { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Las contraseñas no coinciden.', 'danger'); return; }
             const btn = document.getElementById('pwf-save');
             btn.disabled = true;
             msg('pw-forced-msg', '<i class="fas fa-spinner fa-spin me-1"></i>Guardando…', 'muted');
             try {
-                const { error } = await window.supabaseClient.auth.updateUser({ password: nw });
-                if (error) throw error;
-                // Limpiar la bandera must_change_password del propio usuario.
-                try { await window.supabaseClient.rpc('clear_my_must_change_password'); } catch (_) {}
+                await pwFijarPropia(nw);
+                // Ya la cambió: que no se le vuelva a pedir en esta sesión aunque
+                // una lectura vieja de permisos todavía traiga la bandera.
+                try { sessionStorage.setItem('pw_cambiada', '1'); } catch (_) {}
+                // Limpiar la bandera must_change_password (supabase-js no lanza:
+                // devuelve { error }); se reintenta una vez.
+                for (let i = 0; i < 2; i++) {
+                    try {
+                        const r = await window.supabaseClient.rpc('clear_my_must_change_password');
+                        if (!r || !r.error) break;
+                        console.warn('[Contraseña] No se pudo limpiar must_change_password:', r.error);
+                    } catch (_) {}
+                }
                 msg('pw-forced-msg', '<i class="fas fa-check-circle me-1"></i>Contraseña actualizada. Continuando…', 'success');
                 _forcedOpen = false;
                 setTimeout(() => { const m = bsModal('pw-forced-modal'); if (m) m.hide(); }, 1000);
             } catch (e) {
-                msg('pw-forced-msg', '<i class="fas fa-times-circle me-1"></i>' + (e.message || 'No se pudo cambiar la contraseña.'), 'danger');
+                msg('pw-forced-msg', '<i class="fas fa-times-circle me-1"></i>' + (pwErrorAmigable(e) || 'No se pudo cambiar la contraseña.'), 'danger');
             } finally {
                 btn.disabled = false;
             }
@@ -2867,33 +2903,107 @@ function startPermissionsAutoRefresh() {
         });
 
         // ── Restablecer (admin) ────────────────────────────────────────
+        // Antes la temporal podía «fallar»: tras guardar, el dado seguía
+        // activo y cambiaba el texto del campo (y lo que se copiaba) sin
+        // guardarlo, así que se entregaba una contraseña distinta a la fijada.
+        // Ahora, una vez guardada, el campo queda fijo y lo que se copia o se
+        // comparte es exactamente lo que quedó en el servidor.
         document.getElementById('pw-reset-gen').addEventListener('click', () => {
+            if (_pwResetHecho) return;
             document.getElementById('pw-reset-temp').value = genTempPassword();
+            msg('pw-reset-msg', '');
+        });
+        document.getElementById('pw-reset-temp').addEventListener('input', () => {
+            if (!_pwResetHecho) msg('pw-reset-msg', '');
         });
         document.getElementById('pw-reset-copy').addEventListener('click', async () => {
-            const v = document.getElementById('pw-reset-temp').value || '';
-            try { await navigator.clipboard.writeText(v); msg('pw-reset-msg', '<i class="fas fa-check me-1"></i>Copiada al portapapeles.', 'success'); }
-            catch (_) { msg('pw-reset-msg', 'Cópiala manualmente.', 'muted'); }
+            const v = _pwResetHecho ? _pwResetHecho.password : (document.getElementById('pw-reset-temp').value || '').trim();
+            try {
+                await navigator.clipboard.writeText(v);
+                if (!_pwResetHecho) msg('pw-reset-msg', '<i class="fas fa-info-circle me-1"></i>Copiada. Aún no se guarda: pulsa <b>Restablecer</b>.', 'muted');
+                else {
+                    // Sin borrar los avisos: sólo el botón confirma que copió.
+                    const b = document.getElementById('pw-reset-copy');
+                    b.innerHTML = '<i class="fas fa-check text-success"></i>';
+                    b.title = 'Copiada: es la que quedó guardada';
+                    setTimeout(() => { b.innerHTML = '<i class="fas fa-copy"></i>'; b.title = 'Copiar'; }, 1500);
+                }
+            } catch (_) { msg('pw-reset-msg', 'Cópiala manualmente.', 'muted'); }
         });
         document.getElementById('pw-reset-save').addEventListener('click', async () => {
-            const userId = document.getElementById('pw-reset-save').dataset.userId || '';
-            const temp   = document.getElementById('pw-reset-temp').value || '';
-            if (temp.length < 6) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 6 caracteres.', 'danger'); return; }
+            if (_pwResetHecho) return;
             const btn = document.getElementById('pw-reset-save');
+            if (btn.disabled) return;
+            const userId = btn.dataset.userId || '';
+            const input  = document.getElementById('pw-reset-temp');
+            const temp   = (input.value || '').trim();
+            input.value = temp;
+            if (temp.length < 8) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 8 caracteres. Usa el dado para generar una.', 'danger'); return; }
+            if (/\s/.test(temp)) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios: se teclean mal al entrar.', 'danger'); return; }
             btn.disabled = true;
+            input.readOnly = true;
+            document.getElementById('pw-reset-gen').disabled = true;
             msg('pw-reset-msg', '<i class="fas fa-spinner fa-spin me-1"></i>Restableciendo…', 'muted');
             try {
                 const { data, error } = await window.supabaseClient
                     .rpc('admin_reset_user_password', { p_user_id: userId, p_new_password: temp });
                 if (error) throw error;
                 if (data && data.ok === false) throw new Error(data.error || 'Error desconocido');
-                msg('pw-reset-msg', `<i class="fas fa-check-circle me-1"></i>Contraseña temporal fijada: <code>${temp}</code>. El usuario deberá cambiarla al iniciar sesión.`, 'success');
+                pwResetListo(temp, data || {});
             } catch (e) {
-                msg('pw-reset-msg', '<i class="fas fa-times-circle me-1"></i>' + (e.message || 'No se pudo restablecer.'), 'danger');
+                input.readOnly = false;
+                document.getElementById('pw-reset-gen').disabled = false;
+                msg('pw-reset-msg', '<i class="fas fa-times-circle me-1"></i>' + _pwEsc(e.message || 'No se pudo restablecer.') + ' <b>No se cambió la contraseña.</b>', 'danger');
             } finally {
                 btn.disabled = false;
             }
         });
+        document.getElementById('pw-reset-pase').addEventListener('click', pwAbrirPaseReset);
+    }
+
+    let _pwResetHecho = null;     // { password, nombre, usuario } de la última temporal guardada
+    const _pwEsc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    function pwAbrirPaseReset() {
+        if (!_pwResetHecho || !window.TarjetaAcceso) return;
+        const mo = bsModal('pw-reset-modal'); if (mo) mo.hide();
+        window.TarjetaAcceso.abrir({
+            nombre: _pwResetHecho.nombre, usuario: _pwResetHecho.usuario, password: _pwResetHecho.password,
+            forzarCambio: true, motivo: 'restablecida'
+        });
+    }
+
+    // La temporal quedó guardada: campo fijo, avisos de lo que impediría
+    // entrar (revisados en el servidor con db/admin_password_management.sql)
+    // y el pase listo para enviarse.
+    function pwResetListo(temp, r) {
+        const btn = document.getElementById('pw-reset-save');
+        const correo = btn.dataset.email || '';
+        _pwResetHecho = {
+            password: temp,
+            nombre: btn.dataset.nombre || '',
+            usuario: /@aifa\.operaciones$/i.test(correo) ? correo.split('@')[0] : correo,
+        };
+        window._pwUltimoPase = { ..._pwResetHecho, forzarCambio: true, motivo: 'restablecida' };
+        btn.hidden = true;
+        const cancel = document.getElementById('pw-reset-cancel');
+        if (cancel) cancel.textContent = 'Cerrar';
+        const pase = document.getElementById('pw-reset-pase');
+        if (pase) pase.hidden = !window.TarjetaAcceso || !_pwResetHecho.usuario;
+        document.getElementById('pw-reset-ayuda').textContent = 'Guardada. Para fijar otra, cierra y vuelve a abrir Contraseña.';
+
+        const avisos = [];
+        if (r.verificada === false) avisos.push('El servidor no pudo comprobar la contraseña guardada. Vuelve a intentarlo.');
+        if (r.bloqueada) avisos.push('La cuenta está <b>bloqueada</b> en el inicio de sesión: no podrá entrar hasta que se desbloquee.');
+        if (r.acceso_operaciones === false) avisos.push('Esta cuenta <b>no tiene acceso activo a AIFA Operaciones</b>: aunque la contraseña sea correcta, no podrá entrar. Revisa que no esté dada de baja y sus <b>Vistas</b>.');
+        if (r.correo_confirmado === true) avisos.push('Su cuenta no estaba confirmada y ya quedó confirmada.');
+        const comprobada = r.verificada === true ? ' Comprobada en el servidor.' : '';
+        const ok = `<div><i class="fas fa-check-circle me-1"></i>Contraseña temporal fijada: <code>${_pwEsc(temp)}</code>.${comprobada} Al entrar se le pedirá crear la suya.</div>`;
+        const graves = r.verificada === false || r.bloqueada || r.acceso_operaciones === false;
+        msg('pw-reset-msg', ok + avisos.map(a => `<div class="mt-1 ${/no tiene|bloqueada|no pudo/.test(a) ? 'text-danger' : 'text-muted'}"><i class="fas fa-triangle-exclamation me-1"></i>${a}</div>`).join(''), 'success');
+        // Sin nada que lo impida, el pase se abre solo para enviárselo.
+        const este = _pwResetHecho;
+        if (!graves && window.TarjetaAcceso && _pwResetHecho.usuario) setTimeout(() => { if (_pwResetHecho === este) pwAbrirPaseReset(); }, 650);
     }
 
     window.pwOpenChangeOwn = function () {
@@ -2904,6 +3014,7 @@ function startPermissionsAutoRefresh() {
     };
 
     window.pwOpenForcedChange = function () {
+        try { if (sessionStorage.getItem('pw_cambiada') === '1') return; } catch (_) {}
         ensureUI();
         if (_forcedOpen) return;
         _forcedOpen = true;
@@ -2912,11 +3023,23 @@ function startPermissionsAutoRefresh() {
         const m = bsModal('pw-forced-modal'); if (m) m.show();
     };
 
-    window.auResetPassword = function (userId, email) {
+    window.auResetPassword = function (userId, email, nombre) {
         ensureUI();
+        _pwResetHecho = null;
         document.getElementById('pw-reset-email').textContent = email || '—';
-        document.getElementById('pw-reset-temp').value = genTempPassword();
-        document.getElementById('pw-reset-save').dataset.userId = userId;
+        const input = document.getElementById('pw-reset-temp');
+        input.value = genTempPassword();
+        input.readOnly = false;
+        document.getElementById('pw-reset-gen').disabled = false;
+        const save = document.getElementById('pw-reset-save');
+        save.hidden = false;
+        save.disabled = false;
+        save.dataset.userId = userId;
+        save.dataset.email = email || '';
+        save.dataset.nombre = nombre || '';
+        document.getElementById('pw-reset-pase').hidden = true;
+        document.getElementById('pw-reset-cancel').textContent = 'Cancelar';
+        document.getElementById('pw-reset-ayuda').textContent = 'Sin letras que se confundan (0/O, 1/I…). Al entrar se le pedirá crear la suya.';
         msg('pw-reset-msg', '');
         const m = bsModal('pw-reset-modal'); if (m) m.show();
     };
@@ -3850,6 +3973,7 @@ const SESSION_REFRESH_TOKEN = 'aifa.session.refresh_token';
 const SESSION_USER = 'currentUser';
 let supabaseAuthBridgeBound = false;
 const OPERACIONES_ACCESS_ERROR = 'Tu usuario no tiene acceso asignado al aplicativo AIFA Operaciones.';
+const OPERACIONES_ACCESS_RED = 'Tu contraseña es correcta, pero no se pudo revisar tu acceso. Revisa tu conexión e inténtalo de nuevo.';
 const GLOBAL_APPLICATION_ROLES = ['superuser', 'superadmin'];
 const AUTH_RESTORE_TIMEOUT_MS = 10000;
 const LAST_SECTION_STORAGE_KEY = 'aifa.navigation.last_section';
@@ -3967,7 +4091,7 @@ document.addEventListener('shown.bs.tab', event => rememberActiveTab(event.targe
 /** Autorización de AIFA: nunca usar user_roles para roles normales de Operaciones. */
 async function getOperacionesAccess(user) {
     if (!user?.id || !window.supabaseClient) return { allowed: false, error: new Error(OPERACIONES_ACCESS_ERROR) };
-    const { data, error } = await window.supabaseClient
+    const consultar = () => window.supabaseClient
         .from('usuarios_aplicaciones')
         .select('rol, permisos, estado, aplicaciones!inner(clave)')
         .eq('usuario_id', user.id)
@@ -3975,7 +4099,14 @@ async function getOperacionesAccess(user) {
         .eq('estado', 'ACTIVO')
         .limit(1)
         .maybeSingle();
-    if (error) return { allowed: false, error };
+    let { data, error } = await consultar();
+    // Justo después de iniciar sesión la primera consulta puede fallar por
+    // red; un segundo intento evita rechazar a quien sí tiene acceso.
+    if (error) {
+        await new Promise(r => setTimeout(r, 600));
+        ({ data, error } = await consultar());
+    }
+    if (error) return { allowed: false, error, consultaFallida: true };
     if (data) return { allowed: true, role: data.rol || 'viewer', permissions: data.permisos || {} };
 
     // La excepción global se valida después de no encontrar una asignación normal.
@@ -3987,7 +4118,7 @@ async function getOperacionesAccess(user) {
     return { allowed: false, error: new Error(OPERACIONES_ACCESS_ERROR) };
 }
 
-async function rejectOperacionesAccess() {
+async function rejectOperacionesAccess(mensaje) {
     // Responder visualmente antes de cualquier llamada remota. Si signOut se
     // queda esperando red, el usuario no debe quedar frente a una página vacía.
     try { sessionStorage.clear(); } catch (_) {}
@@ -3996,7 +4127,7 @@ async function rejectOperacionesAccess() {
     hideAuthBootScreen();
     try { hideGlobalLoader(); } catch (_) { }
     const msg = document.getElementById('login-error') || document.getElementById('login-msg');
-    if (msg) { msg.textContent = OPERACIONES_ACCESS_ERROR; msg.classList.remove('d-none'); msg.classList.add('text-danger'); }
+    if (msg) { msg.textContent = mensaje || OPERACIONES_ACCESS_ERROR; msg.classList.remove('d-none'); msg.classList.add('text-danger'); }
     try { window.supabaseClient?.auth?.signOut()?.catch(() => { }); } catch (_) {}
 }
 
@@ -4039,7 +4170,7 @@ async function ensureRoleInSessionStorage(userId) {
         if (sessionStorage.getItem('user_role')) return;
         if (!window.supabaseClient || !userId) return;
         const access = await getOperacionesAccess({ id: userId });
-        if (!access.allowed) { await rejectOperacionesAccess(); return; }
+        if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return; }
         const roleData = { role: access.role, permissions: access.permissions };
 
         // Verificar si el usuario fue dado de baja
@@ -4129,7 +4260,7 @@ async function restoreSessionFromSupabase() {
             }
         } catch (_) { }
         const access = await getOperacionesAccess(session.user);
-        if (!access.allowed) { await rejectOperacionesAccess(); return false; }
+        if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return false; }
         await ensureRoleInSessionStorage(session.user?.id);
         return true;
     } catch (_) {
@@ -4452,8 +4583,15 @@ async function handleLogin(e) {
             showGlobalLoader('Contactando servidor (esto puede tardar unos segundos)...');
         }, 3000);
 
-        const { data, error } = await Promise.race([loginPromise, timeoutPromise]);
+        let { data, error } = await Promise.race([loginPromise, timeoutPromise]);
         clearTimeout(slowTimer);
+
+        // Al copiar la contraseña de un mensaje suele colarse un espacio al
+        // inicio o al final (o el teclado del teléfono lo agrega). Si con
+        // espacios no entra, se intenta una vez sin ellos.
+        if (error && /invalid login credentials/i.test(error.message || '') && password !== password.trim()) {
+            ({ data, error } = await window.supabaseClient.auth.signInWithPassword({ email: emailOrUsername, password: password.trim() }));
+        }
 
         if (error) throw error;
 
@@ -4471,7 +4609,8 @@ async function handleLogin(e) {
 
         const operacionesAccess = await getOperacionesAccess(data.user);
         if (!operacionesAccess.allowed) {
-            await rejectOperacionesAccess();
+            // Si lo que falló fue la consulta (red), no decir que no tiene acceso.
+            await rejectOperacionesAccess(operacionesAccess.consultaFallida ? OPERACIONES_ACCESS_RED : undefined);
             return;
         }
 
@@ -13257,7 +13396,7 @@ function showMainApp() {
             const access = await withAuthRestoreTimeout(
                 getOperacionesAccess(sessionData?.session?.user)
             );
-            if (!access.allowed) { await rejectOperacionesAccess(); return; }
+            if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return; }
             sessionStorage.setItem('user_role', access.role || 'viewer');
             if (access.permissions && Array.isArray(access.permissions.allowed_sections)) {
                 sessionStorage.setItem('user_allowed_sections', JSON.stringify(access.permissions.allowed_sections));
@@ -36497,7 +36636,7 @@ async function _conciSaveBulkEdits() {
                             }
                             <!-- Restablecer contraseña -->
                             <button class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" style="font-size:.75rem"
-                                onclick="auResetPassword('${u.user_id}','${safeEmail}')" title="Restablecer contraseña">
+                                onclick="auResetPassword('${u.user_id}','${safeEmail}',${_auEsc(JSON.stringify(displayName))})" title="Restablecer contraseña">
                                 <i class="fas fa-key me-1"></i>Contraseña
                             </button>
                             <!-- Eliminar -->
@@ -37279,11 +37418,16 @@ async function _conciSaveBulkEdits() {
 
     // ── Generar contraseña aleatoria ──────────────────────────────────────
     window.auGenPassword = function () {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!%&*';
-        const array = new Uint8Array(14);
-        crypto.getRandomValues(array);
-        let pwd = '';
-        for (let i = 0; i < 14; i++) pwd += chars[array[i] % chars.length];
+        // Temporal fácil de dictar y teclear (ver genTempPassword): mayúsculas y
+        // números que no se confunden, en grupos de 4. Ej.: Aifa-K7MX-RT4P-9HCW
+        let pwd = typeof window.aifaClaveTemporal === 'function' ? window.aifaClaveTemporal(3) : '';
+        if (!pwd) {
+            const chars = 'ACDEFHJKMNPQRTUVWXY34679';
+            const array = new Uint8Array(12);
+            crypto.getRandomValues(array);
+            pwd = 'Aifa-';
+            for (let i = 0; i < 12; i++) pwd += (i && i % 4 === 0 ? '-' : '') + chars[array[i] % chars.length];
+        }
         const el  = document.getElementById('au-reg-password');
         const eye = document.getElementById('au-pwd-eye');
         const hint = document.getElementById('au-pwd-hint');
@@ -37343,6 +37487,7 @@ async function _conciSaveBulkEdits() {
         if (!fullName) { _falla('Escribe su <b>nombre completo</b>.'); document.getElementById('au-reg-fullname')?.focus(); return; }
         if (!username) { _falla('Falta el <b>usuario</b> con el que va a entrar.'); document.getElementById('au-reg-username')?.focus(); return; }
         if (password.length < 8) { _falla('La contraseña debe tener al menos <b>8 caracteres</b>. Usa <b>Generar</b> para una segura.'); document.getElementById('au-reg-password')?.focus(); return; }
+        if (password !== password.trim()) { _falla('La contraseña no debe empezar ni terminar con <b>espacio</b>: al entrar no se nota y falla.'); document.getElementById('au-reg-password')?.focus(); return; }
         const repetido = _auUsuarioExiste(username);
         if (repetido) { _falla(`Ya existe el usuario <b>${_auEsc(username)}</b>${repetido.permissions?.estado === 'INACTIVO' ? ' y está dado de baja: búscalo en la lista y <b>Reactívalo</b>' : ''}.`); return; }
         if (viewMode === 'manual' && selectedSecs.length === 0) { _falla('Marca <b>al menos un módulo</b> en el paso 4 (o usa un atajo).'); return; }
@@ -37425,21 +37570,29 @@ async function _conciSaveBulkEdits() {
 
             const modsTxt = esAdmin || viewMode !== 'manual' ? 'todos los módulos'
                 : `${selectedSecs.length} ${selectedSecs.length === 1 ? 'módulo' : 'módulos'}`;
-            window._auUltimasCred = { nombre: fullName, usuario: username, password };
+            window._auUltimasCred = {
+                nombre: fullName, usuario: username, password,
+                rol: AU_ROLE_LABELS[role] || role,
+                modulos: esAdmin || viewMode !== 'manual' ? 'todos' : selectedSecs.map(auSectionLabel),
+                area: areaSel.nombre || '', correo: emailInput, forzarCambio, motivo: 'alta'
+            };
             if (msgEl) msgEl.innerHTML = `<div class="au2-listo" id="au-reg-listo">
                 <span class="au2-listo-ico"><i class="fas fa-check"></i></span>
                 <div class="flex-grow-1">
                     <b>${_auEsc(fullName)} ya tiene acceso</b>
                     <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}</div>
                     <div class="au2-cred"><span>Usuario <code>${_auEsc(username)}</code></span><span>Contraseña <code>${_auEsc(password)}</code></span>
+                        <button type="button" class="au2-btn is-pri" onclick="auAbrirPase()"><i class="fas fa-id-card"></i>Ver y enviar su pase</button>
                         <button type="button" class="au2-btn" onclick="auCopiarCredenciales(this)"><i class="far fa-copy"></i>Copiar datos</button></div>
-                    <div class="small">Entrégaselos en persona o por correo institucional, no en grupos de chat.${forzarCambio ? ' Al entrar se le pedirá crear su propia contraseña.' : ''}</div>
+                    <div class="small">Mándale su pase directo a la persona (WhatsApp, correo, Teams…), no a grupos.${forzarCambio ? ' Al entrar se le pedirá crear su propia contraseña.' : ''}</div>
                     ${avisoSync ? `<div class="small text-danger mt-1"><i class="fas fa-triangle-exclamation me-1"></i>${_auEsc(avisoSync)}</div>` : ''}
                 </div>
                 <button type="button" class="au2-btn" onclick="document.getElementById('au-reg-msg').innerHTML='';document.getElementById('au-reg-fullname')?.focus()"><i class="fas fa-user-plus"></i>Dar de alta a otro</button>
             </div>`;
             auRegLimpiar();
             setTimeout(() => adminUsersLoad(), 900);
+            // El pase de acceso se abre solo, listo para enviarlo.
+            window.auAbrirPase();
         } catch (e) {
             const yaExiste = /already registered|already been registered|ya existe/i.test(e.message || '');
             if (msgEl) msgEl.innerHTML = `<div class="au2-alerta is-danger"><i class="fas fa-circle-xmark"></i><div>${yaExiste
@@ -37448,6 +37601,14 @@ async function _conciSaveBulkEdits() {
         } finally {
             if (btnCrear) btnCrear.disabled = false;
         }
+    };
+
+    // Pase de acceso (js/tarjeta-acceso.js) con los datos del último usuario creado.
+    window.auAbrirPase = function () {
+        const c = window._auUltimasCred;
+        if (!c || !window.TarjetaAcceso || typeof window.TarjetaAcceso.abrir !== 'function') return false;
+        window.TarjetaAcceso.abrir(c);
+        return true;
     };
 
     window.auCopiarCredenciales = async function (btn) {

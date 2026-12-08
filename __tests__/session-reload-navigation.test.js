@@ -101,7 +101,7 @@ describe('restauracion de sesion y apartado durante reload', () => {
   });
 
   test('un rechazo de permisos muestra login antes de cerrar la sesion remota', () => {
-    const start = script.indexOf('async function rejectOperacionesAccess()');
+    const start = script.indexOf('async function rejectOperacionesAccess(');
     const end = script.indexOf('function cacheSupabaseSession', start);
     const block = script.slice(start, end);
     expect(block.indexOf("login-screen')?.classList.remove('hidden')"))
