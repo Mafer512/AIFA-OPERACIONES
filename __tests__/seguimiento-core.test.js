@@ -361,3 +361,31 @@ describe('tareas duplicadas', () => {
         expect(C.posiblesDuplicadas({ titulo: '   ', subdireccion: 'SSO' }, abiertas)).toHaveLength(0);
     });
 });
+
+describe('varios responsables', () => {
+    const otros = [{ responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz', responsable_tel: '5512345678', responsable_num: null }];
+    test('la siguiente de una renovación conserva a los demás responsables (copia, no la misma lista)', () => {
+        const t = tarea({ recurrencia: 'anual', fecha_limite: '2026-10-20', responsable: 'Luis', corresponsables: otros });
+        const sig = C.siguienteOcurrencia(t);
+        expect(sig.corresponsables).toEqual(otros);
+        expect(sig.corresponsables).not.toBe(t.corresponsables);
+        expect(sig.corresponsables[0]).not.toBe(otros[0]);
+        // Sin la columna no se manda.
+        expect('corresponsables' in C.siguienteOcurrencia(tarea({ recurrencia: 'anual', fecha_limite: '2026-10-20' }))).toBe(false);
+    });
+    test('buscar y filtrar por responsable también encuentran a los demás', () => {
+        const t = tarea({ responsable: 'Luis', corresponsables: otros });
+        expect(C.filtrar([t], { texto: 'marta' }, HOY)).toHaveLength(1);
+        expect(C.filtrar([t], { responsable: 'Gerente de Ingeniería Civil' }, HOY)).toHaveLength(1);
+        expect(C.filtrar([t], { responsable: 'Luis' }, HOY)).toHaveLength(1);
+        expect(C.filtrar([t], { responsable: 'Otro' }, HOY)).toHaveLength(0);
+    });
+    test('la bitácora detecta el cambio y guarda sólo los nombres', () => {
+        expect(C.cambios({ corresponsables: [] }, { corresponsables: otros })).toEqual([
+            { campo: 'corresponsables', de: null, a: 'Gerente de Ingeniería Civil' },
+        ]);
+        // Cambiar sólo el teléfono de alguien no es un cambio de responsables.
+        expect(C.cambios({ corresponsables: otros }, { corresponsables: [Object.assign({}, otros[0], { responsable_tel: '1' })] })).toEqual([]);
+        expect(C.corresponsablesDe({ corresponsables: [null, { responsable: ' ' }, 'x', otros[0]] })).toEqual(otros);
+    });
+});

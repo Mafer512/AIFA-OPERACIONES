@@ -109,6 +109,10 @@ beforeAll(async () => {
             { id: 'a2', folio: 2, titulo: 'Certificado de aeródromo', tipo: 'certificado', subdireccion: 'SI', estatus: 'en_proceso', prioridad: 'urgente',
               fecha_inicio: enDias(-20), fecha_limite: enDias(10), aviso_dias: 30, recurrencia: 'anual',
               checklist: [{ id: 'c1', texto: 'Pago de derechos', hecho: false }], evidencias: [], etiquetas: [] },
+            // Asignada por nombre antes de capturar los cargos.
+            { id: 'a3', folio: 3, titulo: 'Bacheo de rodaje', tipo: 'orden', subdireccion: 'SI', estatus: 'pendiente', prioridad: 'normal',
+              responsable: 'Marta Díaz', responsable_nombre: null, fecha_limite: enDias(40), aviso_dias: 7, recurrencia: 'ninguna',
+              checklist: [], evidencias: [], etiquetas: [] },
         ],
         seguimiento_comentarios: [{ id: 'k1', tarea_id: 'a1', texto: 'Ya se pidió cotización', autor: 'Isaac' }],
         seguimiento_actividad: [],
@@ -116,7 +120,8 @@ beforeAll(async () => {
         responsables: [
             { email: 'ana.ruiz@aifa.operaciones', nombre: 'Ana Ruiz Pérez', subdireccion: 'SSO', gerencia: null, en_seguimiento: true },
             { email: 'gonzalo.sandoval@aifa.operaciones', nombre: null, subdireccion: null, gerencia: null, en_seguimiento: false },
-            { email: 'marta.diaz@aifa.operaciones', nombre: 'Marta Díaz', subdireccion: 'SI', gerencia: null, en_seguimiento: true },
+            // Con cargo (Administración de usuarios → Área y cargo).
+            { email: 'marta.diaz@aifa.operaciones', nombre: 'Marta Díaz', subdireccion: 'SI', gerencia: null, en_seguimiento: true, cargo: 'Gerente de Ingeniería Civil' },
         ],
         agenda_2026: [{ 'No. Empleado': '1020', 'Nombre': 'Gonzalo Sandoval González', 'Puesto': 'Director de Operación', 'No. telefónico': '3338448450', 'Estatus': 'Activo' }],
     };
@@ -481,6 +486,139 @@ test('el responsable se sugiere de los usuarios dados de alta, primero los del �
     dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
     document.querySelector('#seg-confirm [data-cf="si"]')?.click();
+    await esperar();
+});
+
+test('con cargo, la lista muestra el cargo (y quién lo ocupa) y la tarea queda asignada al cargo', async () => {
+    document.getElementById('seg-btn-nueva').click();
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    const ti = document.getElementById('seg-dr-titulo');
+    ti.value = 'Revisar losas de plataforma';
+    ti.dispatchEvent(new Event('input', { bubbles: true }));
+    dr().querySelector('[data-dr="q-sd"][data-v="SI"]').click();
+    dr().querySelector('[data-dr="responsable"]').click();
+    await esperar();
+    const menu = document.getElementById('seg-menu');
+    const items = [...menu.querySelectorAll('.seg-menu-item[data-i]')];
+    const marta = items.find(b => b.textContent.includes('Gerente de Ingeniería Civil'));
+    // El cargo en grande, quien lo ocupa debajo; y quien tiene cargo va primero de su grupo.
+    expect(marta.querySelector('span > span').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(marta.querySelector('small').textContent).toContain('Marta Díaz');
+    expect(items[1]).toBe(marta);
+    // Se encuentra también escribiendo el nombre.
+    expect(marta.dataset.q).toContain('marta diaz');
+    marta.click();
+    expect(dr().querySelector('[data-dr="responsable"]').textContent).toContain('Gerente de Ingeniería Civil');
+    expect(dr().querySelector('[data-dr="responsable"] .seg-resp-quien').textContent).toBe('Marta Díaz');
+    dr().querySelector('[data-dr="crear-otra"]').click();
+    await esperar(4);
+    const t = db.seguimiento_tareas.find(x => x.titulo === 'Revisar losas de plataforma');
+    expect(t).toMatchObject({ responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' });
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    document.querySelector('#seg-confirm [data-cf="si"]')?.click();
+    await esperar();
+    // En la lista se ve el cargo; el círculo lleva las iniciales de la persona.
+    const r = fila(t.id);
+    expect(r.querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(r.querySelector('.seg-resp .seg-avatar').textContent).toBe('MD');
+    // El WhatsApp saluda a la persona, no al cargo.
+    expect(window.SeguimientoCore.mensajeWhatsApp(t, hoyISO(), 'Isaac')).toContain('Hola Marta,');
+});
+
+test('lo asignado por nombre a quien ya tiene cargo se ve con su cargo (aun después de editarlo)', async () => {
+    const r = () => fila('a3');
+    expect(r().querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(r().querySelector('.seg-resp .seg-avatar').textContent).toBe('MD');
+    // En la base sigue el nombre: sólo cambia al reasignarla.
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3')).toMatchObject({ responsable: 'Marta Díaz', responsable_nombre: null });
+    expect(window.SeguimientoCore.mensajeWhatsApp(Object.assign({}, db.seguimiento_tareas.find(x => x.id === 'a3'), { responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' }), hoyISO(), 'Isaac')).toContain('Hola Marta,');
+    // Al editar otro campo la base devuelve el nombre, y se sigue viendo el cargo.
+    r().querySelector('[data-accion="prioridad"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => /alta/i.test(b.textContent)).click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3')).toMatchObject({ prioridad: 'alta', responsable: 'Marta Díaz' });
+    expect(r().querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+});
+
+test('varios responsables: se agregan desde el panel, se ven como «+N» y el WhatsApp pregunta a quién', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    const menu = document.getElementById('seg-menu');
+    expect(menu.textContent).toContain('Agregar responsable');
+    // Quien ya está en la tarea no se ofrece otra vez, ni «Sin responsable».
+    const items = [...menu.querySelectorAll('.seg-menu-item[data-i]')];
+    expect(items.some(b => b.textContent.includes('Gerente de Ingeniería Civil'))).toBe(false);
+    expect(items.some(b => b.textContent.includes('Sin responsable'))).toBe(false);
+    items.find(b => b.textContent.includes('Ana Ruiz Pérez')).click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables).toEqual([
+        { responsable: 'Ana Ruiz Pérez', responsable_nombre: null, responsable_tel: null, responsable_num: null },
+    ]);
+    expect(dr().querySelector('.seg-otros').textContent).toContain('Ana Ruiz Pérez');
+    // Repetido: se avisa y no se agrega.
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    expect([...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].some(b => b.textContent.includes('Ana Ruiz Pérez'))).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    // En la lista: el principal con «+1» y, al buscar o filtrar, también cuenta el otro.
+    expect(fila('a3').querySelector('.seg-avatar.is-mas').textContent).toBe('+1');
+    expect(window.SeguimientoCore.filtrar(db.seguimiento_tareas, { responsable: 'Ana Ruiz Pérez' }, hoyISO()).map(x => x.id)).toContain('a3');
+    expect(window.SeguimientoCore.filtrar(db.seguimiento_tareas, { texto: 'ana ruiz' }, hoyISO()).map(x => x.id)).toContain('a3');
+    // WhatsApp: primero a quién; a Ana (sin número) se le pide el número y se guarda en ella.
+    window.open.mockClear();
+    fila('a3').querySelector('[data-accion="whatsapp"]').click();
+    await esperar();
+    const quienes = [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')];
+    expect(document.getElementById('seg-menu').textContent).toContain('¿A quién le recuerdas?');
+    expect(quienes.map(b => b.textContent)).toEqual([expect.stringContaining('Gerente de Ingeniería Civil'), expect.stringContaining('Ana Ruiz Pérez')]);
+    quienes[1].click();
+    await esperar();
+    const tel = document.querySelector('#seg-menu .seg-menu-tel');
+    expect(document.getElementById('seg-menu').textContent).toContain('WhatsApp de Ana Ruiz Pérez');
+    tel.value = '55 8765 4321';
+    tel.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#seg-menu .seg-menu-item[data-i="0"]').click();
+    await esperar(3);
+    const url = window.open.mock.calls[0][0];
+    expect(url.startsWith('https://wa.me/525587654321?text=')).toBe(true);
+    expect(decodeURIComponent(url.split('?text=')[1])).toContain('Hola Ana,');
+    const a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    expect(a3.corresponsables[0].responsable_tel).toBe('55 8765 4321');
+    expect(a3.responsable_tel || null).toBeNull();
+});
+
+test('quitar al principal deja como principal al siguiente; quitar a otro lo saca de la lista', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    dr().querySelector('[data-dr="responsable"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Sin responsable')).click();
+    await esperar(3);
+    let a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    expect(a3).toMatchObject({ responsable: 'Ana Ruiz Pérez', responsable_tel: '55 8765 4321', corresponsables: [] });
+    // Se vuelve a agregar a Marta y luego se quita con su «×».
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => b.textContent.includes('Gerente de Ingeniería Civil')).click();
+    await esperar(3);
+    a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    expect(a3.corresponsables).toEqual([expect.objectContaining({ responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' })]);
+    dr().querySelector('[data-dr="otro-quitar"][data-i="0"]').click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables).toEqual([]);
+    // La bitácora guarda sólo los nombres.
+    const cambio = db.seguimiento_actividad.filter(x => x.tarea_id === 'a3' && x.accion === 'cambio').pop();
+    expect(JSON.stringify(cambio)).toContain('Gerente de Ingeniería Civil');
+    dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
 });
 

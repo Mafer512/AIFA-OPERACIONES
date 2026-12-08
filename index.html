@@ -129,7 +129,7 @@
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
     <link rel="stylesheet" href="style.css?v=20261208-gerencias-anim">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
-    <link rel="stylesheet" href="admin.css?v=20261208-colab-seguridad">
+    <link rel="stylesheet" href="admin.css?v=20261208-cargos">
     <link rel="stylesheet" href="miscelanea.css?v=1">
     <link rel="stylesheet" href="director-general.css?v=20261103-emblema-gsd-2">
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
@@ -3125,7 +3125,7 @@ FF
                                 <section class="au2-paso">
                                     <span class="au2-paso-n">2</span>
                                     <div class="au2-paso-c">
-                                        <h6>¿De qué área es?</h6>
+                                        <h6>¿De qué área es y qué cargo tiene?</h6>
                                         <p class="au2-paso-tip">Elige hasta donde aplique: dirección, subdirección, gerencia y coordinación. Es el mismo catálogo de áreas de Colaboradores; con su área, en módulos como Agenda sólo edita lo que le corresponde.</p>
                                         <div class="au2-area-grid">
                                             <div class="au2-area-campo">
@@ -3152,6 +3152,13 @@ FF
                                                     <option value="">Sin coordinaciones</option>
                                                 </select>
                                             </div>
+                                        </div>
+                                        <div class="au2-cargo">
+                                            <label class="au2-lbl" for="au-reg-cargo"><i class="fas fa-id-badge me-1"></i>Cargo <span class="opc">opcional</span></label>
+                                            <input type="text" class="form-control" id="au-reg-cargo" maxlength="120" list="au-cargos-lista" autocomplete="off"
+                                                placeholder="Ej. Gerente de Planeación y Control" oninput="auCargoEscrito('au-reg')">
+                                            <div class="au2-cargo-sug" id="au-reg-cargo-sug"></div>
+                                            <div class="au2-hint"><i class="fas fa-circle-info"></i>Así aparece en Seguimiento al asignarle tareas.</div>
                                         </div>
                                     </div>
                                 </section>
@@ -3519,8 +3526,8 @@ FF
                                     <div>En su tarjeta presiona <b>Vistas</b>, marca o desmarca los módulos y guarda. Ahí también puedes darle un nivel distinto por módulo (Solo ver, Capturar, Editar). El cambio aplica la próxima vez que entre o recargue la página.</div></details>
                                 <details class="au2-faq" data-tema="rol cambiar"><summary><i class="fas fa-user-tag"></i>¿Cómo le cambio el rol?<i class="fas fa-chevron-right"></i></summary>
                                     <div>Con el selector de rol de su tarjeta. Si lo cambias a <b>Admin</b> o <b>Super Admin</b> te pedirá confirmarlo, porque le da acceso a todo.</div></details>
-                                <details class="au2-faq" data-tema="area cambiar"><summary><i class="fas fa-sitemap"></i>¿Cómo le cambio el área?<i class="fas fa-chevron-right"></i></summary>
-                                    <div>Botón <b>Área</b> de su tarjeta: elige Dirección, Subdirección y Gerencia y guarda.</div></details>
+                                <details class="au2-faq" data-tema="area cambiar cargo puesto"><summary><i class="fas fa-sitemap"></i>¿Cómo le cambio el área o el cargo?<i class="fas fa-chevron-right"></i></summary>
+                                    <div>Botón <b>Área y cargo</b> de su tarjeta: elige Dirección, Subdirección y Gerencia, escribe su <b>cargo</b> (o toca la sugerencia según su área) y guarda. En <b>Seguimiento</b>, al asignar responsable se ve el cargo y la tarea queda asignada a él.</div></details>
                                 <details class="au2-faq" data-tema="contraseña olvido restablecer"><summary><i class="fas fa-key"></i>Olvidó su contraseña<i class="fas fa-chevron-right"></i></summary>
                                     <div>Botón <b>Contraseña</b> de su tarjeta: trae una temporal fácil de teclear (sin letras que se confundan). Pulsa <b>Restablecer</b> y se abre su <b>pase</b> para enviárselo por WhatsApp, correo, Teams o como prefieras. Al entrar, el sistema le pedirá crear la suya. Si te avisa que <b>no tiene acceso</b> a Operaciones, revisa que no esté dado de baja y sus <b>Vistas</b>.</div></details>
                                 <details class="au2-faq" data-tema="baja eliminar ya no trabaja"><summary><i class="fas fa-user-slash"></i>Ya no trabaja aquí: ¿baja o eliminar?<i class="fas fa-chevron-right"></i></summary>
@@ -42163,10 +42170,10 @@ FF
     <script src="js/vehiculos.js?v=5"></script>
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=21">
+    <link rel="stylesheet" href="seguimiento.css?v=24">
     <link rel="stylesheet" href="aerocares.css?v=5">
-    <script src="js/seguimiento-core.js?v=12"></script>
-    <script src="js/seguimiento.js?v=23"></script>
+    <script src="js/seguimiento-core.js?v=14"></script>
+    <script src="js/seguimiento.js?v=27"></script>
     <script src="js/email-analisis.js"></script>
     <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
@@ -42368,7 +42375,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261208-temporal" defer></script>
+    <script src="script.js?v=20261208-cargos2" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

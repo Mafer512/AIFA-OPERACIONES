@@ -36057,6 +36057,7 @@ async function _conciSaveBulkEdits() {
         const val = {};
         orden.forEach((k, i) => { val[k] = i <= orden.indexOf(nivel) ? v(k) : ''; });
         _auAreaPintar(p, val);
+        _auCargoPintarSug(p);
         if (p === 'au-reg') auRegResumen();
     };
 
@@ -36114,6 +36115,63 @@ async function _conciSaveBulkEdits() {
         if (a.gerId) out.gerencia_id = a.gerId;
         if (a.clave) out.area = a.clave;
         if (a.ruta) out.area_ruta = a.ruta;
+        return out;
+    }
+
+    // ── Cargo en la empresa (permissions.cargo) ─────────────────────────
+    // Lo usa Seguimiento: al asignar responsable se ve el cargo de cada
+    // persona y la tarea queda asignada al cargo.
+    const AU_CARGO_MAX = 120;
+    const _auCargoLimpio = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, AU_CARGO_MAX);
+    // Cargo que corresponde al área elegida: «Gerencia de X» → «Gerente de X».
+    function _auCargoSugerencias(area) {
+        const r = area?.ruta || {};
+        const reglas = [
+            [r.coordinacion, /^coordinaci[oó]n\s+/i, 'Coordinador(a) '],
+            [r.gerencia, /^gerencia\s+/i, 'Gerente '],
+            [r.subdireccion, /^subdirecci[oó]n\s+/i, 'Subdirector(a) '],
+            [r.direccion || (area?.dirId ? area.nombre : ''), /^direcci[oó]n\s+/i, 'Director(a) '],
+        ];
+        const out = [];
+        reglas.forEach(([n, re, pref]) => {
+            const t = String(n || '').trim();
+            if (t && re.test(t)) { const c = _auCargoLimpio(pref + t.replace(re, '')); if (!out.includes(c)) out.push(c); }
+        });
+        return out.slice(0, 3);
+    }
+    // Pinta las sugerencias debajo del campo de cargo del formulario «p».
+    function _auCargoPintarSug(p) {
+        const box = document.getElementById(`${p}-cargo-sug`);
+        if (!box) return;
+        const actual = _auCargoLimpio(document.getElementById(`${p}-cargo`)?.value);
+        const sug = _auCargoSugerencias(_auAreaLeer(p)).filter(c => c !== actual);
+        box.innerHTML = sug.length
+            ? '<span class="au2-cargo-sug-t"><i class="fas fa-wand-magic-sparkles"></i>Según su área:</span>' +
+              sug.map(c => `<button type="button" class="au2-chip au2-cargo-chip" data-p="${p}" data-cargo="${_auEsc(c)}" onclick="auCargoUsar(this)">${_auEsc(c)}</button>`).join('')
+            : '';
+    }
+    window.auCargoEscrito = function (p) { _auCargoPintarSug(p); };
+    window.auCargoUsar = function (btn) {
+        const p = btn?.dataset?.p;
+        const el = p && document.getElementById(`${p}-cargo`);
+        if (!el) return;
+        el.value = btn.dataset.cargo || '';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        _auCargoPintarSug(p);
+        el.focus();
+    };
+    // Lista para autocompletar con los cargos que ya existen.
+    function _auCargosLista() {
+        let dl = document.getElementById('au-cargos-lista');
+        if (!dl) { dl = document.createElement('datalist'); dl.id = 'au-cargos-lista'; document.body.appendChild(dl); }
+        const cargos = [...new Set(_auRows.map(u => _auCargoLimpio(u.permissions?.cargo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        dl.innerHTML = cargos.map(c => `<option value="${_auEsc(c)}"></option>`).join('');
+    }
+    // Guarda (o quita) el cargo en permissions.
+    function _auConCargo(perms, cargo) {
+        const out = { ...(perms || {}) };
+        const c = _auCargoLimpio(cargo);
+        if (c) out.cargo = c; else delete out.cargo;
         return out;
     }
 
@@ -36521,6 +36579,7 @@ async function _conciSaveBulkEdits() {
     window.auRenderRows = function () {
         const container = document.getElementById('au-tbody');
         if (!container) return;
+        _auCargosLista();
         const q = (document.getElementById('au-search')?.value || '').toLowerCase();
         const accessFilter = document.getElementById('au-access-filter')?.value || 'all';
         let rows = _auFilter === 'baja'   ? _auRows.filter(u => u.permissions?.estado === 'INACTIVO') :
@@ -36597,6 +36656,7 @@ async function _conciSaveBulkEdits() {
                                 ${onlineBadge}
                                 ${isInactivo ? '<span class="badge bg-danger">BAJA</span>' : ''}
                             </div>
+                            ${perms.cargo ? `<div class="au2-cargo-linea"><i class="fas fa-id-badge"></i>${_auEsc(perms.cargo)}</div>` : ''}
                             <div class="text-muted small">${_auComoEntra(u)
                                 ? `Entra como <code class="au2-entra">${_auEsc(_auComoEntra(u))}</code>`
                                 : '—'}</div>
@@ -36620,8 +36680,8 @@ async function _conciSaveBulkEdits() {
                             </select>
                             <!-- Área -->
                             <button class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" style="font-size:.75rem"
-                                onclick="auToggleAreaEdit('${u.user_id}','${shortId}')" title="Editar área">
-                                <i class="fas fa-sitemap me-1"></i>Área
+                                onclick="auToggleAreaEdit('${u.user_id}','${shortId}')" title="Editar área y cargo">
+                                <i class="fas fa-sitemap me-1"></i>Área y cargo
                             </button>
                             <!-- Vistas -->
                             <button class="btn btn-sm btn-outline-info rounded-pill px-2 py-0" style="font-size:.75rem"
@@ -36966,14 +37026,24 @@ async function _conciSaveBulkEdits() {
         const campo = (k, ph) => `<div class="au2-area-campo"><select id="${px}-${k}" class="form-select form-select-sm" aria-label="${ph}"
                 onchange="auAreaCambio('${px}','${k}')"></select></div>`;
         panel.innerHTML = `<div class="au2-area-inline">
-            <div class="au2-area-inline-t"><i class="fas fa-sitemap"></i>¿Dónde trabaja?</div>
+            <div class="au2-area-inline-t"><i class="fas fa-sitemap"></i>¿Dónde trabaja y qué cargo tiene?</div>
             <div class="au2-area-grid">${campo('dir', 'Dirección')}${campo('sub', 'Subdirección')}${campo('ger', 'Gerencia')}${campo('coord', 'Coordinación')}</div>
+            <div class="au2-cargo">
+                <label class="au2-lbl" for="${px}-cargo"><i class="fas fa-id-badge me-1"></i>Cargo</label>
+                <input type="text" class="form-control form-control-sm" id="${px}-cargo" maxlength="${AU_CARGO_MAX}" list="au-cargos-lista"
+                    autocomplete="off" placeholder="Ej. Gerente de Planeación y Control" value="${_auEsc(u?.permissions?.cargo || '')}"
+                    oninput="auCargoEscrito('${px}')">
+                <div class="au2-cargo-sug" id="${px}-cargo-sug"></div>
+                <div class="au2-hint"><i class="fas fa-circle-info"></i>Así aparece en Seguimiento al asignarle tareas.</div>
+            </div>
             <div class="d-flex gap-2 justify-content-end mt-2">
                 <button class="au2-btn" onclick="auToggleAreaEdit('${userId}','${shortId}')">Cancelar</button>
-                <button class="au2-btn is-pri" onclick="auSaveArea('${userId}','${shortId}')"><i class="fas fa-save"></i>Guardar área</button>
+                <button class="au2-btn is-pri" onclick="auSaveArea('${userId}','${shortId}')"><i class="fas fa-save"></i>Guardar</button>
             </div>
         </div>`;
+        _auCargosLista();
         _auAreaPintar(px, _auAreaValores(u?.permissions));
+        _auCargoPintarSug(px);
     };
 
     window.auSaveArea = async function (userId, shortId) {
@@ -36984,7 +37054,8 @@ async function _conciSaveBulkEdits() {
             const { data: ur } = await window.supabaseClient
                 .from('user_roles').select('permissions').eq('user_id', userId).single();
             // ids de «areas», ruta del catálogo y la clave (la Agenda lee permissions.area).
-            const perms = _auAreaPermisos(ur?.permissions, area);
+            const cargo = _auCargoLimpio(document.getElementById(`au-area-${shortId}-cargo`)?.value);
+            const perms = _auConCargo(_auAreaPermisos(ur?.permissions, area), cargo);
             const areaClave = perms.area || null;
             const { data: res, error } = await window.supabaseClient
                 .rpc('admin_update_user_permissions', { p_user_id: userId, p_permissions: perms });
@@ -36995,7 +37066,9 @@ async function _conciSaveBulkEdits() {
             if (u) u.permissions = perms;
             const panel = document.getElementById(`au-panel-${shortId}`);
             if (panel) { panel.style.display = 'none'; panel.dataset.mode = ''; }
-            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Área asignada${area.dirId ? `: <strong>${_auEsc(area.nombre)}</strong>` : ''}.</span>`;
+            window.dispatchEvent(new CustomEvent('aifa:cargos-cambiaron'));
+            const partes = [area.dirId ? `<strong>${_auEsc(area.nombre)}</strong>` : '', cargo ? `cargo <strong>${_auEsc(cargo)}</strong>` : ''].filter(Boolean);
+            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Guardado${partes.length ? ': ' + partes.join(' · ') : ''}.</span>`;
             auRenderRows();
         } catch (e) {
             if (st) st.textContent = '❌ ' + e.message;
@@ -37290,7 +37363,7 @@ async function _conciSaveBulkEdits() {
     };
 
     window.auRegLimpiar = function () {
-        ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email', 'au-reg-cargo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         window.auRegUsuarioTocado = false;
         auRegMostrarLogin();
         const pw = document.getElementById('au-reg-password'); if (pw) pw.type = 'password';
@@ -37298,6 +37371,7 @@ async function _conciSaveBulkEdits() {
         const hint = document.getElementById('au-pwd-hint'); if (hint) { hint.classList.add('d-none'); hint.textContent = ''; }
         const forzar = document.getElementById('au-reg-forzar'); if (forzar) forzar.checked = true;
         _auAreaPintar('au-reg', { dir: '', sub: '', ger: '', coord: '' });
+        _auCargoPintarSug('au-reg');
         const manual = document.getElementById('au-reg-vmode-manual'); if (manual) manual.checked = true;
         auRegViewsSelectAll(false);
         document.querySelectorAll('#au-reg-views-grid .au-reg-lvl, #au-reg-views-grid .au-reg-grplvl').forEach(s => { s.value = ''; });
@@ -37456,6 +37530,7 @@ async function _conciSaveBulkEdits() {
         const emailInput = document.getElementById('au-reg-email')?.value.trim() || '';
         const role       = document.getElementById('au-reg-role')?.value || 'lector';
         const areaSel    = _auAreaLeer('au-reg');
+        const cargoReg   = _auCargoLimpio(document.getElementById('au-reg-cargo')?.value);
         const dirId      = areaSel.dirId;
         const subdirId   = areaSel.subId;
         const esAdmin    = AU_ROLES_TOTALES.includes(role);
@@ -37558,7 +37633,7 @@ async function _conciSaveBulkEdits() {
                 .from('user_roles').select('permissions').eq('user_id', userId).maybeSingle();
             const extra = { app_access: appAccess };
             // Área: ids de «areas», ruta del catálogo y clave (la Agenda lee permissions.area).
-            const conArea = _auAreaPermisos({}, areaSel);
+            const conArea = _auConCargo(_auAreaPermisos({}, areaSel), cargoReg);
             // Al entrar por primera vez se le pide su propia contraseña.
             if (forzarCambio) extra.must_change_password = true;
             await window.supabaseClient.from('user_roles').update({
@@ -37570,9 +37645,10 @@ async function _conciSaveBulkEdits() {
 
             const modsTxt = esAdmin || viewMode !== 'manual' ? 'todos los módulos'
                 : `${selectedSecs.length} ${selectedSecs.length === 1 ? 'módulo' : 'módulos'}`;
+            if (cargoReg) window.dispatchEvent(new CustomEvent('aifa:cargos-cambiaron'));
             window._auUltimasCred = {
                 nombre: fullName, usuario: username, password,
-                rol: AU_ROLE_LABELS[role] || role,
+                rol: AU_ROLE_LABELS[role] || role, cargo: cargoReg,
                 modulos: esAdmin || viewMode !== 'manual' ? 'todos' : selectedSecs.map(auSectionLabel),
                 area: areaSel.nombre || '', correo: emailInput, forzarCambio, motivo: 'alta'
             };

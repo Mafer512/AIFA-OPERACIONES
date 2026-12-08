@@ -376,6 +376,70 @@ describe('área con el catálogo de Colaboradores', () => {
     });
 });
 
+describe('cargo en la empresa', () => {
+    test('al dar de alta sugiere el cargo según su área y lo guarda', async () => {
+        escribir('au-reg-fullname', 'Laura Gómez');
+        escribir('au-reg-password', 'ClaveSegura1');
+        elegir('au-reg-dir', 'Dirección de Operación');
+        elegir('au-reg-sub', 'Subdirección de Seguridad Operacional');
+        elegir('au-reg-ger', 'Gerencia de Operaciones Parte Aeronáutica');
+        const chips = [...document.querySelectorAll('#au-reg-cargo-sug .au2-cargo-chip')].map(b => b.textContent);
+        expect(chips).toEqual(['Gerente de Operaciones Parte Aeronáutica', 'Subdirector(a) de Seguridad Operacional', 'Director(a) de Operación']);
+        document.querySelector('#au-reg-cargo-sug .au2-cargo-chip').click();
+        expect($('au-reg-cargo').value).toBe('Gerente de Operaciones Parte Aeronáutica');
+        // La sugerencia ya usada no se repite.
+        expect($('au-reg-cargo-sug').textContent).not.toContain('Gerente de Operaciones Parte Aeronáutica');
+        const abrir = jest.fn();
+        window.TarjetaAcceso = { abrir };
+        const mod = document.querySelector('#au-reg-views-grid .au-reg-sec');
+        mod.checked = true; mod.dispatchEvent(new Event('change', { bubbles: true }));
+        await window.auCreateUser();
+        await esperar();
+        const perm = llamadas.find(l => l.update === 'user_roles' && l.datos.permissions?.area_ruta).datos.permissions;
+        expect(perm.cargo).toBe('Gerente de Operaciones Parte Aeronáutica');
+        expect(abrir.mock.calls[0][0].cargo).toBe('Gerente de Operaciones Parte Aeronáutica');
+        // Queda limpio para el siguiente.
+        expect($('au-reg-cargo').value).toBe('');
+        delete window.TarjetaAcceso;
+    });
+
+    test('la tarjeta muestra el cargo y «Área y cargo» lo edita, lo guarda y lo sincroniza', async () => {
+        usuarios[1].permissions = { cargo: 'Coordinador de Slots' };
+        usuarios[2].permissions = { allowed_sections: ['inicio'], cargo: 'Gerente de Generación' };
+        await window.adminUsersLoad();
+        await esperar();
+        expect($('au-tbody').textContent).toContain('Coordinador de Slots');
+        expect([...document.querySelectorAll('#au-cargos-lista option')].map(o => o.value)).toEqual(['Coordinador de Slots', 'Gerente de Generación']);
+        window.auToggleAreaEdit('u2', 'u2');
+        expect($('au-area-u2-cargo').value).toBe('Coordinador de Slots');
+        $('au-area-u2-cargo').value = '  Coordinador  de Slots y Demoras ';
+        await window.auSaveArea('u2', 'u2');
+        const guardo = llamadas.filter(l => l.rpc === 'admin_update_user_permissions').pop().args.p_permissions;
+        expect(guardo.cargo).toBe('Coordinador de Slots y Demoras');
+        expect(llamadas.some(l => l.rpc === 'admin_assign_operaciones_access' && l.args.p_user_id === 'u2')).toBe(true);
+        expect($('au-status').textContent).toContain('Coordinador de Slots y Demoras');
+    });
+
+    test('dejarlo vacío quita el cargo', async () => {
+        usuarios[1].permissions = { cargo: 'Coordinador de Slots' };
+        await window.adminUsersLoad();
+        await esperar();
+        window.auToggleAreaEdit('u2', 'u2');
+        $('au-area-u2-cargo').value = '   ';
+        await window.auSaveArea('u2', 'u2');
+        const guardo = llamadas.filter(l => l.rpc === 'admin_update_user_permissions').pop().args.p_permissions;
+        expect('cargo' in guardo).toBe(false);
+    });
+
+    test('el cargo se escapa en la tarjeta', async () => {
+        usuarios[1].permissions = { cargo: '<img src=x onerror=alert(1)>' };
+        await window.adminUsersLoad();
+        await esperar();
+        expect($('au-tbody').querySelector('img[src="x"]')).toBeNull();
+        expect($('au-tbody').textContent).toContain('<img src=x onerror=alert(1)>');
+    });
+});
+
 describe('módulo Dirección en los permisos', () => {
     const grupo = (raizSel, sel) => {
         const cb = document.querySelector(`${raizSel} input[data-grp="DIR"]${sel}`);

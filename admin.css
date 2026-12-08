@@ -341,3 +341,14 @@ body.dark-mode .au2-cs-hero { background:linear-gradient(135deg,rgba(37,99,235,.
 .au2-cs-ev.is-ok { background:#d1fae5; color:#065f46; } .au2-cs-ev.is-info { background:#fef3c7; color:#92400e; }
 .au2-cs-ev.is-warn { background:#fee2e2; color:#991b1b; } .au2-cs-ev.is-da { background:#7f1d1d; color:#fff; }
 .au2-cs-ev.is-mu { background:#e2e8f0; color:#334155; }
+
+/* Cargo en la empresa (área y cargo del usuario) */
+.au2-cargo { margin-top:12px; }
+.au2-cargo .form-control { max-width:520px; }
+.au2-cargo-sug { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
+.au2-cargo-sug:empty { display:none; }
+.au2-cargo-sug-t { font-size:.74rem; color:var(--au-mu); display:inline-flex; align-items:center; gap:5px; }
+.au2-cargo-chip { font-size:.76rem; }
+.au2-cargo-linea { display:flex; align-items:center; gap:6px; font-size:.82rem; font-weight:600; color:var(--au-ac); margin:1px 0 2px; }
+.au2-cargo-linea i { font-size:.78rem; opacity:.85; }
+.au2-cargo .au2-hint { color:var(--au-mu); font-weight:500; display:flex; align-items:center; gap:5px; }

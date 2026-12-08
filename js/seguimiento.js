@@ -38,7 +38,7 @@
     };
     const CAMPO_NOMBRE = {
         clase: 'Espacio', titulo: 'Nombre', estatus: 'Estatus', prioridad: 'Prioridad', subdireccion: 'Subdirección', gerencia: 'Gerencia',
-        responsable: 'Responsable', fecha_inicio: 'Inicio', fecha_limite: 'Fecha límite', recurrencia: 'Repetición', recurrencia_meses: 'Repetición', tipo: 'Tipo',
+        responsable: 'Responsable', corresponsables: 'Otros responsables', fecha_inicio: 'Inicio', fecha_limite: 'Fecha límite', recurrencia: 'Repetición', recurrencia_meses: 'Repetición', tipo: 'Tipo',
     };
     const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -187,12 +187,56 @@
             (e.c ? ' data-tip-c="' + esc(e.c) + '"' : '');
     }
 
-    /** Iniciales en un círculo. Con conTip, el nombre completo al pasar el ratón. */
-    function avatar(nombre, conTip) {
+    /** Iniciales en un círculo. Con conTip, el nombre completo al pasar el ratón.
+        Con cargo, el círculo lleva las iniciales de la persona y el globo dice
+        el cargo y quién lo ocupa. */
+    function avatar(nombre, conTip, cargo) {
         const n = String(nombre || '').trim();
         if (!n) return '<span class="seg-avatar is-empty"' + (conTip ? tip('Sin responsable', 'Asígnale a alguien para poder recordarle.', { ico: 'user-slash' }) : '') +
             '><i class="fas fa-user" style="font-size:.7rem"></i></span>';
-        return '<span class="seg-avatar" style="--c:' + C.colorDeNombre(n) + '"' + (conTip ? tip(n, 'Responsable', { ico: 'user' }) : '') + '>' + esc(C.iniciales(n)) + '</span>';
+        const k = String(cargo || '').trim();
+        return '<span class="seg-avatar" style="--c:' + C.colorDeNombre(n) + '"' + (conTip ? tip(k || n, k ? n : 'Responsable', { ico: k ? 'id-badge' : 'user' }) : '') + '>' + esc(C.iniciales(n)) + '</span>';
+    }
+    /** El responsable de una tarea: con cargo, «responsable» es el cargo y
+        «responsable_nombre» la persona que lo ocupa. */
+    const personaDe = t => String((t && (t.responsable_nombre || t.responsable)) || '').trim();
+    const avatarT = (t, conTip) => avatar(personaDe(t), conTip, t && t.responsable_nombre ? t.responsable : '');
+    /** Tareas asignadas por nombre a alguien que ya tiene cargo capturado: se
+        ven con su cargo (como si se hubieran asignado al cargo). Sólo en
+        pantalla: la base cambia al reasignarla o con el paso 3 de
+        db/seguimiento_cargos.sql. */
+    function alCargo(t) {
+        if (!state.conCargo || !t || !state.cargoPorNombre) return t;
+        [t].concat(otrosDe(t)).forEach(x => {
+            if (x.responsable_nombre || !x.responsable) return;
+            const cargo = state.cargoPorNombre.get(C.normalizar(x.responsable));
+            if (cargo) { x.responsable_nombre = x.responsable; x.responsable = cargo; }
+        });
+        return t;
+    }
+
+    /* Varios responsables: el principal va en «responsable» (con él se
+       agrupa, se filtra y se cuenta) y los demás en «corresponsables», cada
+       uno con la misma forma: { responsable, responsable_nombre,
+       responsable_tel, responsable_num }. */
+    const MAX_OTROS = 10;
+    const otrosDe = t => (t && Array.isArray(t.corresponsables)
+        ? t.corresponsables.filter(x => x && typeof x === 'object' && String(x.responsable || '').trim()) : []);
+    /** El principal y luego los demás. */
+    const todosResp = t => (t && t.responsable ? [t] : []).concat(otrosDe(t));
+    const responsablesTxt = t => todosResp(t).map(x => x.responsable).join(', ');
+    /** Iniciales del principal y, si hay más, un «+N» con todos en el globo. */
+    function avataresT(t, conTip) {
+        const otros = otrosDe(t);
+        if (!otros.length || !t.responsable) return avatarT(t, conTip);
+        const todos = todosResp(t).map(x => x.responsable + (x.responsable_nombre ? ' (' + x.responsable_nombre + ')' : '')).join(' · ');
+        return '<span class="seg-avatares">' + avatarT(t, conTip) +
+            '<span class="seg-avatar is-mas"' + (conTip ? tip(plural(otros.length + 1, 'responsable', 'responsables'), todos, { ico: 'users' }) : '') + '>+' + otros.length + '</span></span>';
+    }
+    /** Lo elegido en la lista, con la forma de un responsable de la tarea. */
+    function itemResponsable(p) {
+        const cargo = state.conCargo ? String(p.cargo || '').trim() : '';
+        return { responsable: cargo || p.nombre, responsable_nombre: cargo ? p.nombre : null, responsable_tel: p.tel || null, responsable_num: p.num || null };
     }
 
     const linkify = html => html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -431,19 +475,26 @@
         state.cargando = (async () => {
             const c = await sb();
             if (!c) throw new Error('Supabase no está disponible.');
-            const [t, cm, val, esp] = await Promise.all([
+            const [t, cm, val, esp, car, cor] = await Promise.all([
                 c.from('seguimiento_tareas').select('*').order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000),
                 c.from('seguimiento_comentarios').select('tarea_id').limit(50000),
                 // Si la columna existe, ya se corrió db/seguimiento_validacion.sql.
                 c.from('seguimiento_tareas').select('entregada_en').limit(1),
                 // Y si existe «clase», ya se corrió db/seguimiento_diarias.sql.
                 c.from('seguimiento_tareas').select('clase').limit(1),
+                // Y con «responsable_nombre», db/seguimiento_cargos.sql (tareas al cargo).
+                c.from('seguimiento_tareas').select('responsable_nombre').limit(1),
+                // Y con «corresponsables», varios responsables por tarea (mismo script).
+                c.from('seguimiento_tareas').select('corresponsables').limit(1),
             ]);
             if (t.error) throw t.error;
             state.conValidacion = Boolean(val && !val.error);
             state.conDiarias = Boolean(esp && !esp.error);
+            state.conCargo = Boolean(car && !car.error);
+            state.conCorresp = Boolean(cor && !cor.error);
             if (!state.conDiarias) state.espacio = 'agenda';
             state.tareas = (t.data || []).filter(x => enMiArea(x.subdireccion, x.gerencia));
+            state.tareas.forEach(alCargo);
             state.nComent = new Map();
             (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + 1));
             state.cargado = true;
@@ -472,7 +523,7 @@
     async function cuentasResponsables(c) {
         const limpiar = filas => (filas || []).map(x => ({
             email: String(x.email || '').trim().toLowerCase(), nombre: String(x.nombre || x.full_name || '').trim(),
-            sd: x.subdireccion || '', ger: x.gerencia || '',
+            sd: x.subdireccion || '', ger: x.gerencia || '', cargo: String(x.cargo || '').trim(),
         })).filter(x => x.email.includes('@'));
         try {
             const r = await c.rpc('seguimiento_responsables');
@@ -497,7 +548,7 @@
                 const n = String(nombre || '').trim().replace(/\s+/g, ' ');
                 if (!n || /^vacante/i.test(n)) return;
                 const k = C.normalizar(n);
-                if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '' }, extra || {})); return; }
+                if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '', cargo: '' }, extra || {})); return; }
                 const p = mapa.get(k);
                 Object.keys(extra || {}).forEach(x => { if (!p[x] && extra[x]) p[x] = extra[x]; });
             };
@@ -515,25 +566,46 @@
                 const col = C.colaboradorDeCuenta(cta, activos);
                 if (col) yaUsados.add(col);
                 const nombre = cta.nombre || (col && String(col['Nombre'] || '').trim()) || nombreDeUsuario(cta.email);
-                agregar(nombre, Object.assign({ email: cta.email, cuenta: true, sd: cta.sd, ger: cta.ger }, datosColaborador(col)));
+                agregar(nombre, Object.assign({ email: cta.email, cuenta: true, sd: cta.sd, ger: cta.ger, cargo: cta.cargo }, datosColaborador(col)));
             });
             activos.forEach(r => { if (!yaUsados.has(r)) agregar(r['Nombre'], datosColaborador(r)); });
-            state.tareas.forEach(t => agregar(t.responsable, { tel: t.responsable_tel || '' }));
+            // Quien ya tiene tareas: con cargo, la persona es responsable_nombre.
+            state.tareas.forEach(t => todosResp(t).forEach(x => agregar(personaDe(x), Object.assign({ tel: x.responsable_tel || '' }, x.responsable_nombre ? { cargo: x.responsable } : {}))));
             state.personas = [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+            // Quien tiene cargo: sus tareas asignadas por nombre se ven con el cargo.
+            const porNombre = new Map();
+            cuentas.forEach(cta => { if (cta.cargo && cta.nombre) porNombre.set(C.normalizar(cta.nombre), cta.cargo); });
+            state.personas.forEach(p => { if (p.cuenta && p.cargo) porNombre.set(C.normalizar(p.nombre), p.cargo); });
+            state.cargoPorNombre = porNombre;
+            const sinCargo = () => state.tareas.reduce((n, t) => n + todosResp(t).filter(x => !x.responsable_nombre).length, 0);
+            const antes = sinCargo();
+            state.tareas.forEach(alCargo);
+            if (sinCargo() !== antes) renderPronto();
         })().finally(() => { state.personasPromesa = null; });
         return state.personasPromesa;
     }
 
     /* ---------- Escritura ---------- */
-    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num'];
+    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num', 'responsable_nombre'];
     function limpiarFila(datos) {
         const f = Object.assign({}, datos);
+        // Sin db/seguimiento_cargos.sql la columna no existe: no se manda.
+        if (!state.conCargo) delete f.responsable_nombre;
+        // Sin la columna «corresponsables» tampoco se mandan los demás responsables.
+        if (!state.conCorresp) delete f.corresponsables;
+        else if ('corresponsables' in f) {
+            const corto = (v, n) => (String(v == null ? '' : v).trim().slice(0, n) || null);
+            f.corresponsables = (Array.isArray(f.corresponsables) ? f.corresponsables : []).slice(0, MAX_OTROS)
+                .map(x => ({ responsable: corto(x && x.responsable, C.LIMITES.responsable), responsable_nombre: corto(x && x.responsable_nombre, C.LIMITES.responsable),
+                    responsable_tel: corto(x && x.responsable_tel, C.LIMITES.telefono), responsable_num: corto(x && x.responsable_num, 40) }))
+                .filter(x => x.responsable);
+        }
         TEXTOS_NULOS.forEach(k => { if (k in f) { const v = String(f[k] == null ? '' : f[k]).trim(); f[k] = v || null; } });
         ['fecha_inicio', 'fecha_limite'].forEach(k => { if (k in f && !f[k]) f[k] = null; });
         if ('titulo' in f) f.titulo = String(f.titulo || '').trim();
         // Lo mismo que limita la base: nada desmedido llega a guardarse.
         const largos = { titulo: C.LIMITES.titulo, descripcion: C.LIMITES.descripcion, referencia: C.LIMITES.referencia,
-            responsable: C.LIMITES.responsable, gerencia: C.LIMITES.gerencia, responsable_tel: C.LIMITES.telefono };
+            responsable: C.LIMITES.responsable, responsable_nombre: C.LIMITES.responsable, gerencia: C.LIMITES.gerencia, responsable_tel: C.LIMITES.telefono };
         Object.keys(largos).forEach(k => { if (typeof f[k] === 'string' && f[k].length > largos[k]) f[k] = f[k].slice(0, largos[k]); });
         if (Array.isArray(f.etiquetas)) f.etiquetas = f.etiquetas.slice(0, 12).map(e => String(e).slice(0, 40));
         if (!state.conDiarias) delete f.clase;
@@ -659,7 +731,7 @@
         const c = await sb();
         const { data, error } = await c.from('seguimiento_tareas').insert(fila).select().single();
         if (error) { toast('No se pudo crear la tarea: ' + mensajeError(error), 'error'); return null; }
-        if (!buscar(data.id)) state.tareas.push(data);
+        if (!buscar(data.id)) state.tareas.push(alCargo(data));
         bitacora(data.id, 'creo', o.origen ? { origen: C.folio(o.origen.folio) } : {});
         renderPronto();
         return data;
@@ -712,6 +784,7 @@
             return false;
         }
         Object.assign(t, data);
+        alCargo(t);
         indicador('ok');
         // Lo que dice la base manda (la regla de validación puede cambiar el estatus).
         const cambioEstatus = 'estatus' in patch && t.estatus !== antes.estatus;
@@ -1176,7 +1249,7 @@
             '<div class="seg-dia-main"><span class="seg-dia-tit">' + esc(t.titulo) + '</span>' +
               (meta.length ? '<span class="seg-dia-meta">' + meta.join('') + '</span>' : '') + '</div>' +
             (cuando ? '<span class="seg-dia-cuando">' + esc(cuando) + '</span>' : '') +
-            avatar(t.responsable, true) + '</div>';
+            avatarT(t, true) + '</div>';
     }
 
     /** Diarias: lo del día como una agenda personal. */
@@ -1505,8 +1578,9 @@
             '<div class="seg-td" role="cell"><div class="seg-wa-cell"><button type="button" class="seg-wa' + (tel ? '' : ' is-sin-tel') + '" data-accion="whatsapp"' + tipWhatsApp(t) + ' aria-label="' + esc(waTitle) + '"><i class="fab fa-whatsapp"></i></button>' +
               (t.ultimo_recordatorio ? '<small' + tip('Último recordatorio', new Date(t.ultimo_recordatorio).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' }), { ico: 'clock-rotate-left' }) + '>' + esc(hace(t.ultimo_recordatorio)) + '</small>' : '') + '</div></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn seg-resp" data-accion="responsable"' + dis +
-              (t.responsable ? tip(t.responsable, [t.responsable_tel ? 'WhatsApp ' + t.responsable_tel : 'Sin WhatsApp registrado', ed ? 'Clic para cambiar' : ''].filter(Boolean).join(' · '), { ico: 'user' })
-                : tip('Sin responsable', ed ? 'Clic para asignar a alguien del directorio.' : '', { ico: 'user-plus' })) + '>' + avatar(t.responsable) +
+              (t.responsable ? tip(t.responsable, [t.responsable_nombre || '', t.responsable_tel ? 'WhatsApp ' + t.responsable_tel : 'Sin WhatsApp registrado',
+                  otrosDe(t).length ? 'Con ' + otrosDe(t).map(x => x.responsable).join(', ') : '', ed ? 'Clic para cambiar' : ''].filter(Boolean).join(' · '), { ico: t.responsable_nombre ? 'id-badge' : 'user' })
+                : tip('Sin responsable', ed ? 'Clic para asignar a alguien del directorio.' : '', { ico: 'user-plus' })) + '>' + avataresT(t) +
               '<span class="seg-resp-nombre">' + esc(t.responsable || 'Asignar') + '</span></button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn" data-accion="fecha"' + dis + tipFecha + '>' + fecha + '</button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn seg-prio" style="--c:' + prio.color + '" data-accion="prioridad"' + dis +
@@ -1644,7 +1718,7 @@
                 (ck.total ? '<span' + tipSubtareas(t) + '><i class="fas fa-list-check"></i> ' + ck.hechos + '/' + ck.total + '</span>' : '') +
                 (nC ? '<span' + tip(plural(nC, 'comentario', 'comentarios'), 'Abre la tarea para leerlos.', { ico: 'comments' }) + '><i class="far fa-comment"></i> ' + nC + '</span>' : '') +
                 (C.seRepite(t) ? '<i class="fas fa-repeat"' + tipRepeticion(t) + '></i>' : '') +
-              '</span>' + avatar(t.responsable, true) +
+              '</span>' + avataresT(t, true) +
             '</div></div>';
     }
 
@@ -1759,7 +1833,7 @@
                     ? '<button type="button" class="seg-gantt-caret' + (abierta ? ' is-open' : '') + '" data-accion="gantt-subs"' +
                         tip(abierta ? 'Ocultar subtareas' : 'Ver subtareas', plural(subs.length, 'subtarea con fecha', 'subtareas con fecha')) + ' aria-expanded="' + Boolean(abierta) + '" aria-label="Subtareas"><i class="fas fa-chevron-right"></i></button>'
                     : '';
-                filas += '<div class="seg-gantt-row' + (subs.length ? ' has-subs' : '') + '"><div class="seg-gantt-label" data-id="' + t.id + '">' + caret + avatar(t.responsable, true) +
+                filas += '<div class="seg-gantt-row' + (subs.length ? ' has-subs' : '') + '"><div class="seg-gantt-label" data-id="' + t.id + '">' + caret + avatarT(t, true) +
                     '<div style="min-width:0"><div class="seg-titulo">' + esc(t.titulo) + '</div><div class="seg-meta">' + C.folio(t.folio) + ' · ' + C.fechaCorta(t.fecha_limite) +
                     (ck.total ? ' · ' + ck.hechos + '/' + ck.total + ' subtareas' : '') + '</div></div></div>' +
                     '<div class="seg-gantt-track">' + fondo + lineaHoy(false) +
@@ -2023,36 +2097,43 @@
             },
         });
     }
-    function menuResponsable(anchor, t, alElegir) {
+    function menuResponsable(anchor, t, alElegir, opc) {
+        const otro = Boolean(opc && opc.otro);
+        const titulo = otro ? 'Agregar responsable' : 'Responsable';
         // Si la lista aún viene en camino, se abre ya y se rellena al llegar.
         const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
-        if (pend) pend.then(() => { if (state.menu && state.menu.anchor === anchor && state.menu.cfg.titulo === 'Responsable' && !state.menu.el.querySelector('.seg-menu-q').value) menuResponsable(anchor, t, alElegir); });
-        const actual = C.normalizar(t.responsable);
+        if (pend) pend.then(() => { if (state.menu && state.menu.anchor === anchor && state.menu.cfg.titulo === titulo && !state.menu.el.querySelector('.seg-menu-q').value) menuResponsable(anchor, t, alElegir, opc); });
+        const actual = C.normalizar(personaDe(t));
         const conocidos = new Set(state.personas.map(p => C.normalizar(p.nombre)));
         const extra = [];
-        state.tareas.forEach(x => {
-            const n = String(x.responsable || '').trim();
-            if (n && !conocidos.has(C.normalizar(n))) { conocidos.add(C.normalizar(n)); extra.push({ nombre: n, num: x.responsable_num || null, tel: x.responsable_tel || '', puesto: '' }); }
-        });
+        state.tareas.forEach(tt => todosResp(tt).forEach(x => {
+            const n = personaDe(x);
+            if (n && !conocidos.has(C.normalizar(n))) { conocidos.add(C.normalizar(n)); extra.push({ nombre: n, num: x.responsable_num || null, tel: x.responsable_tel || '', puesto: '', cargo: x.responsable_nombre ? x.responsable : '' }); }
+        }));
+        // Al agregar otro, no se ofrece a quien ya está en la tarea.
+        const yaEstan = new Set(todosResp(t).map(x => C.normalizar(personaDe(x))));
         const sdT = C.SUBDIR[t.subdireccion];
         // Primero los usuarios del área de la tarea, luego los demás usuarios, y al final Colaboradores.
         const grupo = p => (p.cuenta ? (sdT && p.sd === t.subdireccion ? 0 : 1) : 2);
-        const personas = state.personas.concat(extra).sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre, 'es'));
+        // Dentro de cada grupo, primero quien tiene cargo (por cargo) y luego el resto por nombre.
+        const etiqueta = p => p.cargo || p.nombre;
+        const personas = state.personas.concat(extra).filter(p => !otro || !yaEstan.has(C.normalizar(p.nombre))).sort((a, b) => grupo(a) - grupo(b) || (!a.cargo) - (!b.cargo) || etiqueta(a).localeCompare(etiqueta(b), 'es'));
         const titulos = [sdT ? 'Usuarios de ' + sdT.corto : 'Usuarios del sistema', sdT ? 'Otros usuarios del sistema' : 'Usuarios del sistema', 'Colaboradores y otros'];
         const areaDe = p => (C.SUBDIR[p.sd] ? C.SUBDIR[p.sd].corto + (p.ger ? ' · ' + p.ger : '') : '');
-        const items = [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }];
+        const items = otro ? [] : [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }];
         let previo = -1;
         personas.forEach(p => {
             const g = grupo(p);
-            if (g !== previo && (g < 2 || items.length > 1)) items.push({ grupo: titulos[g] });
+            if (g !== previo && (g < 2 || items.length > (otro ? 0 : 1))) items.push({ grupo: titulos[g] });
             previo = g;
+            // Con cargo: el cargo en grande y quién lo ocupa debajo (también se busca por nombre).
             items.push({
-                valor: p, texto: p.nombre, avatar: p.nombre, sel: C.normalizar(p.nombre) === actual,
-                sub: [p.puesto || areaDe(p), p.tel].filter(Boolean).join(' · ') || p.email || '',
+                valor: p, texto: etiqueta(p), avatar: p.nombre, sel: C.normalizar(p.nombre) === actual,
+                sub: (p.cargo ? [p.nombre, p.tel] : [p.puesto || areaDe(p), p.tel]).filter(Boolean).join(' · ') || p.email || '',
             });
         });
         abrirMenu(anchor, {
-            titulo: 'Responsable', buscar: 'Buscar persona o escribir un nombre…', ancho: 320, items,
+            titulo, buscar: 'Buscar cargo, persona o escribir…', ancho: 340, items,
             alElegir: v => alElegir(v === '__nadie__' ? null : v),
             libre: texto => alElegir({ nombre: texto, num: null, tel: '' }),
         });
@@ -2061,22 +2142,74 @@
         abrirMenu(anchor, { titulo, items: opciones.map(o => Object.assign({ sel: o.valor === actual }, o)), alElegir });
     }
 
+    /* Con cargo (y la base lista), la tarea queda asignada al cargo:
+       «responsable» = cargo y «responsable_nombre» = quien lo ocupa (para el
+       WhatsApp y para saber a quién se le asignó). */
     function patchResponsable(t, p) {
-        if (!p) return { responsable: null, responsable_num: null, responsable_tel: null };
-        const mismo = C.normalizar(p.nombre) === C.normalizar(t.responsable);
-        return { responsable: p.nombre, responsable_num: p.num || null, responsable_tel: p.tel || (mismo ? t.responsable_tel : null) || null };
+        const vacio = state.conCargo ? { responsable_nombre: null } : {};
+        const otros = state.conCorresp ? otrosDe(t) : [];
+        // Sin principal pero con otros: el primero de ellos pasa a ser el principal.
+        if (!p && otros.length) {
+            const [primero, ...resto] = otros;
+            return Object.assign({}, vacio, { responsable: primero.responsable, responsable_num: primero.responsable_num || null,
+                responsable_tel: primero.responsable_tel || null, corresponsables: resto },
+            state.conCargo ? { responsable_nombre: primero.responsable_nombre || null } : {});
+        }
+        if (!p) return Object.assign({ responsable: null, responsable_num: null, responsable_tel: null }, vacio);
+        // Quien pasa a ser el principal deja de estar entre los demás.
+        const sinEl = otros.filter(x => C.normalizar(personaDe(x)) !== C.normalizar(p.nombre));
+        const quitar = sinEl.length !== otros.length ? { corresponsables: sinEl } : {};
+        const mismo = C.normalizar(p.nombre) === C.normalizar(personaDe(t));
+        const cargo = state.conCargo ? String(p.cargo || '').trim() : '';
+        return Object.assign({}, vacio, {
+            responsable: cargo || p.nombre,
+            responsable_num: p.num || null,
+            responsable_tel: p.tel || (mismo ? t.responsable_tel : null) || null,
+        }, cargo ? { responsable_nombre: p.nombre } : {}, quitar);
+    }
+
+    /** Agrega a alguien más a la tarea (desde el panel). */
+    function agregarOtro(t, p) {
+        if (!p) return;
+        const nuevo = itemResponsable(p);
+        if (todosResp(t).some(x => C.normalizar(personaDe(x)) === C.normalizar(personaDe(nuevo)))) {
+            toast(nuevo.responsable + ' ya es responsable de esta tarea.', 'info');
+            return;
+        }
+        const otros = otrosDe(t);
+        if (otros.length >= MAX_OTROS) { toast('Una tarea admite hasta ' + (MAX_OTROS + 1) + ' responsables.', 'error'); return; }
+        cambiarDesdePanel({ corresponsables: otros.concat([nuevo]) });
     }
 
     /* ==========================================================================
        WhatsApp
        ========================================================================== */
-    function recordar(id, anchor) {
+    function recordar(id, anchor, cual) {
         const t = buscar(id);
         if (!t) return;
-        if (!C.telefonoWhatsApp(t.responsable_tel)) {
+        const otros = otrosDe(t);
+        // Con varios responsables, primero se elige a quién.
+        if (cual == null && otros.length && t.responsable) {
+            abrirMenu(anchor, {
+                titulo: '¿A quién le recuerdas?', ancho: 320,
+                items: todosResp(t).map((x, i) => ({
+                    valor: String(i), texto: x.responsable, avatar: personaDe(x),
+                    sub: [x.responsable_nombre, x.responsable_tel ? 'WhatsApp ' + x.responsable_tel : 'Sin WhatsApp: se pide al elegir'].filter(Boolean).join(' · '),
+                })),
+                alElegir: v => setTimeout(() => recordar(id, anchor, +v), 0),
+            });
+            return;
+        }
+        const n = cual > 0 && otros[cual - 1] ? cual : 0;
+        // «v» es la tarea vista desde quien recibe el recordatorio.
+        const v = n ? Object.assign({}, t, otros[n - 1]) : t;
+        const guardarTel = raw => (n
+            ? actualizar(t.id, { corresponsables: otros.map((x, i) => (i === n - 1 ? Object.assign({}, x, { responsable_tel: raw }) : x)) }, { bitacora: false, silencioso: true })
+            : actualizar(t.id, { responsable_tel: raw }, { bitacora: false, silencioso: true }));
+        if (!C.telefonoWhatsApp(v.responsable_tel)) {
             state.ultimoTel = '';
             abrirMenu(anchor, {
-                titulo: 'WhatsApp de ' + (t.responsable || 'el responsable'), ancho: 280,
+                titulo: 'WhatsApp de ' + (personaDe(v) || 'el responsable'), ancho: 280,
                 html: '<div style="padding:2px 2px 6px"><input type="text" class="seg-menu-tel" inputmode="tel" placeholder="10 dígitos, ej. 55 1234 5678"></div>',
                 items: [
                     { valor: 'guardar', texto: puedeEditar() ? 'Guardar número y enviar' : 'Enviar a este número', icono: 'fab fa-whatsapp', color: '#25a55a' },
@@ -2088,18 +2221,18 @@
                     inp.addEventListener('input', () => { state.ultimoTel = inp.value; });
                     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.seg-menu-item[data-i="0"]').click(); } });
                 },
-                alElegir: v => {
-                    if (v === 'sin') { abrirWhatsApp(t, ''); return; }
+                alElegir: op => {
+                    if (op === 'sin') { abrirWhatsApp(v, ''); return; }
                     const raw = state.ultimoTel || '';
                     const tel = C.telefonoWhatsApp(raw);
                     if (!tel) { toast('Ese número no parece válido: escribe 10 dígitos.', 'error'); return; }
-                    if (puedeEditar()) actualizar(t.id, { responsable_tel: raw.trim() }, { bitacora: false, silencioso: true });
-                    abrirWhatsApp(Object.assign({}, t, { responsable_tel: raw }), tel);
+                    if (puedeEditar()) guardarTel(raw.trim());
+                    abrirWhatsApp(Object.assign({}, v, { responsable_tel: raw }), tel);
                 },
             });
             return;
         }
-        abrirWhatsApp(t, C.telefonoWhatsApp(t.responsable_tel));
+        abrirWhatsApp(v, C.telefonoWhatsApp(v.responsable_tel));
     }
 
     function abrirWhatsApp(t, tel) {
@@ -2130,7 +2263,7 @@
         cerrarMenu();
         const t = Object.assign({
             titulo: '', descripcion: '', tipo: 'orden', subdireccion: subdirUnica(), gerencia: gerenciaPorDefecto(), estatus: 'pendiente', prioridad: 'normal',
-            responsable: '', responsable_num: null, responsable_tel: '', fecha_inicio: null, fecha_limite: null,
+            responsable: '', responsable_num: null, responsable_tel: '', responsable_nombre: null, corresponsables: [], fecha_inicio: null, fecha_limite: null,
             recurrencia: 'ninguna', aviso_dias: 7, referencia: '', etiquetas: [], checklist: [], evidencias: [],
             clase: state.espacio,
         }, enDiarias() ? { tipo: 'tarea', fecha_limite: hoy(), aviso_dias: 0, subdireccion: sdDiaria() } : {}, base || {});
@@ -2189,6 +2322,21 @@
             control +
             (op.ayuda ? '<div class="seg-campo-ayuda' + (op.ayudaClase ? ' ' + op.ayudaClase : '') + '">' + op.ayuda + '</div>' : '') +
             '</div>';
+    }
+    /** «Otros responsables»: quien más atiende la tarea, además del principal. */
+    function campoOtros(t, dis) {
+        if (!state.conCorresp || !t.responsable) return '';
+        const otros = otrosDe(t);
+        const chips = otros.map((x, i) => '<span class="seg-otro">' + avatar(personaDe(x), false) +
+            '<span class="seg-otro-txt"><b>' + esc(x.responsable) + '</b>' +
+              ([x.responsable_nombre, x.responsable_tel].filter(Boolean).length ? '<small>' + esc([x.responsable_nombre, x.responsable_tel].filter(Boolean).join(' · ')) + '</small>' : '') + '</span>' +
+            (dis ? '' : '<button type="button" class="seg-otro-x" data-dr="otro-quitar" data-i="' + i + '" aria-label="Quitar a ' + esc(x.responsable) + '"' +
+              tip('Quitar', x.responsable + ' deja de ser responsable.', { ico: 'user-minus' }) + '><i class="fas fa-xmark"></i></button>') + '</span>').join('');
+        const mas = dis || otros.length >= MAX_OTROS ? '' : '<button type="button" class="seg-otro-mas" data-dr="otro-agregar"><i class="fas fa-user-plus"></i>' +
+            (otros.length ? 'Agregar otro' : 'Agregar otro responsable') + '</button>';
+        if (!chips && !mas) return '';
+        return campo('Otros responsables', 'users', '<div class="seg-otros">' + chips + mas + '</div>',
+            { opc: true, full: true, ayuda: otros.length ? 'El recordatorio por WhatsApp te deja elegir a quién mandarlo.' : 'Si la atienden entre varios.' });
     }
     /** Botón que abre un menú; se ve como una lista desplegable. */
     function ctlMenu(accion, html, dis, vacio) {
@@ -2374,17 +2522,17 @@
             '<span class="seg-q-otra' + (otra ? ' is-on' : '') + '"><input type="date" class="seg-ctl" data-campo="fecha_limite" aria-label="Otra fecha" value="' + esc(t.fecha_limite || '') + '"' + dis + '></span>' +
             '</div>', { rec: C.claseDe(t) !== 'diaria', full: true, ayuda: ayudaFecha });
 
-        const quien = campo('¿Quién lo atiende?', 'user', ctlMenu('responsable', t.responsable ? avatar(t.responsable) + esc(t.responsable) : 'Elige o escribe un nombre', dis, !t.responsable), { opc: true });
+        const quien = campo('¿Quién lo atiende?', 'user', ctlMenu('responsable', t.responsable ? avatarT(t) + esc(t.responsable) + (t.responsable_nombre ? '<small class="seg-resp-quien">' + esc(t.responsable_nombre) + '</small>' : '') : 'Elige o escribe un nombre', dis, !t.responsable), { opc: true });
         const prioridad = campo('Prioridad', 'flag', '<div class="seg-q-seg seg-q-prio" role="group" aria-label="Prioridad">' + C.PRIORIDADES.map(p =>
             chip('q-prio', p.clave, prio.clave === p.clave, '<i class="fas fa-flag" style="color:' + p.color + '"></i>' + esc(p.nombre))).join('') + '</div>');
         // El WhatsApp sólo se pide cuando ya hay a quién mandárselo.
         const tel = t.responsable
-            ? campo('WhatsApp de ' + esc(String(t.responsable).split(' ')[0]), 'phone',
+            ? campo('WhatsApp de ' + esc(personaDe(t).split(' ')[0]), 'phone',
                 '<input type="tel" class="seg-ctl" data-campo="responsable_tel" placeholder="10 dígitos" value="' + esc(t.responsable_tel || '') + '" maxlength="30"' + dis + '>',
                 { opc: true, ayuda: 'Para recordarle con un clic.' })
             : '';
 
-        return pista + espacio + '<div class="seg-campos seg-q-campos">' + nombre + area + fecha + quien + prioridad + tel + '</div>';
+        return pista + espacio + '<div class="seg-campos seg-q-campos">' + nombre + area + fecha + quien + prioridad + tel + campoOtros(t, dis) + '</div>';
     }
 
     /** Lo que ya trae «Más detalles», para verlo sin abrirlo. */
@@ -2547,10 +2695,11 @@
                 ? '<i class="fas fa-' + sd.icono + '" style="color:' + sd.color + '"></i>' + esc(sd.nombre)
                 : 'Elige a quién le toca', dis, !sd), { req: true, id: 'subdireccion', falta: marcadas.includes('subdireccion') }) +
             campo('Gerencia', 'building', ctlMenu('gerencia', t.gerencia ? esc(t.gerencia) : (sd ? 'Toda la subdirección' : 'Primero elige la subdirección'), dis, !t.gerencia), { opc: true }) +
-            campo('Responsable', 'user', ctlMenu('responsable', t.responsable ? avatar(t.responsable) + esc(t.responsable) : 'Elige del directorio o escribe un nombre', dis, !t.responsable), { opc: true }) +
+            campo('Responsable', 'user', ctlMenu('responsable', t.responsable ? avatarT(t) + esc(t.responsable) + (t.responsable_nombre ? '<small class="seg-resp-quien">' + esc(t.responsable_nombre) + '</small>' : '') : 'Elige del directorio o escribe un nombre', dis, !t.responsable), { opc: true }) +
             campo('WhatsApp del responsable', 'phone',
                 '<input type="tel" class="seg-ctl" data-campo="responsable_tel" placeholder="10 dígitos, ej. 55 1234 5678" value="' + esc(t.responsable_tel || '') + '" maxlength="30"' + dis + '>',
-                { opc: true, ayuda: 'Para mandarle recordatorios con un clic.' });
+                { opc: true, ayuda: 'Para mandarle recordatorios con un clic.' }) +
+            campoOtros(t, dis);
 
         const paso3 =
             campo('Fecha límite', 'calendar-check',
@@ -2579,6 +2728,8 @@
         const pintada = dr.id || 'nueva';
         const cuerpoAntes = el.querySelector('.seg-dr-body');
         const arriba = cuerpoAntes && el.dataset.pintada === pintada ? cuerpoAntes.scrollTop : 0;
+        // Nueva tarea: el formulario ocupa toda la pantalla.
+        el.classList.toggle('is-completo', creando);
         el.innerHTML =
             '<div class="seg-dr-head">' +
               '<span class="seg-dr-folio">' + (creando ? 'Nueva tarea' : C.folio(t.folio)) + '</span>' +
@@ -3317,7 +3468,8 @@
         if (!t) return;
         nuevaTarea({
             titulo: t.titulo + ' (copia)', descripcion: t.descripcion || '', tipo: t.tipo, subdireccion: t.subdireccion, clase: C.claseDe(t),
-            gerencia: t.gerencia || '', prioridad: t.prioridad, responsable: t.responsable || '', responsable_num: t.responsable_num || null,
+            gerencia: t.gerencia || '', prioridad: t.prioridad, responsable: t.responsable || '', responsable_num: t.responsable_num || null, responsable_nombre: t.responsable_nombre || null,
+            corresponsables: otrosDe(t).map(x => Object.assign({}, x)),
             responsable_tel: t.responsable_tel || '', fecha_inicio: t.fecha_inicio, fecha_limite: t.fecha_limite,
             recurrencia: t.recurrencia, aviso_dias: t.aviso_dias, referencia: t.referencia || '', etiquetas: (t.etiquetas || []).slice(),
             checklist: (t.checklist || []).map(i => Object.assign({ id: C.idCorto(), texto: i.texto, hecho: false },
@@ -3792,7 +3944,7 @@
             '<td class="num">' + repDias(p.diasPromedio) + '</td><td class="num">' + p.abiertas + '</td>' +
             '<td class="num">' + (p.vencidas ? pill(String(p.vencidas), 'rojo') : '0') + '</td><td class="num">' + (p.porValidar ? pill(String(p.porValidar), 'cian') : '0') + '</td></tr>');
 
-        const venc = corta(rep.vencidas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td>' +
+        const venc = corta(rep.vencidas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td>' +
             '<td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill(repDias(x.atraso) + ' de atraso', 'rojo') + '</td></tr>');
         const pv = corta(rep.porValidar).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.entregada_por || x.tarea.responsable || '—') + '</td>' +
             '<td class="num">' + repFecha(repDia(x.tarea.entregada_en)) + '</td><td class="num">' + pill(x.esperando == null ? 'Entregada' : x.esperando === 0 ? 'Hoy' : repDias(x.esperando) + ' esperando', 'cian') + '</td></tr>');
@@ -3800,17 +3952,17 @@
             const res = resultadoTerminada(x);
             const t = x.tarea;
             return '<tr><td class="folio">' + C.folio(t.folio) + '</td><td>' + tarea(t) + '</td>' +
-                '<td>' + esc(t.responsable || 'Sin responsable') + (t.entregada_por && C.normalizar(t.entregada_por) !== C.normalizar(t.responsable) ? '<span class="sub">Entregó ' + esc(nombreCorto(t.entregada_por)) + '</span>' : '') + '</td>' +
+                '<td>' + esc(responsablesTxt(t) || 'Sin responsable') + (t.entregada_por && C.normalizar(t.entregada_por) !== C.normalizar(t.responsable) ? '<span class="sub">Entregó ' + esc(nombreCorto(t.entregada_por)) + '</span>' : '') + '</td>' +
                 '<td class="num">' + repFecha(x.inicio) + '<span class="sub">→ ' + repFecha(x.fin) + '</span></td>' +
                 '<td class="num"><b>' + repDias(x.dias) + '</b></td>' +
                 '<td class="nw">' + esc(t.validada_por ? nombreCorto(t.validada_por) : '—') + (x.validacion != null ? '<span class="sub">' + (x.validacion === 0 ? 'el mismo día' : 'en ' + repDias(x.validacion)) + '</span>' : '') + '</td>' +
                 '<td>' + pill(res.txt, res.tono) + '</td></tr>';
         });
-        const prox = corta(rep.proximas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td>' +
+        const prox = corta(rep.proximas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td>' +
             '<td>' + esc((C.EST[x.tarea.estatus] || {}).nombre || '') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td>' +
             '<td class="num">' + pill(x.dias === 0 ? 'Vence hoy' : 'Faltan ' + repDias(x.dias), x.dias <= 3 ? 'ambar' : 'azul') + '</td></tr>');
         const ren = corta(rep.renovaciones).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc((C.TIPO[x.tarea.tipo] || {}).nombre || '') + '</td>' +
-            '<td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill('Faltan ' + repDias(x.dias), x.dias <= 30 ? 'ambar' : 'azul') + '</td></tr>');
+            '<td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill('Faltan ' + repDias(x.dias), x.dias <= 30 ? 'ambar' : 'azul') + '</td></tr>');
 
         return '<div class="rp">' +
             '<header class="rp-head"><div class="rp-brand">' + (logoUrl ? '<div class="rp-logo"><img src="' + esc(logoUrl) + '" alt="AIFA"></div>' : '') +
@@ -3916,7 +4068,7 @@
                 filas: rep.terminadas.map(x => {
                     const res = resultadoTerminada(x);
                     const t = x.tarea;
-                    return { tono: res.tono, celdas: [C.folio(t.folio), t.titulo, sd(t), t.gerencia || '', t.responsable || '', t.entregada_por || '', t.validada_por || '',
+                    return { tono: res.tono, celdas: [C.folio(t.folio), t.titulo, sd(t), t.gerencia || '', responsablesTxt(t), t.entregada_por || '', t.validada_por || '',
                         x.inicio, x.fin, x.validada, t.fecha_limite || null, x.dias, x.validacion, res.txt] };
                 }),
             },
@@ -3928,7 +4080,7 @@
                     .map(t => {
                         const ck = C.avanceChecklist(t);
                         const n = C.diasEntre(rep.hoy, t.fecha_limite);
-                        return { tono: tonoSit(t), celdas: [C.folio(t.folio), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', sd(t), t.gerencia || '', t.responsable || '',
+                        return { tono: tonoSit(t), celdas: [C.folio(t.folio), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', sd(t), t.gerencia || '', responsablesTxt(t),
                             est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_limite || null, sit(t), n, ck.total ? ck.hechos + '/' + ck.total : '', archivos(t)] };
                     }),
             },
@@ -3936,7 +4088,7 @@
                 nombre: 'Por validar', titulo: 'Esperan la validación del Director', tonoCol: 7,
                 columnas: [c('Folio', 11), c('Tarea', 46), c('Subdirección', 32), c('Responsable', 26), c('Entregó', 24), c('Entregada', 12, 'fecha'),
                     c('Fecha límite', 12, 'fecha'), c('Días esperando', 12, 'num')],
-                filas: rep.porValidar.map(x => ({ tono: 'cian', celdas: [C.folio(x.tarea.folio), x.tarea.titulo, sd(x.tarea), x.tarea.responsable || '', x.tarea.entregada_por || '',
+                filas: rep.porValidar.map(x => ({ tono: 'cian', celdas: [C.folio(x.tarea.folio), x.tarea.titulo, sd(x.tarea), responsablesTxt(x.tarea), x.tarea.entregada_por || '',
                     repDia(x.tarea.entregada_en), x.tarea.fecha_limite || null, x.esperando] })),
             },
             {
@@ -3950,7 +4102,7 @@
                     const ck = C.avanceChecklist(t);
                     const f = t.estatus === 'completada' ? C.fichaTerminada(t) : null;
                     return { tono: tonoSit(t), celdas: [C.folio(t.folio), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', (C.TIPO[t.tipo] || {}).nombre || t.tipo,
-                        sd(t), t.gerencia || '', t.responsable || '', est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_inicio || null, t.fecha_limite || null, sit(t),
+                        sd(t), t.gerencia || '', responsablesTxt(t), est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_inicio || null, t.fecha_limite || null, sit(t),
                         t.entregada_por || '', repDia(t.entregada_en), t.validada_por || '', repDia(t.validada_en) || (t.estatus === 'completada' ? repDia(t.completada_en) : null),
                         f ? f.dias : null, C.seRepite(t) ? C.nombreRecurrencia(t) : '', t.referencia || '', ck.total ? ck.hechos + '/' + ck.total : '',
                         state.nComent.get(t.id) || 0, archivos(t), t.creado_por || '', repDia(t.creado_en), t.descripcion || ''] };
@@ -4290,7 +4442,7 @@
        ========================================================================== */
     function abrirFiltros(anchor) {
         const f = state.filtros;
-        const responsables = [...new Set(state.tareas.map(t => String(t.responsable || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        const responsables = [...new Set(state.tareas.flatMap(t => todosResp(t).map(x => String(x.responsable || '').trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
         const opt = (grupo, valor, texto, color, on, icono) =>
             '<button type="button" class="seg-opt' + (on ? ' is-on' : '') + '" data-fg="' + grupo + '" data-fv="' + esc(valor) + '" style="--c:' + (color || 'var(--seg-accent)') + '">' +
             (icono ? '<i class="fas fa-' + icono + '"></i>' : '') + esc(texto) + '</button>';
@@ -4778,6 +4930,8 @@
                 });
             }
             case 'responsable': return menuResponsable(el, t, p => cambiarDesdePanel(patchResponsable(t, p)));
+            case 'otro-agregar': return menuResponsable(el, t, p => agregarOtro(t, p), { otro: true });
+            case 'otro-quitar': return cambiarDesdePanel({ corresponsables: otrosDe(t).filter((_, i) => i !== +el.dataset.i) });
             case 'clase':
                 return menuSimple(el, '¿En qué espacio va?', C.CLASES.map(x => ({ valor: x.clave, texto: x.nombre, sub: x.ayuda, icono: x.icono })), C.claseDe(t), v => {
                     if (v === C.claseDe(t)) return;
@@ -5179,7 +5333,7 @@
                   '<span class="seg-mando-nom"><span class="seg-mando-folio">' + esc(C.folio(t.folio)) + '</span>' + esc(recortar(t.titulo, 70)) + '</span>' +
                   '<span class="seg-mando-meta">' +
                     (verArea && sd ? '<span>' + esc(sd.corto) + '</span>' : (t.gerencia ? '<span>' + esc(t.gerencia) + '</span>' : '')) +
-                    '<span>' + esc(t.responsable || 'Sin responsable') + '</span></span>' +
+                    '<span>' + esc(responsablesTxt(t) || 'Sin responsable') + '</span></span>' +
                 '</button>' +
                 '<span class="seg-mando-estado">' + esc(e.txt) + '</span>' +
                 (t.responsable ? '<button type="button" class="seg-icon-btn seg-mando-wa" data-mando="whatsapp" data-id="' + esc(t.id) + '"' + tip('Recordar por WhatsApp', 'A ' + t.responsable + ', con lo que falta.', { ico: 'comment' }) + ' aria-label="Recordar por WhatsApp"><i class="fab fa-whatsapp"></i></button>' : '<span class="seg-mando-wa-vacio"></span>') +
@@ -5253,6 +5407,14 @@
         mando.abierto = Boolean(si);
         pintarMando();
     }
+
+    // Cambió el cargo de alguien en Administración de usuarios: volver a pedir
+    // la lista de responsables (la próxima vez que se abra o, si está abierta, ya).
+    window.addEventListener('aifa:cargos-cambiaron', () => {
+        if (state.personasPromesa) return;
+        state.personasCargadas = false;
+        if (state.cargado) cargarPersonas();
+    });
 
     // Esc cierra el detalle (si no hay otra ventana del módulo encima).
     document.addEventListener('keydown', e => {

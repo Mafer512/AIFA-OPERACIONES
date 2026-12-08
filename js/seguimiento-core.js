@@ -316,6 +316,10 @@
             responsable: t.responsable || null,
             responsable_num: t.responsable_num || null,
             responsable_tel: t.responsable_tel || null,
+            // Asignada a un cargo: sigue con quien lo ocupa (sólo si la base ya tiene la columna).
+            ...('responsable_nombre' in t ? { responsable_nombre: t.responsable_nombre || null } : {}),
+            // Y con los mismos responsables adicionales.
+            ...('corresponsables' in t ? { corresponsables: corresponsablesDe(t).map(x => Object.assign({}, x)) } : {}),
             fecha_inicio: duracion != null ? sumarDias(limite, -duracion) : null,
             fecha_limite: limite,
             recurrencia: t.recurrencia,
@@ -336,9 +340,16 @@
 
     function folio(n) { return n == null ? '' : 'SEG-' + String(n).padStart(4, '0'); }
 
+    /** Responsables adicionales de una tarea (además del principal). */
+    function corresponsablesDe(t) {
+        return t && Array.isArray(t.corresponsables)
+            ? t.corresponsables.filter(x => x && typeof x === 'object' && String(x.responsable || '').trim()) : [];
+    }
+
     function textoBuscable(t) {
         return normalizar([
-            t.titulo, t.descripcion, t.responsable, t.referencia, t.gerencia, folio(t.folio),
+            t.titulo, t.descripcion, t.responsable, t.responsable_nombre, t.referencia, t.gerencia, folio(t.folio),
+            corresponsablesDe(t).map(x => [x.responsable, x.responsable_nombre].filter(Boolean).join(' ')).join(' '),
             SUBDIR[t.subdireccion] && SUBDIR[t.subdireccion].nombre,
             TIPO[t.tipo] && TIPO[t.tipo].nombre,
             (t.etiquetas || []).join(' '),
@@ -360,7 +371,8 @@
             if (!en(f.estatus, t.estatus)) return false;
             if (!en(f.prioridades, t.prioridad)) return false;
             if (!en(f.tipos, t.tipo)) return false;
-            if (f.responsable && normalizar(t.responsable) !== normalizar(f.responsable)) return false;
+            // El responsable elegido puede ser el principal o uno de los demás.
+            if (f.responsable && ![t].concat(corresponsablesDe(t)).some(x => normalizar(x.responsable) === normalizar(f.responsable))) return false;
             if (f.situacion) {
                 const s = situacion(t, hoy);
                 const quiere = f.situacion === 'por_vencer' ? ['por_vencer', 'vence_hoy'] : [f.situacion];
@@ -1240,7 +1252,9 @@
         const est = EST[t.estatus];
         const prio = PRIO[t.prioridad];
         const sit = situacion(t, hoy);
-        const saludo = t.responsable ? 'Hola ' + String(t.responsable).trim().split(/\s+/)[0] + ', ' : 'Hola, ';
+        // Con cargo, «responsable» es el cargo: se saluda a la persona que lo ocupa.
+        const persona = String(t.responsable_nombre || t.responsable || '').trim();
+        const saludo = persona ? 'Hola ' + persona.split(/\s+/)[0] + ', ' : 'Hola, ';
         const lineas = [
             '*AIFA · Dirección de Operación — Seguimiento*',
             '',
@@ -1294,11 +1308,17 @@
     }
 
     /** Lo que cambió entre dos versiones de una tarea, para la bitácora. */
-    const CAMPOS_BITACORA = ['titulo', 'estatus', 'prioridad', 'subdireccion', 'gerencia', 'responsable', 'fecha_inicio', 'fecha_limite', 'recurrencia', 'recurrencia_meses', 'tipo'];
+    const CAMPOS_BITACORA = ['titulo', 'estatus', 'prioridad', 'subdireccion', 'gerencia', 'responsable', 'corresponsables', 'fecha_inicio', 'fecha_limite', 'recurrencia', 'recurrencia_meses', 'tipo'];
+    const comparable = (k, v) => (k === 'corresponsables'
+        ? corresponsablesDe({ corresponsables: v }).map(x => x.responsable).join(', ')
+        : String(v ?? ''));
     function cambios(antes, despues) {
         return CAMPOS_BITACORA
-            .filter(k => k in (despues || {}) && String((antes || {})[k] ?? '') !== String(despues[k] ?? ''))
-            .map(k => ({ campo: k, de: (antes || {})[k] ?? null, a: despues[k] ?? null }));
+            .filter(k => k in (despues || {}) && comparable(k, (antes || {})[k]) !== comparable(k, despues[k]))
+            .map(k => (k === 'corresponsables'
+                // En la bitácora sólo quedan los nombres de los demás responsables.
+                ? { campo: k, de: comparable(k, (antes || {})[k]) || null, a: comparable(k, despues[k]) || null }
+                : { campo: k, de: (antes || {})[k] ?? null, a: despues[k] ?? null }));
     }
 
     /** Texto legible de un valor de catálogo para la bitácora. */
@@ -1322,7 +1342,7 @@
         estaAbierta, aISO, hoyISO, deISO, diasEntre, sumarDias, sumarMeses, fechaCorta, fechaLarga, relativo,
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
-        normalizar, folio, filtrar, ordenar, agrupar,
+        normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe,
         estadisticas, estadisticasPorSubdireccion, avanceChecklist,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,

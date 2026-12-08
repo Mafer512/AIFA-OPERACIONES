@@ -2061,3 +2061,41 @@ body.dark-mode .seg-rep-rango { color: #a5b4fc; }
         transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     }
 }
+
+.seg-ctl-txt .seg-resp-quien { margin-left: 6px; color: var(--seg-faint); font-size: .74rem; font-weight: 500; }
+
+/* Nueva tarea: el formulario a pantalla completa, centrado y sin el listado detrás. */
+.seg-drawer.is-completo { width: 100vw; border-left: 0; }
+.seg-drawer.is-completo.is-open { box-shadow: none; }
+.seg-drawer.is-completo .seg-dr-head,
+.seg-drawer.is-completo .seg-dr-body,
+.seg-drawer.is-completo .seg-dr-foot {
+    padding-left: max(22px, calc((100% - 1080px) / 2));
+    padding-right: max(22px, calc((100% - 1080px) / 2));
+}
+.seg-drawer.is-completo .seg-dr-body { padding-top: 26px; }
+@media (min-width: 760px) {
+    .seg-drawer.is-completo.is-open ~ .seg-toasts { right: 18px; }
+}
+
+/* Varios responsables: «+N» junto al principal y la lista en el panel. */
+.seg-avatares { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.seg-avatares > .seg-avatar + .seg-avatar { margin-left: -4px; }
+.seg-avatar.is-mas { background: var(--seg-surface-2); color: var(--seg-muted); border: 1px solid var(--seg-border-strong); font-size: .6rem; letter-spacing: 0; }
+.seg-otros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seg-otro {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 4px 4px 6px; border-radius: 999px;
+    border: 1px solid var(--seg-border-strong); background: var(--seg-surface); max-width: 100%;
+}
+.seg-otro .seg-avatar { width: 26px; height: 26px; font-size: .6rem; }
+.seg-otro-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.seg-otro-txt b { font-size: .8rem; font-weight: 700; color: var(--seg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-otro-txt small { font-size: .7rem; color: var(--seg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-otro-x { width: 26px; height: 26px; flex: 0 0 auto; border: 0; border-radius: 50%; background: transparent; color: var(--seg-faint); cursor: pointer; display: inline-grid; place-items: center; }
+.seg-otro-x:hover { background: var(--seg-danger-soft); color: var(--seg-danger); }
+.seg-otro-x:focus-visible, .seg-otro-mas:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+.seg-otro-mas {
+    display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+    border: 1px dashed var(--seg-border-strong); background: transparent; color: var(--seg-accent); font-size: .8rem; font-weight: 700;
+}
+.seg-otro-mas:hover { border-color: var(--seg-accent-2); background: var(--seg-accent-soft); }

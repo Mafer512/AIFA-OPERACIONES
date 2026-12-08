@@ -143,6 +143,8 @@
 .ta-hero small{display:block;font-size:.64rem;letter-spacing:.2em;text-transform:uppercase;color:#9cc3e6;font-weight:700}
 .ta-hero h3{margin:.25rem 0 .7rem;font-size:1.45rem;font-weight:800;line-height:1.15;color:#fff;word-break:break-word}
 .ta-avion{position:absolute;right:18px;bottom:16px;font-size:1.6rem;color:rgba(255,255,255,.16);transform:rotate(-20deg)}
+.ta-cargo{display:flex;align-items:center;gap:7px;margin:-.35rem 0 .7rem;font-size:.86rem;font-weight:600;color:#dbeafe;position:relative}
+.ta-cargo i{color:${C.oro}}
 .ta-meta{display:flex;flex-wrap:wrap;gap:6px;position:relative}
 .ta-meta span{font-size:.7rem;font-weight:600;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18)}
 .ta-perfo{position:relative;height:22px;background:#fff}
@@ -263,6 +265,7 @@ body.dark-mode .ta-perfo i{background:#0f172a}
             <section class="ta-hero">
                 <small>${d.motivo === 'restablecida' ? 'Tu acceso de nuevo' : 'Te damos la bienvenida'}</small>
                 <h3 id="ta-titulo">${esc(d.nombre || d.usuario)}</h3>
+                ${d.cargo ? `<div class="ta-cargo"><i class="fas fa-id-badge"></i>${esc(d.cargo)}</div>` : ''}
                 ${meta ? `<div class="ta-meta">${meta}</div>` : ''}
                 <i class="fas fa-plane ta-avion" aria-hidden="true"></i>
             </section>
@@ -472,13 +475,14 @@ body.dark-mode .ta-perfo i{background:#0f172a}
     }
 
     async function dibujar(d, conPass) {
-        const W = 1080, H = 1440;
+        const extra = d.cargo ? 52 : 0;     // renglón del cargo bajo el nombre
+        const W = 1080, H = 1440 + extra;
         const cv = document.createElement('canvas');
         cv.width = W; cv.height = H;
         const x = cv.getContext && cv.getContext('2d');
         if (!x) return null;
         const logo = await cargarImg(LOGO);
-        const X0 = 60, Y0 = 60, CW = 960, CH = 1320, R = 44;
+        const X0 = 60, Y0 = 60, CW = 960, CH = 1320 + extra, R = 44;
 
         // Fondo
         const fondo = x.createLinearGradient(0, 0, W, H);
@@ -506,7 +510,7 @@ body.dark-mode .ta-perfo i{background:#0f172a}
         [[C.verde, 0], [C.oro, 1], [C.rojo, 2]].forEach(([c, i]) => { x.fillStyle = c; x.fillRect(X0 + i * CW / 3, yF, CW / 3 + 1, 12); });
 
         // Banda azul
-        const yB = yF + 12, hB = 330;
+        const yB = yF + 12, hB = 330 + extra;
         const g = x.createLinearGradient(X0, yB, X0 + CW, yB + hB);
         g.addColorStop(0, C.navy); g.addColorStop(1, C.navy2);
         x.fillStyle = g; x.fillRect(X0, yB, CW, hB);
@@ -525,6 +529,12 @@ body.dark-mode .ta-perfo i{background:#0f172a}
         }
         const tamN = lineasN.length > 1 ? 56 : 68;
         lineasN.forEach((l, i) => { const t = ajustar(x, l, CW - 120, 800, tamN, 40); x.fillText(t, X0 + 48, yB + 150 + i * (tamN + 8)); });
+        if (d.cargo) {
+            const yC = yB + 150 + (lineasN.length - 1) * (tamN + 8) + 46;
+            x.fillStyle = C.oro; x.beginPath(); x.arc(X0 + 56, yC - 9, 7, 0, Math.PI * 2); x.fill();
+            x.fillStyle = '#dbeafe';
+            x.fillText(ajustar(x, d.cargo, CW - 140, 600, 30, 22), X0 + 74, yC);
+        }
         // Etiquetas
         let cx = X0 + 48;
         const yE = yB + hB - 78;
