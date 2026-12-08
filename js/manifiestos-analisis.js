@@ -15,24 +15,21 @@
    * contra otro sin cambiar de botón y perder el contexto. Ahora 2026 es uno
    * solo y los meses salen del filtro "Mes", que es donde se esperan.
    *
-   * 2026 se lee de maestra_operaciones, que se llena sola con lo que se captura
-   * en Conciliación, el itinerario del AODB y el portal. Los Excel mensuales que
-   * se importaron antes de que existiera la maestra siguen listados en
-   * respaldoMensual: si a la maestra le falta alguno de esos meses, se rellena
-   * con ellos en vez de dejar el hueco (ver rellenaMesesFaltantes). */
+   * 2026 se arma con las mismas dos fuentes que usan Estadística y el Informe,
+   * con la misma frontera (fn_fecha_corte_maestra):
+   *   · maestra_manifiestos (histórico): FECHA hasta el corte, en AAAA-MM-DD;
+   *   · "Conciliación Manifiestos" (captura actual): FECHA después del corte,
+   *     en DD/MM/AAAA, sin los renglones INFORMATIVO.
+   * Antes se leía de maestra_operaciones, que dejó de actualizarse el 12 sep
+   * 2026 y era la consulta más pesada de la base. Ver fetchManifiestos. */
   const TABLES = {
     '2025': { name: 'Base de datos Manifiestos 2025', label: '2025 — Año completo' },
     '2026': {
-      name: 'maestra_operaciones',
+      name: 'manifiestos_2026',
       label: '2026 — Año completo',
-      fuente: 'maestra',
+      fuente: 'manifiestos',
       desde: '2026-01-01',
-      hasta: '2026-12-31',
-      respaldoMensual: {
-        2: 'Base de Datos Manifiestos Febrero 2026',
-        4: 'Manifiestos',
-        6: 'Manifiestos Junio 2026'
-      }
+      hasta: '2026-12-31'
     }
   };
   let _activeTableKey = '2026';
@@ -444,7 +441,7 @@
   const getPaxExent   = r => ni(col(r, 'TOTAL EXENTOS', 'TOTALEXENTOS', 'total_exentos'));
   const getKgs        = r => ni(col(r, 'KGS DE EQUIPAJE', 'KGS. DE EQUIPAJE', 'KGS.DEEQUIPAJE', 'kgs_de_equipaje'));
   const getPuntual    = r => col(r, 'PUNTUALIDAD CANCELACION', 'PUNTUALIDAD / CANCELACIÓN', 'PUNTUALIDAD / CANCELACION', 'puntualidad_cancelacion') || '';
-  const getMatricula  = r => col(r, 'MATRICULA', 'matricula') || '';
+  const getMatricula  = r => col(r, 'MATRICULA', 'MATRÍCULA', 'matricula') || '';
   const getAeronave   = r => col(r, 'AERONAVE', 'aeronave') || '';
   const getEstatus    = r => col(r, 'ESTATUS MATRICULA', 'ESTATUS MATRÍCULA', 'estatus_matricula') || '';
 
@@ -592,18 +589,10 @@
       btn.addEventListener('shown.bs.tab', () => { if (_loaded && _filtered.length > 0) renderActiveSubTab(); });
     });
     initAerolineasPicker();
-    setTimeout(tryPreload, 100);
+    // Sin precarga al abrir la app: los datos se piden cuando alguien entra a
+    // la pestaña. Antes cada apertura de la app descargaba el año completo
+    // aunque nadie viniera aquí.
   });
-
-  function tryPreload() {
-    if (window.supabaseClient) { load(); return; }
-    let tries = 0;
-    const iv = setInterval(() => {
-      tries++;
-      if (window.supabaseClient) { clearInterval(iv); load(); }
-      else if (tries >= 30)      { clearInterval(iv); }
-    }, 500);
-  }
 
   /* -------------------------------------------------------
      CARGA
@@ -617,8 +606,8 @@
       if (!client) throw new Error('Supabase no disponible — inicia sesión primero');
       const periodo = TABLES[_activeTableKey];
 
-      const all = periodo.fuente === 'maestra'
-        ? await fetchMaestra(client, periodo)
+      const all = periodo.fuente === 'manifiestos'
+        ? await fetchManifiestos(client, periodo)
         : await fetchTablaImportada(client, periodo.name);
 
       _allData = all; _loaded = true;
@@ -659,97 +648,175 @@
     return results.flatMap(r => r.data || []);
   }
 
-  /* maestra_operaciones, de una fecha en adelante.
+  /* 2026: maestra_manifiestos hasta el corte y Conciliación después.
    *
-   * Es la tabla viva: consolida Conciliación Manifiestos, el itinerario del
-   * AODB y los manifiestos del portal en un renglón por operación. No se lee
-   * entera —son todos los años— sino del corte del período hacia adelante, y
-   * sólo las columnas que las gráficas usan (ver ManifiestosMaestra.COLUMNAS:
-   * pedir "*" arrastraría datos_origen, el renglón completo del AODB en jsonb).
-   * Los renglones salen traducidos al vocabulario de los manifiestos, así que
-   * las ocho sub-pestañas no se enteran de que cambió la fuente. */
-  async function fetchMaestra(client, periodo) {
-    const BS = 1000;
-    setOverlayText('Consultando operaciones de ' + periodo.label + '...');
-    // El período es un año cerrado: sin el tope de arriba, "2026" arrastraría
-    // también lo que ya se haya capturado de 2027.
-    const acota = (q) => {
-      q = q.gte('fecha_operacion', periodo.desde);
-      return periodo.hasta ? q.lte('fecha_operacion', periodo.hasta) : q;
-    };
-    const { count, error: countErr } = await acota(
-      client.from(periodo.name).select('id', { count: 'exact', head: true })
-    );
-    if (countErr) throw countErr;
-    const total = Math.min(count || 0, 200000);
-    if (!total) return [];
+   * Misma frontera que Estadística y el Informe (fn_fecha_corte_maestra): un
+   * vuelo nunca se cuenta dos veces ni se queda fuera. Se piden sólo las
+   * columnas que usa la pantalla; Conciliación arrastra el jsonb del portal
+   * (_portal_manifest_data) y la evidencia, que no se grafican.
+   *
+   * Se pagina por id ("los que siguen al último que llegó"), una página a la
+   * vez por tabla: a lo más dos consultas abiertas al mismo tiempo. Antes se
+   * pedían todas las páginas juntas con OFFSET: ~49 consultas simultáneas por
+   * apertura, cada una más lenta que la anterior. */
+  const COLUMNAS_MANIFIESTO = [
+    'id', 'MES', 'FECHA', 'TIPO DE MANIFIESTO', 'AEROLINEA', 'TIPO DE OPERACIÓN', 'AERONAVE',
+    'MATRÍCULA', 'ESTATUS MATRÍCULA', '# DE VUELO', 'DESTINO / ORIGEN', 'SLOT ASIGNADO',
+    'SLOT COORDINADO', 'HR. DE INICIO O TERMINO DE PERNOCTA', 'HR. DE OPERACIÓN',
+    'HR. DE RECEPCIÓN', 'PUNTUALIDAD / CANCELACIÓN', 'TOTAL PAX', 'DIPLOMATICOS', 'EN COMISION',
+    'INFANTES', 'TRANSITOS', 'CONEXIONES', 'OTROS EXENTOS', 'TOTAL EXENTOS', 'PAX QUE PAGAN TUA',
+    'KGS. DE EQUIPAJE', 'KG DE CARGA TOTAL', 'CORREO'
+  ];
+  const SELECT_MANIFIESTO = COLUMNAS_MANIFIESTO.map(c => '"' + c + '"').join(',');
+  const LOTE_MANIFIESTOS = 1000;
 
-    const pages = Math.ceil(total / BS);
-    setOverlayText('Descargando ' + total.toLocaleString() + ' operaciones en ' + pages + ' lotes...');
-    const columnas = ManifiestosMaestra.COLUMNAS.join(',');
-    const requests = Array.from({ length: pages }, (_, i) =>
-      acota(client.from(periodo.name).select(columnas))
-        // El orden tiene que ser total y estable: los lotes se piden en
-        // paralelo y sin un desempate (el id) dos de ellos pueden traer el
-        // mismo renglón y dejar otro fuera.
-        .order('fecha_operacion', { ascending: true })
+  /* "2026-05-14" (maestra_manifiestos) o "14/05/2026" (Conciliación) a
+     "2026-05-14". Cualquier otra cosa: ''. */
+  function fechaIso(valor) {
+    const s = String(valor == null ? '' : valor).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    return '';
+  }
+
+  function diaSiguiente(iso) {
+    const p = iso.split('-').map(Number);
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1)).toISOString().slice(0, 10);
+  }
+
+  /* Los meses entre dos fechas, inclusive, como los escribe Conciliación
+     al final de su FECHA: "08/2026", "09/2026"... */
+  function mesesEntre(desdeIso, hastaIso) {
+    const meses = [];
+    let anio = Number(desdeIso.slice(0, 4)), mes = Number(desdeIso.slice(5, 7));
+    const anioFin = Number(hastaIso.slice(0, 4)), mesFin = Number(hastaIso.slice(5, 7));
+    while (anio < anioFin || (anio === anioFin && mes <= mesFin)) {
+      meses.push(String(mes).padStart(2, '0') + '/' + anio);
+      mes++;
+      if (mes > 12) { mes = 1; anio++; }
+    }
+    return meses;
+  }
+
+  async function leerCorteMaestra(client) {
+    const { data, error } = await client.rpc('fn_fecha_corte_maestra');
+    if (error) throw error;
+    const iso = fechaIso(Array.isArray(data) ? data[0] : data);
+    if (!iso) throw new Error('fn_fecha_corte_maestra no devolvió una fecha');
+    return iso;
+  }
+
+  /* Todas las páginas de una consulta, una tras otra, ordenadas por id. */
+  async function paginasPorId(armarConsulta, alAvanzar) {
+    const filas = [];
+    let ultimoId = 0;
+    for (;;) {
+      const { data, error } = await armarConsulta()
+        .gt('id', ultimoId)
         .order('id', { ascending: true })
-        .range(i * BS, (i + 1) * BS - 1)
-    );
-    const results = await Promise.all(requests);
-    const errors = results.filter(r => r.error);
-    if (errors.length) throw errors[0].error;
-    const crudas = results.flatMap(r => r.data || []);
+        .limit(LOTE_MANIFIESTOS);
+      if (error) throw error;
+      const lote = data || [];
+      for (const r of lote) filas.push(r);
+      if (alAvanzar) alAvanzar(lote.length);
+      if (lote.length < LOTE_MANIFIESTOS || filas.length >= 200000) break;
+      ultimoId = lote[lote.length - 1].id;
+    }
+    return filas;
+  }
 
-    setOverlayText('Preparando ' + crudas.length.toLocaleString() + ' operaciones...');
-    const paisesPorIata = await fetchPaisesPorIata(client);
+  /* El renglón tal cual, con FECHA en AAAA-MM-DD y el MES sacado de esa
+     FECHA, que es la que cuentan Estadística y el Informe. */
+  function normalizaManifiesto(r, iso) {
+    const fila = Object.assign({}, r);
+    fila['FECHA'] = iso;
+    fila['MES'] = MONTHS_ES[Number(iso.slice(5, 7)) - 1] || fila['MES'] || '';
+    return fila;
+  }
+
+  async function fetchManifiestos(client, periodo) {
+    setOverlayText('Consultando manifiestos de ' + periodo.label + '...');
+    const corte = await leerCorteMaestra(client);
+    const hasta = periodo.hasta || '9999-12-31';
+    const hastaHistorico = corte < hasta ? corte : hasta;
+    const despuesCorte = diaSiguiente(corte);
+    const desdeCaptura = despuesCorte > periodo.desde ? despuesCorte : periodo.desde;
+
+    let descargadas = 0;
+    const avanza = (n) => {
+      descargadas += n;
+      setOverlayText('Descargando manifiestos... ' + descargadas.toLocaleString());
+    };
+
+    const historico = periodo.desde <= hastaHistorico
+      ? paginasPorId(() => client.from('maestra_manifiestos')
+          .select(SELECT_MANIFIESTO)
+          .gte('FECHA', periodo.desde)
+          .lte('FECHA', hastaHistorico), avanza)
+      : Promise.resolve([]);
+
+    const meses = desdeCaptura <= hasta ? mesesEntre(desdeCaptura, hasta) : [];
+    const captura = meses.length
+      ? paginasPorId(() => client.from('Conciliación Manifiestos')
+          .select(SELECT_MANIFIESTO)
+          .or(meses.map(m => 'FECHA.like.*/' + m).join(','))
+          .not('INFORMATIVO', 'is', true), avanza)
+      : Promise.resolve([]);
+
+    const [deHistorico, deCaptura] = await Promise.all([historico, captura]);
+
+    // La frontera se revisa otra vez renglón por renglón: el filtro de
+    // Conciliación es por mes y el corte puede caer a media mes.
+    const filas = [];
+    deHistorico.forEach(r => {
+      const iso = fechaIso(r['FECHA']);
+      if (iso && iso >= periodo.desde && iso <= hastaHistorico) filas.push(normalizaManifiesto(r, iso));
+    });
+    deCaptura.forEach(r => {
+      const iso = fechaIso(r['FECHA']);
+      if (iso && iso >= desdeCaptura && iso <= hasta) filas.push(normalizaManifiesto(r, iso));
+    });
+
+    await deduceTipoOperacion(client, filas);
+
     const catalogo = window.AifaAerolineas;
     if (catalogo && typeof catalogo.cargar === 'function') {
       try { await catalogo.cargar(client); } catch (_) { /* el catálogo ayuda, no bloquea */ }
     }
-    const filas = ManifiestosMaestra.mapearFilas(crudas, {
-      nombreAerolinea: catalogo ? (n => catalogo.canonico(n)) : null,
-      paisesPorIata
-    });
-    return rellenaMesesFaltantes(client, periodo, filas);
+    return filas;
   }
 
-  /* Los meses que la maestra no tiene, traídos de su Excel de entonces.
+  /* Nacional o Internacional cuando el manifiesto no lo trae capturado.
    *
-   * La maestra empezó a llenarse a media 2026; los meses anteriores viven en
-   * las tablas que se importaron una por una. En vez de obligar a cambiar de
-   * botón para verlos, se rellenan los huecos: sólo se pide la tabla del mes
-   * si la maestra no trajo NI UN renglón de ese mes, así que no hay forma de
-   * contar un vuelo dos veces. */
-  async function rellenaMesesFaltantes(client, periodo, filas) {
-    const respaldo = periodo.respaldoMensual;
-    if (!respaldo) return filas;
-
-    const conDatos = new Set(filas.map(r => (r['FECHA'] || '').slice(0, 7)).filter(Boolean));
-    const anio = periodo.desde.slice(0, 4);
-    const faltantes = Object.keys(respaldo)
-      .map(Number)
-      .filter(mes => !conDatos.has(anio + '-' + String(mes).padStart(2, '0')));
-    if (!faltantes.length) return filas;
-
-    setOverlayText('Completando ' + faltantes.length + ' mes(es) desde los Excel importados...');
-    const extra = await Promise.all(faltantes.map(async (mes) => {
-      try {
-        const datos = await fetchTablaImportada(client, respaldo[mes]);
-        console.info('[ManifiestosBD] La maestra no tiene ' + MONTHS_ES[mes - 1] + ' ' + anio
-          + '; se completó con "' + respaldo[mes] + '" (' + datos.length + ' registros).');
-        return datos;
-      } catch (err) {
-        // Que falte un respaldo no puede tumbar el año entero.
-        console.warn('[ManifiestosBD] No se pudo leer el respaldo de ' + MONTHS_ES[mes - 1] + ':', err.message || err);
-        return [];
-      }
-    }));
-    return filas.concat(...extra);
+   * Misma regla que se usaba con la maestra (ManifiestosMaestra.clasificaOperacion):
+   * manda lo capturado; si no hay nada, se deduce del aeropuerto del otro
+   * extremo (MMxx es nacional; si no, el país del catálogo de aeropuertos).
+   * Cuando no alcanza se deja vacío: no se inventa. El catálogo sólo se pide
+   * si algún renglón lo necesita, y una sola vez por sesión. */
+  async function deduceTipoOperacion(client, filas) {
+    const MM = window.ManifiestosMaestra;
+    if (!MM || typeof MM.clasificaOperacion !== 'function') return;
+    const sinTipo = filas.filter(r => !String(getOpType(r) || '').trim());
+    if (!sinTipo.length) return;
+    const paisesPorIata = await fetchPaisesPorIata(client);
+    sinTipo.forEach(r => {
+      const extremo = String(r['DESTINO / ORIGEN'] || '').trim().toUpperCase();
+      const esCodigo = /^[A-Z0-9]{3,4}$/.test(extremo);
+      const llegada = getDir(r).toLowerCase().includes('llegada');
+      const tipo = MM.clasificaOperacion({
+        tipo_operacion: '',
+        tipo_movimiento: llegada ? 'LLEGADA' : 'SALIDA',
+        origen_origen: esCodigo ? extremo : '',
+        destino_origen: esCodigo ? extremo : '',
+        ruta_origen: esCodigo ? '' : extremo   // "CUN-NLU": se toma el otro extremo
+      }, paisesPorIata);
+      if (tipo) r['TIPO DE OPERACIÓN'] = tipo;
+    });
   }
 
-  /* IATA → país, para saber si una operación fue nacional o internacional
-     cuando el manifiesto no trae capturado el tipo. */
+  /* IATA → país, para deducir Nacional/Internacional. */
   let _paisesPorIata = null;
   async function fetchPaisesPorIata(client) {
     if (_paisesPorIata) return _paisesPorIata;
@@ -3028,7 +3095,7 @@
     { label:'Aerol\u00ednea', key:'AEROLINEA', logo: true },
     { label:'Tipo Op.',        key:'TIPO DE OPERACION', altKey:'TIPO DE OPERACI\u00d3N' },
     { label:'Equipo',          key:'EQUIPO', altKey:'AERONAVE' },
-    { label:'Matr\u00edcula', key:'MATRICULA', altKey:'MAT\u00cdCULA' },
+    { label:'Matr\u00edcula', key:'MATRICULA', altKey:'MATR\u00cdCULA' },
     { label:'# Vuelo',         key:'# DE VUELO' },
     { label:'Dest./Origen',    key:'DESTINO / ORIGEN' },
     { label:'Hora Op.',        key:'HR. DE OPERACIÓN', altKey:'HR. DE OPERACION' },

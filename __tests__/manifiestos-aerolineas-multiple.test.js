@@ -78,7 +78,7 @@ const FIXTURE = `
   <div id="mdb-overlay" class="d-none"><span id="mdb-overlay-text"></span></div>
   <div class="btn-group" aria-label="Seleccionar período">
     <button class="btn btn-outline-primary mdb-period-btn" data-table="Base de datos Manifiestos 2025" id="mdb-period-2025"></button>
-    <button class="btn btn-primary mdb-period-btn" data-table="maestra_operaciones" id="mdb-period-2026"></button>
+    <button class="btn btn-primary mdb-period-btn" data-table="manifiestos_2026" id="mdb-period-2026"></button>
   </div>
   <span id="mdb-period-label"></span>
   <select id="mdb-filter-year"><option value="" selected></option></select>
@@ -140,7 +140,8 @@ beforeAll(async () => {
   document.dispatchEvent(new window.Event('DOMContentLoaded'));
 
   // Estos renglones tienen la forma de los Excel anuales, así que la prueba
-  // corre sobre el período 2025; el de 2026 lee la maestra, que es otra forma.
+  // corre sobre el período 2025; el de 2026 junta dos tablas (ver
+  // manifiestos-2026-fuentes.test.js).
   document.getElementById('mdb-period-2025').click();
 
   lista = document.getElementById('mdb-airline-list');
