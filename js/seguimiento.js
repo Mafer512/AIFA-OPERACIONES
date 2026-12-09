@@ -388,7 +388,7 @@
                 return null;
             }
             const meta = sesion.user.user_metadata || {};
-            state.sesion = { email: String(sesion.user.email || '').toLowerCase(), nombre: String(meta.full_name || meta.name || '').trim() };
+            state.sesion = { email: String(sesion.user.email || '').toLowerCase(), nombre: String(meta.full_name || meta.name || '').trim(), uid: sesion.user.id || '' };
             state.sinSesion = false;
             const u = usuario();
             try {
@@ -409,6 +409,8 @@
             await cargarMiArea(c);
             state.revisado = true;
             pintarMenu();
+            // Con acceso: cambios en tiempo real y la campanita de avisos.
+            if (state.rol && state.rol !== 'instalar') { conectarTiempoReal(); iniciarCampana(); }
             return state.rol;
         })().finally(() => { state.revisando = null; });
         return state.revisando;
@@ -434,6 +436,8 @@
         state.area = C.ALCANCE_DIRECCION; state.directorio = null;
         state.rol = null; state.revisado = false; state.cargado = false; state.tareas = []; state.nComent = new Map();
         state.sesion = { email: '', nombre: '' };
+        desconectarTiempoReal();
+        apagarCampana();
         state.personas = []; state.personasCargadas = false;
         cerrarDrawer(true);
         pintarMenu();
@@ -470,6 +474,10 @@
         renderTodo();
         pintarBotonAvisos();
         abrirTareaPendiente();
+        if (state.abrirAvisos) {
+            state.abrirAvisos = false;
+            setTimeout(() => { const b = $('seg-btn-avisos'); if (b && !b.hidden) menuAvisos(b); }, 300);
+        }
     }
 
     /* Sin acceso no hay nada que mostrar: se regresa a la sección de inicio
@@ -1106,10 +1114,13 @@
         abrirMenu(anchor, {
             titulo: 'Avisos al teléfono', ancho: 300,
             html: '<div class="seg-avisos-txt">' + (est === 'activo'
-                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en este teléfono: cuando te entreguen una tarea para validar, te llega aquí.'
+                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en este teléfono: te llega aquí cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya.'
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
-                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando te entreguen una tarea para validar.') + '</div>',
-            items,
+                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen la tuya.') + '</div>' +
+                (P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
+                    ? '<div class="seg-avisos-txt seg-avisos-instalar"><i class="fas fa-mobile-screen"></i>Instala la app en tu teléfono: los avisos llegan como de <b>AIFA Ops</b>, con su ícono, en lugar de verse como de Chrome.</div>' : ''),
+            items: items.concat(P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
+                ? [{ valor: 'instalar', texto: 'Instalar la app en este teléfono', icono: 'download' }] : []),
             alElegir: async v => {
                 if (v === 'activar') {
                     const r = await P.activar();
@@ -1121,6 +1132,8 @@
                 } else if (v === 'quitar') {
                     await P.desactivar();
                     toast('Avisos desactivados en este teléfono.', 'ok');
+                } else if (v === 'instalar') {
+                    window.showInstallInstructions();
                 }
                 pintarBotonAvisos();
             },
@@ -1130,7 +1143,7 @@
     async function pintarBotonAvisos() {
         const b = $('seg-btn-avisos');
         if (!b) return;
-        b.hidden = !(puedeValidar() && state.conEntrega && window.AifaPush);
+        b.hidden = !(state.conEntrega && window.AifaPush);
         if (b.hidden) return;
         const est = await window.AifaPush.estado().catch(() => 'inactivo');
         b.classList.toggle('is-on', est === 'activo');
@@ -1144,6 +1157,265 @@
         state.tareaPendiente = null;
         if (buscar(id)) abrirTarea(id);
         else toast('Esa tarea ya no está o no es de tu área.', 'info');
+    }
+
+    /* ==========================================================================
+       Tiempo real (db/seguimiento_notificaciones.sql): lo que cambian los demás
+       se ve al momento, sin recargar. Cada quien recibe sólo lo que la base le
+       deja ver (su área).
+       ========================================================================== */
+    function conectarTiempoReal() {
+        if (state.rt || state.rtConectando) return;
+        state.rtConectando = true;
+        sb().then(c => {
+            state.rtConectando = false;
+            if (!c || typeof c.channel !== 'function' || state.rt || !state.rol) return;
+            const ch = c.channel('seg-tareas');
+            ch.on('postgres_changes', { event: '*', schema: 'public', table: 'seguimiento_tareas' }, cambioRemoto);
+            if (state.sesion.uid) {
+                ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'seguimiento_notificaciones', filter: 'user_id=eq.' + state.sesion.uid }, p => avisoNuevo(p && p.new));
+            }
+            ch.subscribe();
+            state.rt = { c, ch };
+        }).catch(() => { state.rtConectando = false; });
+    }
+    function desconectarTiempoReal() {
+        const rt = state.rt;
+        state.rt = null;
+        if (rt) { try { rt.c.removeChannel(rt.ch); } catch (_) { /* nada */ } }
+    }
+
+    /** Llega un cambio de otra persona (o el eco del propio). */
+    function cambioRemoto(p) {
+        if (!p) return;
+        const tipo = p.eventType || p.type;
+        const fila = p.new || {};
+        const vieja = p.old || {};
+        // Sin la lista cargada no hay nada que acomodar: se lee al entrar.
+        if (!state.cargado) { if (enInicio()) actualizarMandoPronto(); return; }
+        if (tipo === 'DELETE') {
+            const id = vieja.id;
+            if (!id || !buscar(id)) return;
+            state.tareas = state.tareas.filter(x => x.id !== id);
+            if (state.dr && state.dr.id === id) { cerrarDrawer(true); toast('Esta tarea la eliminaron.', 'info'); }
+            renderPronto();
+            return;
+        }
+        if (!fila.id) return;
+        const t = buscar(fila.id);
+        if (!enMiArea(fila.subdireccion, fila.gerencia)) {
+            if (t) { state.tareas = state.tareas.filter(x => x !== t); renderPronto(); }
+            return;
+        }
+        if (!t) {
+            state.tareas.push(alCargo(Object.assign({}, fila)));
+            renderPronto();
+            if (enInicio()) actualizarMandoPronto();
+            return;
+        }
+        // Un eco atrasado no pisa lo más nuevo que ya se tiene.
+        if (t.actualizado_en && fila.actualizado_en && String(fila.actualizado_en) < String(t.actualizado_en)) return;
+        const antes = t.estatus;
+        Object.assign(t, fila);
+        alCargo(t);
+        renderPronto();
+        pintarDrawerSi(t.id);
+        if (antes !== t.estatus && enInicio()) actualizarMandoPronto();
+    }
+    let tMando = 0;
+    function actualizarMandoPronto() { clearTimeout(tMando); tMando = setTimeout(() => actualizarMando(true), 1500); }
+
+    /* ==========================================================================
+       La campanita (arriba, en toda la aplicación): avisos de las tareas de
+       cada quien. Te asignaron una tarea, te entregaron una para validar, la
+       que entregaste quedó validada o te la regresaron.
+       ========================================================================== */
+    const CAMPANA_TIPO = {
+        asignada: { ico: 'folder-plus', color: '#2563eb', nombre: 'Tarea nueva' },
+        entrega: { ico: 'box-archive', color: '#0891b2', nombre: 'Por validar' },
+        validada: { ico: 'circle-check', color: '#16a34a', nombre: 'Validada' },
+        regresada: { ico: 'reply', color: '#d97706', nombre: 'Regresada' },
+    };
+    const campana = { lista: [], cargada: false, sinTabla: false, abierta: false };
+
+    function asegurarCampana() {
+        let b = $('seg-campana');
+        if (b) return b;
+        const usuario = $('hdr-user');
+        if (!usuario || !usuario.parentElement) return null;
+        b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'seg-campana';
+        b.className = 'seg-campana';
+        b.hidden = true;
+        b.setAttribute('aria-haspopup', 'true');
+        b.setAttribute('aria-expanded', 'false');
+        b.setAttribute('aria-label', 'Avisos de tareas');
+        b.title = 'Avisos de tareas';
+        b.innerHTML = '<i class="fas fa-bell" aria-hidden="true"></i><span class="seg-campana-n" hidden></span>';
+        usuario.parentElement.insertBefore(b, usuario);
+        const panel = document.createElement('div');
+        panel.id = 'seg-campana-panel';
+        panel.className = 'seg-campana-panel';
+        panel.hidden = true;
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Avisos de tareas');
+        document.body.appendChild(panel);
+        b.addEventListener('click', e => { e.stopPropagation(); abrirCampana(!campana.abierta); });
+        panel.addEventListener('click', clicCampana);
+        document.addEventListener('click', e => {
+            if (campana.abierta && !panel.contains(e.target) && e.target !== b && !b.contains(e.target)) abrirCampana(false);
+        });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && campana.abierta) { abrirCampana(false); b.focus(); } });
+        window.addEventListener('resize', () => { if (campana.abierta) posicionarCampana(); });
+        return b;
+    }
+
+    async function iniciarCampana() {
+        const b = asegurarCampana();
+        if (!b) return;
+        const c = await sb();
+        if (!c) return;
+        const { data, error } = await c.from('seguimiento_notificaciones').select('*').order('creado_en', { ascending: false }).limit(40);
+        if (error) {
+            // Sin db/seguimiento_notificaciones.sql la campanita no aparece.
+            campana.sinTabla = true;
+            b.hidden = true;
+            return;
+        }
+        campana.sinTabla = false;
+        campana.lista = data || [];
+        campana.cargada = true;
+        b.hidden = false;
+        pintarCampana();
+    }
+
+    function apagarCampana() {
+        campana.lista = []; campana.cargada = false; campana.abierta = false;
+        const b = $('seg-campana');
+        if (b) b.hidden = true;
+        const panel = $('seg-campana-panel');
+        if (panel) { panel.hidden = true; panel.innerHTML = ''; }
+    }
+
+    function pintarCampana() {
+        const b = $('seg-campana');
+        if (!b) return;
+        const sinLeer = campana.lista.filter(n => !n.leida_en).length;
+        const n = b.querySelector('.seg-campana-n');
+        if (n) { n.hidden = !sinLeer; n.textContent = sinLeer > 99 ? '99+' : String(sinLeer); }
+        b.classList.toggle('has-n', sinLeer > 0);
+        b.setAttribute('aria-label', sinLeer ? 'Avisos de tareas: ' + plural(sinLeer, 'sin leer', 'sin leer') : 'Avisos de tareas');
+        if (campana.abierta) pintarPanelCampana();
+    }
+
+    function pintarPanelCampana() {
+        const panel = $('seg-campana-panel');
+        if (!panel) return;
+        const sinLeer = campana.lista.filter(n => !n.leida_en).length;
+        const items = campana.lista.map(n => {
+            const tp = CAMPANA_TIPO[n.tipo] || CAMPANA_TIPO.asignada;
+            return '<button type="button" class="seg-cp-item' + (n.leida_en ? '' : ' is-nueva') + '" data-cp-id="' + esc(n.id) + '" data-cp-tarea="' + esc(n.tarea_id || '') + '">' +
+                '<span class="seg-cp-ico" style="--c:' + tp.color + '"><i class="fas fa-' + tp.ico + '"></i></span>' +
+                '<span class="seg-cp-txt"><b>' + esc(n.titulo) + '</b>' +
+                  (n.cuerpo ? '<span class="seg-cp-cuerpo">' + esc(n.cuerpo).replace(/\n/g, '<br>') + '</span>' : '') +
+                  '<small>' + esc(tp.nombre) + ' · ' + esc(hace(n.creado_en)) + '</small></span>' +
+                (n.leida_en ? '' : '<span class="seg-cp-punto" aria-label="Sin leer"></span>') + '</button>';
+        }).join('');
+        const P = window.AifaPush;
+        panel.innerHTML = '<div class="seg-cp-head"><i class="fas fa-bell"></i><b>Avisos de tareas</b>' +
+                (sinLeer ? '<button type="button" class="seg-cp-link" data-cp="leer-todas">Marcar todas como leídas</button>' : '') + '</div>' +
+            '<div class="seg-cp-lista">' + (items || '<div class="seg-cp-vacio"><i class="far fa-bell-slash"></i>Sin avisos por ahora. Aquí te enteras cuando te asignen una tarea, te entreguen una para validar o validen la tuya.</div>') + '</div>' +
+            (P ? '<div class="seg-cp-pie"><button type="button" class="seg-cp-link" data-cp="telefono"><i class="fas fa-mobile-screen"></i>Recibirlos también en el teléfono</button></div>' : '');
+    }
+
+    function posicionarCampana() {
+        const b = $('seg-campana'), panel = $('seg-campana-panel');
+        if (!b || !panel) return;
+        const r = b.getBoundingClientRect();
+        const ancho = Math.min(400, window.innerWidth - 16);
+        panel.style.width = ancho + 'px';
+        panel.style.top = Math.round(r.bottom + 8) + 'px';
+        panel.style.left = Math.round(Math.max(8, Math.min(r.right - ancho, window.innerWidth - ancho - 8))) + 'px';
+    }
+
+    function abrirCampana(si) {
+        const b = $('seg-campana'), panel = $('seg-campana-panel');
+        if (!b || !panel) return;
+        campana.abierta = Boolean(si);
+        b.setAttribute('aria-expanded', String(campana.abierta));
+        b.classList.toggle('is-open', campana.abierta);
+        panel.hidden = !campana.abierta;
+        if (campana.abierta) { pintarPanelCampana(); posicionarCampana(); }
+    }
+
+    async function marcarLeidas(ids) {
+        const ahora = new Date().toISOString();
+        campana.lista.forEach(n => { if (!n.leida_en && (!ids || ids.includes(n.id))) n.leida_en = ahora; });
+        pintarCampana();
+        try { const c = await sb(); await c.rpc('seguimiento_notif_leer', { p_ids: ids || null }); } catch (_) { /* se intenta la próxima vez */ }
+    }
+
+    function clicCampana(e) {
+        const acc = e.target.closest('[data-cp]');
+        if (acc && acc.dataset.cp === 'leer-todas') { marcarLeidas(null); return; }
+        if (acc && acc.dataset.cp === 'telefono') { abrirCampana(false); irATarea(null, true); return; }
+        const it = e.target.closest('[data-cp-id]');
+        if (!it) return;
+        const id = Number(it.dataset.cpId);
+        marcarLeidas([id]);
+        abrirCampana(false);
+        if (it.dataset.cpTarea) irATarea(it.dataset.cpTarea);
+    }
+
+    /** Lleva a Seguimiento y abre la tarea (o, con «telefono», el menú de avisos al teléfono). */
+    function irATarea(id, telefono) {
+        if (id) state.tareaPendiente = id;
+        if (telefono) state.abrirAvisos = true;
+        if (seccionActiva() && state.cargado) {
+            abrirTareaPendiente();
+            if (state.abrirAvisos) { state.abrirAvisos = false; const b = $('seg-btn-avisos'); if (b && !b.hidden) menuAvisos(b); }
+            return;
+        }
+        const link = $('menu-seguimiento');
+        if (link) link.click();
+        else if (typeof window.showSection === 'function') window.showSection('seguimiento');
+    }
+
+    /** Llega un aviso nuevo: a la campanita y una tarjeta en pantalla. */
+    function avisoNuevo(n) {
+        if (!n || !n.id || campana.lista.some(x => x.id === n.id)) return;
+        campana.lista.unshift(n);
+        campana.lista = campana.lista.slice(0, 60);
+        const b = $('seg-campana');
+        if (b) { b.hidden = false; b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre'); }
+        pintarCampana();
+        mostrarTarjetaAviso(n);
+    }
+
+    function mostrarTarjetaAviso(n) {
+        let caja = $('seg-avisos-vivos');
+        if (!caja) {
+            caja = document.createElement('div');
+            caja.id = 'seg-avisos-vivos';
+            caja.className = 'seg-avisos-vivos';
+            caja.setAttribute('aria-live', 'polite');
+            document.body.appendChild(caja);
+        }
+        const tp = CAMPANA_TIPO[n.tipo] || CAMPANA_TIPO.asignada;
+        const el = document.createElement('div');
+        el.className = 'seg-aviso-vivo';
+        el.style.setProperty('--c', tp.color);
+        el.innerHTML = '<span class="seg-cp-ico" style="--c:' + tp.color + '"><i class="fas fa-' + tp.ico + '"></i></span>' +
+            '<div class="seg-cp-txt"><b>' + esc(n.titulo) + '</b>' + (n.cuerpo ? '<span class="seg-cp-cuerpo">' + esc(n.cuerpo).replace(/\n/g, '<br>') + '</span>' : '') + '</div>' +
+            '<div class="seg-aviso-vivo-acc">' + (n.tarea_id ? '<button type="button" class="seg-aviso-vivo-ver">' + (n.tipo === 'entrega' ? 'Revisar' : 'Ver') + '</button>' : '') +
+            '<button type="button" class="seg-aviso-vivo-x" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>';
+        const quitar = () => { el.classList.add('is-sale'); setTimeout(() => el.remove(), 250); };
+        el.querySelector('.seg-aviso-vivo-x').addEventListener('click', quitar);
+        const ver = el.querySelector('.seg-aviso-vivo-ver');
+        if (ver) ver.addEventListener('click', () => { quitar(); marcarLeidas([n.id]); irATarea(n.tarea_id); });
+        caja.appendChild(el);
+        setTimeout(quitar, 12000);
     }
 
     /* ---------- La casilla de «hecha» y la validación del Director ----------
@@ -6570,7 +6842,7 @@
             if (seccionActiva()) { if (!state.cargado || !$('seg-body')) entrar(); else if (state.sucio) renderTodo(); }
             else {
                 if (state.dr) cerrarDrawer(true);
-                // Sin tiempo real: lo que cambien los demás se lee al volver.
+                // Lo de los demás llega en tiempo real; al volver se relee igual, por si algo se perdió.
                 state.cargado = false;
             }
         }).observe(sec, { attributes: true, attributeFilter: ['class'] });

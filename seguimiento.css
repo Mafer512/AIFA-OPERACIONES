@@ -2332,3 +2332,76 @@ body.dark-mode .seg-rep-rango { color: #a5b4fc; }
 .seg-avisos-txt i { margin-top: 2px; }
 .seg-entrega-nota { margin-top: 6px; padding: 7px 10px; border-left: 3px solid #0891b2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: .8rem; white-space: pre-wrap; }
 .seg-tag.seg-evid-entrega { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+
+/* ==========================================================================
+   Campanita de avisos (arriba, en toda la aplicación) y tarjetas en vivo.
+   Viven fuera de .seg-root: colores propios.
+   ========================================================================== */
+.seg-campana {
+    position: relative; flex: 0 0 auto; width: 46px; height: 46px; display: inline-grid; place-items: center;
+    border: 1px solid rgba(14, 55, 99, .12); border-radius: 12px; background: #fff; color: #1a2f55; cursor: pointer;
+    box-shadow: 0 4px 12px -10px rgba(15, 23, 42, .35); transition: background .15s, border-color .15s, box-shadow .15s; font-size: 1.05rem;
+}
+.seg-campana:hover, .seg-campana.is-open { background: #f1f5fb; border-color: rgba(14, 55, 99, .24); }
+.seg-campana:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+.seg-campana.has-n { color: #4f46e5; }
+.seg-campana-n {
+    position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+    background: #dc2626; color: #fff; font-size: .68rem; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 0 2px #fff;
+}
+.seg-campana-n[hidden] { display: none; }
+.seg-campana.is-timbre i { animation: seg-timbre .9s ease-in-out 2; transform-origin: 50% 8%; }
+@keyframes seg-timbre { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(10deg); } 60% { transform: rotate(-8deg); } 75% { transform: rotate(4deg); } }
+body.dark-mode .seg-campana { background: #16213a; border-color: rgba(255, 255, 255, .1); color: #e2e8f0; }
+body.dark-mode .seg-campana-n { box-shadow: 0 0 0 2px #16213a; }
+
+.seg-campana-panel {
+    position: fixed; z-index: 3000; max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column;
+    background: #fff; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 24px 48px -16px rgba(15, 23, 42, .35); font-family: inherit; animation: seg-cp-entra .16s ease-out;
+}
+.seg-campana-panel[hidden] { display: none; }
+@keyframes seg-cp-entra { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.seg-cp-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #eef2f7; font-size: .92rem; }
+.seg-cp-head > i { color: #4f46e5; }
+.seg-cp-head b { flex: 1; }
+.seg-cp-link { border: 0; background: none; color: #4f46e5; font-size: .76rem; font-weight: 700; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.seg-cp-link:hover { background: #eef2ff; }
+.seg-cp-link i { margin-right: 5px; }
+.seg-cp-lista { overflow-y: auto; }
+.seg-cp-item { width: 100%; display: grid; grid-template-columns: 36px minmax(0, 1fr) 10px; gap: 10px; align-items: start; padding: 11px 14px; border: 0; border-bottom: 1px solid #f1f5f9; background: #fff; text-align: left; cursor: pointer; color: inherit; }
+.seg-cp-item:hover { background: #f8fafc; }
+.seg-cp-item.is-nueva { background: #f5f7ff; }
+.seg-cp-item.is-nueva:hover { background: #eef2ff; }
+.seg-cp-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-size: .9rem; background: linear-gradient(135deg, color-mix(in srgb, var(--c) 85%, #fff), var(--c)); box-shadow: 0 6px 14px -8px var(--c); }
+.seg-cp-txt { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.seg-cp-txt b { font-size: .84rem; line-height: 1.3; }
+.seg-cp-cuerpo { font-size: .78rem; line-height: 1.4; color: #475569; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.seg-cp-txt small { font-size: .7rem; color: #94a3b8; font-weight: 600; }
+.seg-cp-punto { width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: #4f46e5; }
+.seg-cp-vacio { padding: 28px 22px; text-align: center; font-size: .82rem; color: #64748b; line-height: 1.5; }
+.seg-cp-vacio i { display: block; font-size: 1.6rem; color: #cbd5e1; margin-bottom: 8px; }
+.seg-cp-pie { padding: 8px 10px; border-top: 1px solid #eef2f7; background: #f8fafc; text-align: center; }
+body.dark-mode .seg-campana-panel { background: #111a2b; color: #e2e8f0; border-color: rgba(255, 255, 255, .08); }
+body.dark-mode .seg-cp-head, body.dark-mode .seg-cp-item, body.dark-mode .seg-cp-pie { border-color: rgba(255, 255, 255, .06); }
+body.dark-mode .seg-cp-item { background: #111a2b; }
+body.dark-mode .seg-cp-item.is-nueva { background: #16213a; }
+body.dark-mode .seg-cp-cuerpo { color: #94a3b8; }
+body.dark-mode .seg-cp-pie { background: #0f1828; }
+
+.seg-avisos-vivos { position: fixed; top: 84px; right: 18px; z-index: 3100; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
+.seg-aviso-vivo {
+    pointer-events: auto; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px 12px 12px 14px;
+    background: #fff; color: #0f172a; border: 1px solid #e2e8f0; border-left: 4px solid var(--c); border-radius: 14px;
+    box-shadow: 0 20px 40px -18px rgba(15, 23, 42, .45); animation: seg-vivo-entra .28s cubic-bezier(.2, .8, .2, 1);
+}
+.seg-aviso-vivo.is-sale { animation: seg-vivo-sale .25s ease-in forwards; }
+@keyframes seg-vivo-entra { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }
+@keyframes seg-vivo-sale { to { opacity: 0; transform: translateX(30px); } }
+.seg-aviso-vivo-acc { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.seg-aviso-vivo-ver { border: 0; border-radius: 8px; padding: 5px 12px; background: var(--c); color: #fff; font-weight: 700; font-size: .76rem; cursor: pointer; }
+.seg-aviso-vivo-x { border: 0; background: none; color: #94a3b8; cursor: pointer; width: 26px; height: 26px; border-radius: 50%; }
+.seg-aviso-vivo-x:hover { background: #f1f5f9; color: #0f172a; }
+body.dark-mode .seg-aviso-vivo { background: #111a2b; color: #e2e8f0; border-color: rgba(255, 255, 255, .08); border-left-color: var(--c); }
+@media (prefers-reduced-motion: reduce) { .seg-campana.is-timbre i, .seg-aviso-vivo, .seg-campana-panel { animation: none; } }
+.seg-avisos-instalar { border-top: 1px dashed var(--seg-border); padding-top: 8px; }

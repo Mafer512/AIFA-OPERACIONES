@@ -6,9 +6,9 @@
    la raíz del dominio: la app vive en una subcarpeta (GitHub Pages).
    =================================================================== */
 
-const SW_VERSION = 'aifa-sw-v3';
+const SW_VERSION = 'aifa-sw-v4';
 
-try { importScripts('js/notif-arte.js?v=20261208-seg'); } catch (_) { /* sin arte: avisos sencillos */ }
+try { importScripts('js/notif-arte.js?v=20261209'); } catch (_) { /* sin arte: avisos sencillos */ }
 
 const ruta = (p) => new URL(p, self.registration.scope).href;
 

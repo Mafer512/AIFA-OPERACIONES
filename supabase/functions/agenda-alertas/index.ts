@@ -6,7 +6,8 @@
 //   · los que un administrador mandó con «Enviar alerta»
 //   · las pruebas de «Enviarme una prueba»
 // y los de Seguimiento: «tarea entregada, lista para validar» a quien valida
-// (db/seguimiento_entregas_push.sql los deja en la misma fila).
+// (db/seguimiento_entregas_push.sql) y «tienes una tarea nueva», «validada» y
+// «regresada» (db/seguimiento_notificaciones.sql), en la misma fila.
 //
 // La llama el reloj de la base cada 10 minutos (db/agenda_alertas_push.sql) y la
 // app justo después de «Enviar alerta». Sólo manda lo que está en la fila de la
@@ -95,9 +96,45 @@ export function avisoEntrega(d: DatosEntrega, tareaId: string | null, hoy: strin
     };
 }
 
+/* Seguimiento: te asignaron una tarea, la validaron o la regresaron. El texto lo arma
+   la base (db/seguimiento_notificaciones.sql) y es el mismo de la campanita. */
+const SEG_AVISO: Record<string, { etiqueta: string; accion: string; icono: string }> = {
+    seg_asignada: { etiqueta: 'NUEVA TAREA', accion: 'Ver la tarea', icono: 'nueva' },
+    seg_validada: { etiqueta: 'VALIDADA', accion: 'Ver la tarea', icono: 'validar' },
+    seg_regresada: { etiqueta: 'REGRESADA', accion: 'Ver observaciones', icono: 'regresada' },
+};
+type DatosSeg = DatosEntrega & { de?: string | null; aviso_titulo?: string | null; aviso_cuerpo?: string | null };
+
+export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | null, hoy: string) {
+    const conf = SEG_AVISO[tipo] || SEG_AVISO.seg_asignada;
+    const folio = d.folio || 'Tarea';
+    const sd = SUBDIR[d.subdireccion || ''] || { color: '#0a1f44', nombre: '' };
+    const lim = d.fecha_limite ? diaDe(d.fecha_limite) : null;
+    return {
+        v: 2,
+        tipo,
+        titulo: d.aviso_titulo || `${folio} · ${d.titulo || ''}`,
+        cuerpo: d.aviso_cuerpo || '',
+        tag: `seg-${tareaId}-${tipo}`,
+        insistente: tipo !== 'seg_validada',
+        url: `?seg_tarea=${tareaId}#seguimiento`,
+        accion: conf.accion,
+        tarea: tareaId,
+        sesion: {
+            siglas: folio, nombre: d.titulo || '', color: sd.color, fecha: hoy, hora: '',
+            etiqueta: conf.etiqueta, marca: 'AIFA · SEGUIMIENTO', icono: conf.icono, area: d.subdireccion || '',
+            bloques: [
+                { ico: 'persona', txt: (d.de || '').trim() || 'Seguimiento' },
+                { ico: 'calendario', txt: lim ? `Vence ${lim.getUTCDate()} ${MESES_CORTOS[lim.getUTCMonth()]}` : 'Sin fecha límite' },
+                { ico: 'lugar', txt: sd.nombre || 'Dirección de Operación' },
+            ],
+        },
+    };
+}
+
 type Fila = {
     id: number; user_id: string; tipo: string; mensaje: string | null; reunion_id: string | null;
-    tarea_id?: string | null; datos?: DatosEntrega | null;
+    tarea_id?: string | null; datos?: DatosSeg | null;
     comite_siglas: string; comite_nombre: string | null; area: string | null; numero_sesion: string | null;
     fecha_sesion: string | null; hora_inicio: string | null; hora_fin: string | null;
     lugar: string | null; modalidad: string | null; estatus: string | null; enviado_por: string | null;
@@ -154,6 +191,7 @@ function linkGoogle(f: Fila, siglas: string) {
 /** Lo que recibe el teléfono. sw.js dibuja con «sesion» el ícono y la imagen. */
 export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     if (f.tipo === 'seg_entrega') return avisoEntrega(f.datos || {}, f.tarea_id || null, ahora.fecha);
+    if (SEG_AVISO[f.tipo]) return avisoSeguimiento(f.tipo, f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'prueba') {
         return {
             v: 2, tipo: 'prueba', tag: 'aifa-prueba', url: '#agenda',
@@ -262,7 +300,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' ? 3600 : f.tipo === 'seg_entrega' ? 24 * 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);

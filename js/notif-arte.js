@@ -143,16 +143,27 @@
         ctx.globalAlpha = 0.92;
         ctx.fillText(cabe(ctx, String((s && s.area) || 'AIFA'), S * 0.8), S / 2, S * 0.25);
         ctx.globalAlpha = 1; espaciado(ctx, 0);
-        // sello con palomita
+        // sello: palomita (validar), más (tarea nueva) o flecha de regreso (regresada)
         ctx.beginPath(); ctx.arc(S / 2, S * 0.6, S * 0.25, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
         ctx.strokeStyle = mezcla(c, '#0b1220', 0.2); ctx.lineWidth = S * 0.055; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.beginPath(); ctx.moveTo(S * 0.39, S * 0.6); ctx.lineTo(S * 0.47, S * 0.68); ctx.lineTo(S * 0.62, S * 0.52); ctx.stroke();
+        ctx.beginPath();
+        if (s && s.icono === 'nueva') {
+            ctx.moveTo(S * 0.5, S * 0.49); ctx.lineTo(S * 0.5, S * 0.71); ctx.moveTo(S * 0.39, S * 0.6); ctx.lineTo(S * 0.61, S * 0.6);
+        } else if (s && s.icono === 'regresada') {
+            ctx.arc(S * 0.52, S * 0.62, S * 0.1, -Math.PI * 0.5, Math.PI * 0.5, false);
+            ctx.lineTo(S * 0.42, S * 0.72);
+            ctx.moveTo(S * 0.52, S * 0.52); ctx.lineTo(S * 0.4, S * 0.52);
+            ctx.moveTo(S * 0.45, S * 0.47); ctx.lineTo(S * 0.4, S * 0.52); ctx.lineTo(S * 0.45, S * 0.57);
+        } else {
+            ctx.moveTo(S * 0.39, S * 0.6); ctx.lineTo(S * 0.47, S * 0.68); ctx.lineTo(S * 0.62, S * 0.52);
+        }
+        ctx.stroke();
     }
 
     /* ── Ícono: hoja de calendario ───────────────────────────────────── */
     function dibujarIcono(ctx, S, s) {
-        if (s && s.icono === 'validar') { dibujarIconoValidar(ctx, S, s); return; }
+        if (s && ['validar', 'nueva', 'regresada'].includes(s.icono)) { dibujarIconoValidar(ctx, S, s); return; }
         const c = (s && s.color) || '#0a1f44';
         const f = fechaPartes(s && s.fecha);
         const g = ctx.createLinearGradient(0, 0, S, S);
