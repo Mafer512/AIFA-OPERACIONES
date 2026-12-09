@@ -39,7 +39,10 @@
 
     const ua = () => navigator.userAgent || '';
     const esIOS = () => /iPhone|iPad|iPod/i.test(ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const instalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    /* La app de Android (android/, el APK): trae sus propios avisos, sin servicios de
+       Google, para los teléfonos donde los del navegador no llegan (Huawei). */
+    const nativa = () => (window.AifaApp && typeof window.AifaApp.estado === 'function' ? window.AifaApp : null);
+    const instalada = () => Boolean(nativa()) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
     /* En Android hay dos formas de «agregar» la app y por fuera se ven igual:
        instalada (Chrome genera una app de verdad y los avisos salen como de
        «AIFA Ops») o acceso directo (los avisos salen como de Chrome). Chrome
@@ -47,6 +50,7 @@
        «related_applications» para poder preguntarlo.
        → 'app' | 'acceso' | 'navegador' | 'desconocido' */
     async function tipoInstalacion() {
+        if (nativa()) return 'app';
         if (!instalada()) return 'navegador';
         if (!/Android/i.test(ua())) return 'app';
         // Sólo Chrome lo informa con certeza; Edge, Brave, Firefox, Samsung… instalan a su modo.
@@ -71,6 +75,7 @@
 
     /** ¿Se puede en este teléfono? Devuelve el motivo cuando no. */
     function soporte() {
+        if (nativa()) return { ok: true, motivo: null };
         if (esLocal()) return { ok: false, motivo: 'local' };
         const sw = 'serviceWorker' in navigator, push = 'PushManager' in window && 'Notification' in window;
         // En iPhone sólo funciona con la app agregada a la pantalla de inicio (iOS 16.4+).
@@ -113,6 +118,7 @@
     async function estado() {
         const s = soporte();
         if (!s.ok) return s.motivo;
+        if (nativa()) { const e = nativa().estado(); return e.activo && e.permiso ? 'activo' : 'inactivo'; }
         if (Notification.permission !== 'granted') return 'inactivo';
         const sub = await suscripcionActual();
         if (!sub) return 'inactivo';
@@ -137,9 +143,37 @@
         return r;
     }
 
+    /** La app pide el permiso al teléfono y avisa cuando ya se contestó. */
+    function permisoNativo(app) {
+        if (app.estado().permiso) return Promise.resolve(true);
+        return new Promise(res => {
+            const fin = () => { window.removeEventListener('aifa:app-permiso', fin); clearTimeout(t); res(Boolean(app.estado().permiso)); };
+            const t = setTimeout(fin, 60000);
+            window.addEventListener('aifa:app-permiso', fin);
+            app.pedirPermiso();
+        });
+    }
+    /** Le da a la app la llave con la que pregunta por los avisos de esta cuenta. */
+    async function registrarNativa(app) {
+        const c = await sb();
+        if (!c) return { ok: false, motivo: 'sin_sesion', error: 'Inicia sesión para activar las notificaciones.' };
+        const e = app.estado();
+        const { data, error } = await c.rpc('app_registrar', { p_llave: e.llave || null, p_nombre: e.telefono || null, p_version: e.version || null });
+        if (error) return { ok: false, motivo: 'guardar', error: /app_registrar|PGRST202|42883/i.test((error.message || '') + (error.code || '')) ? 'Falta correr db/app_android.sql en Supabase.' : error.message };
+        if (!data || !data.llave || !app.activar(data.llave, window.SUPABASE_URL, window.SUPABASE_ANON_KEY)) return { ok: false, motivo: 'guardar', error: 'La app no pudo guardar los avisos. Actualízala.' };
+        return { ok: true };
+    }
+
     async function activar() {
         const s = soporte();
         if (!s.ok) return { ok: false, motivo: s.motivo };
+        const app = nativa();
+        if (app) {
+            if (!await permisoNativo(app)) return { ok: false, motivo: 'bloqueado', error: 'Falta permitir las notificaciones de AIFA Ops en los ajustes del teléfono.' };
+            const r = await registrarNativa(app);
+            if (r.ok) { marcar(true); avisarCambio(); }
+            return r;
+        }
         const permiso = await Notification.requestPermission();
         if (permiso !== 'granted') return { ok: false, motivo: permiso === 'denied' ? 'bloqueado' : 'sin_permiso' };
 
@@ -174,6 +208,14 @@
 
     async function desactivar() {
         marcar(false);
+        if (nativa()) {
+            const llave = nativa().estado().llave;
+            const c = llave ? await sb() : null;
+            if (c) { try { await c.rpc('app_quitar', { p_llave: llave }); } catch (_) { } }
+            nativa().quitar();
+            avisarCambio();
+            return { ok: true };
+        }
         const sub = await suscripcionActual();
         if (!sub) { avisarCambio(); return { ok: true }; }
         const c = await sb();
@@ -201,6 +243,7 @@
     }
 
     async function probar() {
+        if (nativa()) { nativa().probar(); return { ok: true }; }
         const c = await sb();
         if (!c) return { ok: false, error: 'Sin conexión con Supabase' };
         const { error } = await c.rpc('push_probar');
@@ -224,6 +267,17 @@
         if (sincronizando) return sincronizando;
         sincronizando = (async () => {
             const s = soporte();
+            if (nativa()) {
+                // Activa en este teléfono: pasa a la cuenta que tiene la sesión (una vez por sesión).
+                if (!nativa().estado().activo) return { ok: false, motivo: 'inactivo' };
+                if (!forzar && sessionStorage.getItem('aifa.push.sync')) return { ok: true, motivo: 'reciente' };
+                const c = await sb();
+                const { data: ses } = c && c.auth && c.auth.getSession ? await c.auth.getSession() : { data: null };
+                if (!ses || !ses.session) return { ok: false, motivo: 'sin_sesion' };
+                const r = await registrarNativa(nativa());
+                if (r.ok) sessionStorage.setItem('aifa.push.sync', String(Date.now()));
+                return r;
+            }
             if (!s.ok || Notification.permission !== 'granted') return { ok: false, motivo: s.motivo || 'sin_permiso' };
             try {
                 const ultimo = Number(sessionStorage.getItem('aifa.push.sync') || 0);
@@ -262,7 +316,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizarLuego(); });
     if (document.readyState === 'complete') sincronizarLuego(); else window.addEventListener('load', sincronizarLuego);
 
-    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, sincronizar, nombreDispositivo, esIOS, instalada, tipoInstalacion };
+    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, sincronizar, nombreDispositivo, esIOS, instalada, tipoInstalacion, nativa };
 
     // Compatibilidad con el botón viejo de la Agenda.
     window.agNotificationsInit = function () { avisarCambio(); };

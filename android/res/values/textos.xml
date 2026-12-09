@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AIFA Ops</string>
+    <color name="marca">#0A1F44</color>
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/marca</item>
+        <item name="android:colorPrimaryDark">@color/marca</item>
+        <item name="android:colorAccent">#4F46E5</item>
+        <item name="android:statusBarColor">@color/marca</item>
+        <item name="android:navigationBarColor">@color/marca</item>
+        <item name="android:windowBackground">@color/marca</item>
+    </style>
+</resources>

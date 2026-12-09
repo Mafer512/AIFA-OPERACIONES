@@ -42,6 +42,9 @@
   .chip { display: inline-flex; align-items: center; min-height: 42px; padding: 8px 14px; border: 1px solid #c7d2fe; border-radius: 999px; background: #eef2ff; color: #3730a3; font: 700 .88rem/1 system-ui, Roboto, sans-serif; text-decoration: none; cursor: pointer; }
   #copiar { background: #fff; }
   #otros > summary { font-size: .95rem; font-weight: 700; color: #3730a3; }
+  .apk { margin-top: 16px; padding: 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; text-align: left; }
+  .apk p { margin: 2px 0 10px; font-size: .9rem; } .apk .btn.sec { margin: 0; } .apk ol { font-size: .92rem; }
+  .apk.es-principal { border-color: #a5b4fc; background: #f5f7ff; } .apk.es-principal .btn.sec { background: #4f46e5; color: #fff; min-height: 54px; font-size: 1.05rem; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -53,6 +56,12 @@
   <div id="caja" class="caja" hidden></div>
   <button id="instalar" class="btn" type="button" disabled><span class="giro" aria-hidden="true"></span>Preparando…</button>
   <a id="otro" class="btn sec" href="./" hidden>Ir a la plataforma</a>
+  <div id="apk" class="apk" hidden>
+    <b id="apk-titulo">¿Huawei o sin servicios de Google?</b>
+    <p>Descarga la app directa: trae sus propios avisos y no depende de Google ni de Chrome.</p>
+    <a id="apk-bajar" class="btn sec" href="descargas/AIFA-Ops.apk" download="AIFA-Ops.apk">Descargar la app (APK)</a>
+    <ol id="apk-pasos" hidden><li>Abre <b>AIFA-Ops.apk</b> desde tus descargas.</li><li>Si el teléfono lo pide, permite <b>instalar apps de este origen</b>.</li><li>Toca <b>Instalar</b> y luego <b>Abrir</b>.</li><li>Inicia sesión: Seguimiento → Más → Avisos al teléfono → <b>Activar</b>.</li></ol>
+  </div>
   <details id="otros" hidden><summary>Instalar con otro navegador</summary>
     <p class="nota">Abre esta misma página en el que tengas:</p>
     <div id="lista-otros" class="chips"></div>
@@ -72,6 +81,8 @@
   var nav = navigator.brave ? 'Brave' : /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/i.test(ua) ? 'Samsung Internet' : /OPR\//.test(ua) ? 'Opera'
     : /Firefox|FxiOS/i.test(ua) ? 'Firefox' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : 'tu navegador';
   var comoApp = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  // Sin servicios de Google (Huawei nuevos): Chrome no puede crear la app ni recibir avisos.
+  var huawei = /HUAWEI|HONOR|HMSCore|HarmonyOS|HuaweiBrowser/i.test(ua);
   var oferta = null, instalando = false, terminada = false;
   var datos = { Navegador: nav, 'Instalar disponible': 'no', 'App instalada': '?', 'Abierta como app': comoApp ? 'sí' : 'no', Resultado: '-', Detalle: ua };
 
@@ -92,6 +103,14 @@
   function boton(html, activo) { var b = $('instalar'); b.hidden = !html; b.innerHTML = html || ''; b.disabled = !activo; }
   function caja(clase, html) { var c = $('caja'); c.hidden = !html; c.className = 'caja ' + (clase || ''); c.innerHTML = html || ''; }
   function enlace(texto, href) { var a = $('otro'); a.hidden = !texto; a.textContent = texto || ''; if (href) a.href = href; }
+  function ofrecerApk(principal) {
+    if (!android || window.AifaApp || /AIFAOpsApp/.test(ua)) return;
+    $('apk').hidden = false;
+    if (!principal) return;
+    $('apk').className = 'apk es-principal';
+    $('apk-titulo').textContent = 'La app directa para tu teléfono';
+    $('caja').parentNode.insertBefore($('apk'), $('caja'));
+  }
   function pasos(l) { return '<ol>' + l.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; }
   function reintentar() { boton('Volver a intentar', true); $('instalar').onclick = function () { location.reload(); }; }
 
@@ -134,14 +153,14 @@
   function fallo() {
     instalando = false;
     datos.Resultado = nav + ' no pudo crear la app';
-    estado(nav + ' no pudo crear la app', 'Pero hay otra forma: instálala con otro navegador.');
+    estado(nav + ' no pudo crear la app', 'Es común en teléfonos sin servicios de Google. Descarga la app directa:');
     caja('mal', '<b>Si prefieres intentarlo otra vez aquí</b><ul>' +
       '<li><b>Play Store:</b> ábrela y revisa que tengas tu cuenta de Google iniciada.</li>' +
       '<li><b>Espacio:</b> deja libre al menos 1 GB.</li>' +
       '<li><b>' + nav + ':</b> actualízalo desde Play Store.</li>' +
       '<li><b>Internet:</b> prueba con datos móviles.</li></ul>' +
       'Si te quedó un ícono nuevo, también sirve: ábrelo y activa los avisos. Sólo que saldrán con el nombre de ' + nav + '.');
-    reintentar(); otrosNavegadores(true);
+    reintentar(); $('instalar').className = 'btn sec'; ofrecerApk(true); otrosNavegadores();
   }
 
   function manual() {
@@ -196,6 +215,7 @@
     $('instalar').onclick = instalar;
   });
 
+  $('apk-bajar').onclick = function () { $('apk-pasos').hidden = false; datos.Resultado = 'descargó el APK'; pintarDatos(); };
   $('copiar').onclick = function () {
     var b = this, url = location.origin + location.pathname;
     var ok = function () { b.textContent = 'Copiado'; setTimeout(function () { b.textContent = 'Copiar enlace'; }, 2000); };
@@ -206,12 +226,14 @@
   if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
     navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model', 'fullVersionList']).then(function (v) {
       datos['Teléfono'] = [v.model, v.platform, v.platformVersion].filter(Boolean).join(' ');
+      if (/HUAWEI|HONOR/i.test(v.model || '') || /^[A-Z]{3}-[A-Z]{1,2}\d{1,2}[A-Z]?$/.test(v.model || '')) { huawei = true; if (!terminada && !comoApp) ofrecerApk(true); }
       datos['Versión'] = (v.fullVersionList || []).map(function (x) { return x.brand + ' ' + x.version; }).filter(function (x) { return !/Not/i.test(x); }).join(', ');
       pintarDatos();
     }).catch(function () {});
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
   pintarDatos();
+  if (!comoApp) ofrecerApk(huawei);
 
   if (comoApp) {
     appInstalada().then(function (si) {

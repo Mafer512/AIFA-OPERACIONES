@@ -62,7 +62,8 @@ test('si Chrome no logra crear la app, dice qué revisar', async () => {
     ofrecer('accepted'); boton().click();
     await avanzar(95000);
     expect(titulo()).toBe('Chrome no pudo crear la app');
-    expect(document.getElementById('otros').open).toBe(true);   // y ofrece los demás navegadores
+    expect(document.getElementById('apk').className).toContain('es-principal');   // y ofrece la app directa
+    expect(document.getElementById('apk-bajar').getAttribute('href')).toBe('descargas/AIFA-Ops.apk');
     expect(document.getElementById('lista-otros').textContent).toBe('EdgeBraveFirefoxSamsung Internet');
     expect(document.querySelector('#lista-otros a').getAttribute('href')).toContain('package=com.microsoft.emmx;S.browser_fallback_url=https%3A%2F%2Fplay.google.com');
     expect(document.getElementById('caja').textContent).toContain('Play Store');
@@ -115,4 +116,14 @@ test('acceso directo, dentro de otra app, ya instalada y iPhone', async () => {
     await montar({ navegador: 'iPhone CriOS/140' });
     expect(titulo()).toBe('Agrégala a tu iPhone');
     expect(document.getElementById('texto').textContent).toContain('Safari, Chrome, Edge o Firefox');
+});
+
+test('en un Huawei, la app directa va primero; en iPhone no se ofrece', async () => {
+    await montar({ navegador: 'Linux; Android 10; HUAWEI ELE-L29 Chrome/114' });
+    expect(document.getElementById('apk').hidden).toBe(false);
+    expect(document.getElementById('apk').className).toContain('es-principal');
+    await montar();
+    expect(document.getElementById('apk').className).toBe('apk');
+    await montar({ navegador: 'iPhone Safari' });
+    expect(document.getElementById('apk').hidden).toBe(true);
 });

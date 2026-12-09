@@ -1,0 +1,73 @@
+package com.opnnlu.aifaops;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.os.Build;
+
+/** Cómo se ven y suenan los avisos. */
+final class Avisos {
+    static final String TAREAS = "tareas_v1", SERVICIO = "servicio";
+    private static final long[] VIBRA = {0, 180, 90, 180};
+
+    static NotificationManager gestor(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
+    static Uri tono(Context c) { return Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.aviso_aifa); }
+
+    static void canales(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager n = gestor(c);
+        // Importancia alta: se asoma en pantalla. El tono va en el canal.
+        NotificationChannel t = new NotificationChannel(TAREAS, "Avisos de tareas", NotificationManager.IMPORTANCE_HIGH);
+        t.setDescription("Tareas nuevas, por validar, validadas y regresadas");
+        t.setSound(tono(c), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        t.enableVibration(true);
+        t.setVibrationPattern(VIBRA);
+        t.enableLights(true);
+        t.setLightColor(0xFF4F46E5);
+        t.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        n.createNotificationChannel(t);
+        NotificationChannel s = new NotificationChannel(SERVICIO, "Conexión de avisos", NotificationManager.IMPORTANCE_MIN);
+        s.setDescription("Mantiene la app lista para recibir avisos. Puedes ocultarla.");
+        s.setShowBadge(false);
+        n.createNotificationChannel(s);
+    }
+
+    static boolean permitidos(Context c) { return gestor(c).areNotificationsEnabled(); }
+
+    @SuppressWarnings("deprecation")
+    private static Notification.Builder base(Context c, String canal) {
+        return (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, canal) : new Notification.Builder(c))
+                .setSmallIcon(R.drawable.ic_aviso).setColor(0xFF1E3A8A);
+    }
+    private static PendingIntent abrir(Context c, String tarea, int codigo) {
+        Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (tarea != null && !tarea.isEmpty()) i.putExtra("tarea", tarea).setData(Uri.parse("aifaops:tarea/" + Uri.encode(tarea)));
+        return PendingIntent.getActivity(c, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static Notification servicio(Context c) {
+        return base(c, SERVICIO).setContentTitle("AIFA Ops").setContentText("Lista para recibir avisos")
+                .setOngoing(true).setShowWhen(false).setContentIntent(abrir(c, null, 1)).build();
+    }
+
+    @SuppressWarnings("deprecation")
+    static void mostrar(Context c, int id, String tipo, String tarea, String titulo, String cuerpo) {
+        PendingIntent ir = abrir(c, tarea, id);
+        Notification.Builder b = base(c, TAREAS).setContentTitle(titulo).setContentText(cuerpo)
+                .setStyle(new Notification.BigTextStyle().bigText(cuerpo))
+                .setLargeIcon(BitmapFactory.decodeResource(c.getResources(), R.mipmap.ic_app))
+                .setContentIntent(ir).setAutoCancel(true).setShowWhen(true).setCategory(Notification.CATEGORY_MESSAGE)
+                .setVisibility(Notification.VISIBILITY_PRIVATE);
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH).setSound(tono(c)).setVibrate(VIBRA);
+        if (tarea != null && !tarea.isEmpty())
+            b.addAction(new Notification.Action.Builder(null, "entrega".equals(tipo) ? "Revisar y validar" : "Abrir la tarea", ir).build());
+        gestor(c).notify("aviso", id, b.build());
+    }
+}

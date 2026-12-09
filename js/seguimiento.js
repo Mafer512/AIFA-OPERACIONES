@@ -1175,6 +1175,7 @@
         // Los avisos de tareas sólo llegan a la app instalada (así salen como de «AIFA Ops», no de
         // Chrome): en el navegador sólo se ofrece instalarla. Dentro de la app, activarlos ahí mismo.
         const enApp = Boolean(P.instalada && P.instalada());
+        const app = P.nativa ? P.nativa() : null;   // la app de Android (APK)
         const puedeInstalar = typeof window.showInstallInstructions === 'function';
         const que = 'te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya';
         let items, html;
@@ -1185,7 +1186,7 @@
         } else {
             items = est === 'activo'
                 ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' },
-                    ...(esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#4f46e5' }] : []),
+                    ...(app ? [] : esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#4f46e5' }] : []),
                     { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' },
                     { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
                 : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
@@ -1193,6 +1194,13 @@
                 ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en la app: te llega aquí cuando ' + que + '.'
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
                 : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando ' + que + '. El teléfono te pedirá permiso para <b>AIFA Ops</b>: acéptalo.') + '</div>';
+        }
+        // En la app de Android: los dos permisos que evitan que el teléfono la cierre.
+        if (app && est === 'activo') {
+            const e = app.estado();
+            if (!e.bateria) items.unshift({ valor: 'bateria', texto: 'Permitir que trabaje en segundo plano', icono: 'battery-full', color: '#d97706' });
+            if (e.ajusteArranque) items.splice(e.bateria ? 1 : 2, 0, { valor: 'arranque', texto: 'Evitar que el teléfono la cierre', icono: 'shield-halved', color: '#4f46e5' });
+            if (!e.bateria) html += '<div class="seg-avisos-txt is-acceso"><i class="fas fa-triangle-exclamation"></i><span>Falta un permiso: sin él, el teléfono puede cerrar la app y <b>dejarían de llegar los avisos</b>.</span></div>';
         }
         // Abierta desde un acceso directo: se ve igual que la app, pero Android muestra los avisos como de Chrome.
         if (enApp && typeof P.tipoInstalacion === 'function' && await P.tipoInstalacion() === 'acceso') {
@@ -1206,7 +1214,21 @@
             html,
             items,
             alElegir: async v => {
-                if (v === 'pantalla') {
+                if (v === 'bateria') {
+                    app.ajustes('bateria');
+                } else if (v === 'arranque') {
+                    const r = await confirmar({
+                        tono: 'aviso', icono: 'shield-halved', iconoAceptar: 'gear',
+                        titulo: 'Que el teléfono no cierre la app',
+                        texto: 'Huawei y otras marcas cierran las apps para ahorrar batería. Se cambia <b>una sola vez</b>:',
+                        listaTitulo: 'Pasos',
+                        lista: [{ ico: 'magnifying-glass', txt: 'Busca <b>AIFA Ops</b> en la lista que se abre.' },
+                            { ico: 'toggle-off', txt: 'Apaga <b>Gestionar automáticamente</b>.' },
+                            { ico: 'toggle-on', txt: 'Deja encendidos <b>Inicio automático</b>, <b>Inicio secundario</b> y <b>Ejecutar en segundo plano</b>.' }],
+                        cancelar: 'Ahora no', aceptar: 'Abrir ajustes',
+                    });
+                    if (r === 'si') app.ajustes('arranque');
+                } else if (v === 'pantalla') {
                     await guiaEnPantalla();
                 } else if (v === 'sonido') {
                     const prender = !sonidoActivo();
@@ -1218,7 +1240,8 @@
                     if (r.ok) {
                         toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok');
                         P.probar().catch(() => {});
-                        if (esAndroid()) guiaEnPantalla();
+                        if (app) { if (!app.estado().bateria) app.ajustes('bateria'); }
+                        else if (esAndroid()) guiaEnPantalla();
                     }
                     else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado'), 'error');
                 } else if (v === 'reactivar') {
