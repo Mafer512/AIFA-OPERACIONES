@@ -418,7 +418,9 @@ app.use(express.static(ROOT, {
   maxAge: DEV ? 0 : '30d',
   immutable: !DEV,
   setHeaders(res, filePath) {
-    if (filePath.endsWith('.html')) {
+    // sw.js (el que muestra los avisos en el teléfono) no lleva ?v=: con 30 días de
+    // caché, la red del hosting entrega el viejo y los teléfonos no se actualizan.
+    if (filePath.endsWith('.html') || path.basename(filePath) === 'sw.js') {
       res.setHeader('Cache-Control', 'no-cache');
     }
   }
