@@ -55,6 +55,9 @@ function fakeSupabase(db) {
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 const tarea = o => Object.assign({ tipo: 'orden', estatus: 'pendiente', prioridad: 'normal', aviso_dias: 7, recurrencia: 'ninguna',
     checklist: [], evidencias: [], etiquetas: [], subdireccion: 'SSO', entregada_en: null, entregada_por: null, validada_en: null, validada_por: null }, o);
 
@@ -103,6 +106,9 @@ test('en el detalle revisa cómo se hizo cada subtarea, con sus archivos', async
     const barra = document.querySelector('#seg-drawer .seg-barra-hecho');
     expect(barra.textContent).toContain('Entregada · falta tu validación');
     expect(barra.textContent).toContain('La entregó Luis García');
+    // En un renglón avisa que trae observaciones y archivos; al abrirla se leen.
+    expect(document.querySelector('#seg-ck [data-ck="s1"] .seg-ck-r-obs')).not.toBeNull();
+    abrirSubs();
     const s1 = document.querySelector('#seg-ck [data-ck="s1"]');
     expect(s1.querySelector('textarea[data-ck-accion="obs"]').value).toBe('Recorrido con el supervisor.');
     expect(s1.querySelector('.seg-ck-file').textContent).toContain('Minuta.docx');

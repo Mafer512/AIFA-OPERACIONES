@@ -2065,7 +2065,7 @@ body.dark-mode .seg-rep-rango { color: #a5b4fc; }
 
 .seg-ctl-txt .seg-resp-quien { margin-left: 6px; color: var(--seg-faint); font-size: .74rem; font-weight: 500; }
 
-/* Nueva tarea: el formulario a pantalla completa, centrado y sin el listado detrás. */
+/* La tarea (nueva o ya creada) a pantalla completa, centrada y sin el listado detrás. */
 .seg-drawer.is-completo { width: 100vw; border-left: 0; }
 .seg-drawer.is-completo.is-open { box-shadow: none; }
 .seg-drawer.is-completo .seg-dr-head,
@@ -2520,4 +2520,66 @@ body.dark-mode .seg-aviso-vivo { background: #111a2b; color: #e2e8f0; border-col
     .seg-avisos-vivos { top: calc(10px + env(safe-area-inset-top)); right: 8px; left: 8px; width: auto; }
     .seg-campana-panel { left: 8px !important; right: 8px; width: auto !important; max-height: calc(100vh - 100px); }
     .seg-campana { width: 42px; height: 42px; }
+}
+
+/* «En vivo»: los cambios de los demás llegan al momento. */
+.seg-envivo { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .68rem; font-weight: 800; letter-spacing: .02em; background: var(--seg-surface-2); color: var(--seg-muted); border: 1px solid var(--seg-border); }
+.seg-envivo[hidden] { display: none; }
+.seg-envivo::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.seg-envivo.is-vivo { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0; }
+.seg-envivo.is-vivo::before { animation: seg-latido 2s ease-in-out infinite; }
+.seg-envivo.is-conectando { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+@keyframes seg-latido { 0%, 100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, .45); } 50% { box-shadow: 0 0 0 4px rgba(22, 163, 74, 0); } }
+body.dark-mode .seg-envivo.is-vivo { background: rgba(22, 163, 74, .12); border-color: rgba(22, 163, 74, .35); }
+@media (prefers-reduced-motion: reduce) { .seg-envivo.is-vivo::before { animation: none; } }
+
+/* Tarea con subtareas: resumen de un vistazo, cronograma y lista compacta
+   arriba; los datos de la tarea plegados abajo. */
+.seg-resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 4px 0 22px; }
+.seg-res-t {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 11px 13px; text-align: left;
+    border: 1px solid var(--seg-border); border-radius: 12px; background: var(--seg-surface); color: var(--seg-text); font: inherit;
+}
+button.seg-res-t { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+button.seg-res-t:hover:not(:disabled) { border-color: color-mix(in srgb, var(--seg-accent) 40%, var(--seg-border)); box-shadow: var(--seg-shadow); }
+button.seg-res-t:disabled { cursor: default; opacity: 1; }
+.seg-res-l { display: flex; align-items: center; gap: 6px; font-size: .68rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--seg-faint); }
+.seg-res-l i { font-size: .72rem; }
+.seg-res-v { display: flex; align-items: center; gap: 7px; max-width: 100%; font-size: .92rem; font-weight: 700; }
+.seg-res-v > small { font-size: .74rem; font-weight: 600; color: var(--seg-muted); }
+.seg-res-nom { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seg-res-t > small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .74rem; color: var(--seg-muted); }
+.seg-res-t.is-vacio .seg-res-v { color: var(--seg-faint); font-weight: 600; }
+.seg-res-t.is-vencida { border-color: #fecaca; background: var(--seg-danger-soft); }
+.seg-res-t.is-vencida > small, .seg-res-t.is-vencida .seg-res-v { color: var(--seg-danger); }
+.seg-res-t.is-vence_hoy, .seg-res-t.is-por_vencer { border-color: #fde68a; background: var(--seg-warn-soft); }
+.seg-res-t.is-vence_hoy > small, .seg-res-t.is-por_vencer > small { color: #b45309; }
+.seg-res-bar { width: 100%; height: 6px; margin-top: 2px; border-radius: 999px; background: var(--seg-surface-2); box-shadow: inset 0 0 0 1px var(--seg-border); overflow: hidden; }
+.seg-res-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--seg-ok); transition: width .25s; }
+.seg-datos-btn { margin-top: 4px; }
+.seg-datos { margin-bottom: 8px; }
+
+/* Subtarea en un renglón: clic para abrirla. */
+.seg-ck-item.is-compacta { padding: 4px 6px 4px 10px; }
+.seg-ck-resumen {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 6px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--seg-text); font: inherit; text-align: left; cursor: pointer;
+}
+.seg-ck-resumen:hover { background: var(--seg-hover); }
+.seg-ck-resumen:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 1px; }
+.seg-ck-r-txt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .88rem; font-weight: 600; }
+.seg-ck-item.is-done .seg-ck-r-txt { text-decoration: line-through; color: var(--seg-faint); font-weight: 500; }
+.seg-ck-r-obs { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--seg-muted); font-size: .74rem; font-weight: 700; }
+.seg-ck-r-fecha { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--seg-muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.seg-ck-item.is-atrasada .seg-ck-r-fecha { color: var(--seg-danger); font-weight: 700; }
+.seg-ck-item.is-atrasada { border-color: #fecaca; }
+.seg-ck-resumen .seg-ck-dur { flex: none; }
+.seg-ck-r-chev { flex: none; color: var(--seg-faint); font-size: .72rem; }
+.seg-ck-item.is-abierta-ed { border-color: color-mix(in srgb, var(--seg-accent) 45%, var(--seg-border)); box-shadow: var(--seg-shadow); }
+.seg-ck-item .seg-icon-btn.seg-ck-contraer { opacity: 1; }
+@media (max-width: 640px) {
+    .seg-resumen { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .seg-res-t.is-avance { grid-column: 1 / -1; }
+    .seg-ck-resumen { flex-wrap: wrap; row-gap: 4px; }
+    .seg-ck-r-txt { flex-basis: calc(100% - 30px); white-space: normal; }
 }

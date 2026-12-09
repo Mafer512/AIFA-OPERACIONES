@@ -91,6 +91,9 @@ function fakeSupabase(db, opciones) {
 }
 
 const esperar = async (veces = 8) => { for (let i = 0; i < veces; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 
 let rol = 'admin';
 let sesion = { user: { email: 'isaac.lopez@aifa.operaciones', user_metadata: {} } };
@@ -323,6 +326,7 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
     expect(document.getElementById('seg-ck-nueva-ini').value).toBe(enDias(-3));
     expect(document.getElementById('seg-ck-nueva-fin').value).toBe(enDias(-3));
     // Cada subtarea muestra claramente su Inicio y su Fin, y cuánto dura.
+    abrirSubs();
     const primera = document.querySelector('#seg-ck [data-ck]');
     expect(primera.querySelector('input[data-ck-accion="inicio"]').value).toBe(enDias(-6));
     expect(primera.querySelector('input[data-ck-accion="fin"]').value).toBe(enDias(-5));
@@ -421,6 +425,7 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
 test('al cambiar la fecha de una subtarea de abajo, el cursor se queda en ese campo (no salta arriba)', async () => {
     window.seguimientoModule.abrir('a1');
     await esperar();
+    abrirSubs();
     const campo = () => document.querySelectorAll('#seg-ck .seg-ck-lista [data-ck]')[1].querySelector('input[data-ck-accion="fin"]');
     const antes = campo();
     antes.focus();
@@ -501,6 +506,54 @@ test('en el teléfono: la barra de abajo cambia de vista, «Nueva» abre una tar
     await esperar();
 });
 
+test('con subtareas, arriba va el resumen, el cronograma y cada subtarea en un renglón; los datos quedan plegados', async () => {
+    window.seguimientoModule.abrir('a1');
+    await esperar();
+    const cuerpo = document.querySelector('#seg-drawer .seg-dr-body');
+    const orden = [...cuerpo.children].map(x => x.className.split(' ')[0]);
+    expect(orden.indexOf('seg-resumen')).toBeLessThan(orden.indexOf('seg-sec'));
+    if (process.env.SEG_DUMP) require('fs').writeFileSync(process.env.SEG_DUMP, document.getElementById('seg-drawer').outerHTML);
+    // Resumen: responsable, fecha límite, estatus, prioridad y avance.
+    const res = cuerpo.querySelector('.seg-resumen');
+    expect(res.textContent).toContain('Fecha límite');
+    expect(res.textContent).toContain('0 de 2');
+    // Los datos de la tarea, plegados: no se ven los pasos hasta abrirlos.
+    expect(cuerpo.querySelector('.seg-paso')).toBeNull();
+    const datos = cuerpo.querySelector('[data-dr="datos"]');
+    expect(datos.getAttribute('aria-expanded')).toBe('false');
+    // Cada subtarea, un renglón con su nombre, su tramo y sus días.
+    const filas = [...cuerpo.querySelectorAll('#seg-ck .seg-ck-item')];
+    expect(filas.every(f => f.classList.contains('is-compacta'))).toBe(true);
+    expect(filas[0].querySelector('.seg-ck-r-txt').textContent).toBe('Levantamiento en sitio');
+    expect(filas[0].querySelector('.seg-ck-dur').textContent).toContain('2 días');
+    expect(filas[0].querySelector('input[data-ck-accion="inicio"]')).toBeNull();
+    // Clic: se abre para editarla; la flecha la vuelve a cerrar.
+    filas[0].querySelector('[data-ck-accion="expandir"]').click();
+    await esperar(2);
+    const abierta = () => document.querySelector('#seg-ck .seg-ck-item:not(.is-compacta)');
+    expect(abierta().querySelector('input[data-ck-accion="inicio"]')).not.toBeNull();
+    abierta().querySelector('[data-ck-accion="contraer"]').click();
+    await esperar(2);
+    expect(abierta()).toBeNull();
+    // Palomear desde el renglón cuenta en el avance del resumen.
+    const caja = document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]');
+    caja.checked = true;
+    caja.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    expect(document.querySelector('#seg-drawer .seg-resumen').textContent).toContain('1 de 2');
+    caja.checked = false;
+    document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]').checked = false;
+    document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]').dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    // «Fecha límite» del resumen abre los datos y lleva a ese campo.
+    document.querySelector('#seg-drawer .seg-resumen [data-ir="fecha_limite"]').click();
+    await esperar(2);
+    expect(document.querySelectorAll('#seg-drawer .seg-paso')).toHaveLength(4);
+    expect(document.querySelector('#seg-drawer [data-dr="datos"]').getAttribute('aria-expanded')).toBe('true');
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
 test('el plan de subtareas muestra cada una con su nombre y tramo, los días sin subtarea, y lleva a la tarea en el Cronograma', async () => {
     window.seguimientoModule.abrir('a1');
     await esperar();
@@ -517,7 +570,9 @@ test('el plan de subtareas muestra cada una con su nombre y tramo, los días sin
     const destino = document.querySelector('#seg-ck .seg-ck-lista [data-ck] + [data-ck]');
     expect(destino.classList.contains('is-nueva')).toBe(true);
     // «Cronograma» abre la vista con sólo esta tarea, de principio a fin.
-    plan.querySelector('[data-ck-accion="ver-cronograma"]').click();
+    // El renglón elegido se abrió para editarlo (el panel de subtareas se repintó).
+    expect(destino.querySelector('input[data-ck-accion="texto"]').value).toBe('Instalar soporte');
+    document.querySelector('#seg-ck .seg-ck-plan [data-ck-accion="ver-cronograma"]').click();
     await esperar();
     expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(false);
     expect(document.querySelector('#seg-body .seg-gantt-foco').textContent).toContain('SEG-0001');
@@ -573,6 +628,7 @@ test('crear desde el panel exige subdirección', async () => {
 test('repetir con un tiempo personalizado: cada 18 meses', async () => {
     window.seguimientoModule.abrir('a1');
     await esperar();
+    verDatos();
     document.querySelector('#seg-drawer [data-dr="recurrencia"]').click();
     [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Personalizado')).click();
     expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(true);
@@ -845,6 +901,8 @@ test('subtareas ágiles: Enter guarda, pegar una lista agrega una por renglón y
     // Cambiar el nombre de una subtarea se guarda al escribir, sin esperar a salir del campo.
     window.seguimientoModule.abrir('a2');
     await esperar();
+    abrirSubs();
+    await esperar();   // que el foco de «abrir» no se cruce con el de la prueba
     const txt = document.querySelector('#seg-ck [data-ck] input[data-ck-accion="texto"]');
     txt.focus();
     txt.value = 'Pago de derechos (ya con referencia)';

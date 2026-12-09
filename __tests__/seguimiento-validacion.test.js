@@ -113,6 +113,9 @@ function fakeSupabase(db, opciones) {
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 const tarea = o => Object.assign({ folio: 1, tipo: 'orden', estatus: 'pendiente', prioridad: 'normal', aviso_dias: 7, recurrencia: 'ninguna',
     checklist: [], evidencias: [], etiquetas: [], subdireccion: 'SSO', entregada_en: null, entregada_por: null, validada_en: null, validada_por: null }, o);
 
@@ -210,6 +213,7 @@ describe('un editor entrega; el Director valida', () => {
     });
 
     test('en cada subtarea anota cómo se hizo', async () => {
+        abrirSubs();
         const item = () => document.querySelector('#seg-ck [data-ck="s1"]');
         item().querySelector('[data-ck-accion="obs-abrir"]').click();
         await esperar(2);

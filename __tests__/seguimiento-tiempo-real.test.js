@@ -62,16 +62,18 @@ function fakeSupabase(db) {
             return api;
         },
         channel(nombre) {
-            const ch = { nombre, oyentes: [], on(tipo, cfg, fn) { ch.oyentes.push({ cfg, fn }); return ch; }, subscribe() { ch.suscrito = true; return ch; } };
+            const ch = { nombre, oyentes: [], on(tipo, cfg, fn) { ch.oyentes.push({ cfg, fn }); return ch; }, subscribe(cb) { ch.suscrito = true; ch.cb = cb; return ch; } };
             canales.push(ch);
             return ch;
         },
-        removeChannel() {},
+        removeChannel(ch) { ch.quitado = true; },
         auth: { onAuthStateChange() {}, getSession: async () => ({ data: { session: { user: { id: 'u-isaac', email: 'isaac.lopez@aifa.operaciones', user_metadata: {} } } } }) },
         storage: { from() { return {}; } },
     };
-    // Manda un cambio como lo haría Realtime.
-    cliente.emitir = (tabla, payload) => canales.forEach(ch => ch.oyentes.filter(o => o.cfg.table === tabla).forEach(o => o.fn(payload)));
+    // Manda un cambio como lo haría Realtime (sólo por los canales vivos).
+    cliente.emitir = (tabla, payload) => canales.filter(ch => !ch.quitado).forEach(ch => ch.oyentes.filter(o => o.cfg.table === tabla).forEach(o => o.fn(payload)));
+    // Avisa el estado de los canales vivos (SUBSCRIBED, CHANNEL_ERROR…).
+    cliente.estado = (status, tabla) => canales.filter(ch => !ch.quitado && (!tabla || ch.oyentes.some(o => o.cfg.table === tabla))).forEach(ch => ch.cb && ch.cb(status));
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
@@ -106,14 +108,20 @@ describe('en la página', () => {
         await esperar();
         document.getElementById('seguimiento-section').classList.add('active');
         await esperar();
+        sb.estado('SUBSCRIBED');
+        await esperar(2);
     });
     const fila = id => document.querySelector('#seg-body .seg-row[data-id="' + id + '"]');
 
-    test('se suscribe a los cambios de las tareas y a sus propios avisos', () => {
-        const ch = sb.canales[0];
-        expect(ch.suscrito).toBe(true);
-        expect(ch.oyentes.map(o => o.cfg.table)).toEqual(['seguimiento_tareas', 'seguimiento_notificaciones']);
-        expect(ch.oyentes[1].cfg.filter).toBe('user_id=eq.u-isaac');
+    test('un canal por tabla (si uno falla no tumba al otro) y «En vivo» a la vista', () => {
+        const vivos = sb.canales.filter(ch => !ch.quitado);
+        expect(vivos.map(ch => ch.oyentes[0].cfg.table).sort()).toEqual(['seguimiento_notificaciones', 'seguimiento_tareas']);
+        expect(vivos.every(ch => ch.suscrito)).toBe(true);
+        expect(vivos.find(ch => ch.oyentes[0].cfg.table === 'seguimiento_notificaciones').oyentes[0].cfg.filter).toBe('user_id=eq.u-isaac');
+        const ev = document.getElementById('seg-envivo');
+        expect(ev.hidden).toBe(false);
+        expect(ev.classList.contains('is-vivo')).toBe(true);
+        expect(ev.textContent).toBe('En vivo');
     });
 
     test('lo que cambia otra persona se ve al momento, sin recargar', async () => {
@@ -177,5 +185,39 @@ describe('en la página', () => {
         await esperar(2);
         expect(b.querySelector('.seg-campana-n').hidden).toBe(true);
         expect(sb.rpcs.some(([n, a]) => n === 'seguimiento_notif_leer' && a.p_ids === null)).toBe(true);
+    });
+
+    test('si el canal se cae: «Conectando…», se reabre con otro nombre y, al volver, se relee lo que pasó mientras', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        try {
+            const antes = sb.canales.length;
+            sb.estado('CHANNEL_ERROR', 'seguimiento_tareas');
+            expect(document.getElementById('seg-envivo').textContent).toBe('Conectando…');
+            // Mientras estaba caído, otra persona entregó una tarea (no llegó por el canal).
+            db.seguimiento_tareas.find(t => t.id === 't2').estatus = 'por_validar';
+            db.seguimiento_tareas.find(t => t.id === 't2').actualizado_en = '2026-12-09T12:00:00Z';
+            await jest.advanceTimersByTimeAsync(2100);   // primer reintento a los 2 s
+            const nuevo = sb.canales[sb.canales.length - 1];
+            expect(sb.canales.length).toBe(antes + 1);
+            expect(nuevo.nombre).not.toBe(sb.canales[antes - 1].nombre);
+            nuevo.cb('SUBSCRIBED');
+            await jest.advanceTimersByTimeAsync(3000);
+        } finally { jest.useRealTimers(); }
+        await esperar(4);
+        expect(document.getElementById('seg-envivo').textContent).toBe('En vivo');
+        expect(fila('t2').classList.contains('is-por_validar')).toBe(true);
+    });
+
+    test('al volver a la app (el teléfono suspende la conexión) se relee todo y salen los avisos que llegaron', async () => {
+        db.seguimiento_tareas.find(t => t.id === 't1').titulo = 'Inspección de pista (actualizada)';
+        db.seguimiento_tareas.find(t => t.id === 't1').actualizado_en = '2026-12-09T13:00:00Z';
+        db.seguimiento_notificaciones.unshift({ id: 9, user_id: 'u-isaac', tipo: 'entrega', tarea_id: 't2', folio: 'SSO-002', titulo: '📦 SSO-002 · lista para validar', cuerpo: 'Luis García informa que ya se le dio cumplimiento.', creado_en: new Date().toISOString(), leida_en: null });
+        // Volver a la ventana (en el teléfono, también «visibilitychange» y «pageshow»).
+        window.dispatchEvent(new Event('focus'));
+        await new Promise(r => setTimeout(r, 3000));   // si hubo otra relectura hace poco, ésta se hace al cumplirse 2.5 s
+        await esperar(10);
+        expect(fila('t1').textContent).toContain('Inspección de pista (actualizada)');
+        expect(document.querySelector('#seg-avisos-vivos').textContent).toContain('SSO-002 · lista para validar');
+        expect(document.getElementById('seg-campana').classList.contains('is-timbre')).toBe(true);
     });
 });

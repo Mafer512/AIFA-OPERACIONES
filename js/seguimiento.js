@@ -293,7 +293,8 @@
                 '<div class="seg-logo"><i class="fas fa-list-check"></i></div>' +
                 '<div>' +
                   '<div class="seg-crumb"><span>Dirección de Operación</span><i class="fas fa-chevron-right" style="font-size:.55rem"></i>' +
-                  '<span class="seg-crumb-tag">Seguimiento</span><span class="seg-crumb-hoy" id="seg-hoy">' + esc(textoHoy()) + '</span></div>' +
+                  '<span class="seg-crumb-tag">Seguimiento</span><span class="seg-crumb-hoy" id="seg-hoy">' + esc(textoHoy()) + '</span>' +
+                    '<span class="seg-envivo" id="seg-envivo" hidden aria-live="polite"></span></div>' +
                   '<h2>Seguimiento de órdenes y pendientes</h2>' +
                 '</div>' +
               '</div>' +
@@ -481,6 +482,7 @@
         }
         renderTodo();
         pintarBotonAvisos();
+        pintarEnVivo();
         abrirTareaPendiente();
         if (state.abrirAvisos) {
             state.abrirAvisos = false;
@@ -1189,25 +1191,166 @@
        se ve al momento, sin recargar. Cada quien recibe sólo lo que la base le
        deja ver (su área).
        ========================================================================== */
+    /*
+     * Cada tabla en su propio canal (si uno falla no se lleva al otro), con
+     * nombre nuevo en cada apertura (supabase-js devuelve el canal que ya
+     * exista con ese nombre, aunque esté muerto). Si el canal se cae, se
+     * reabre solo; y como lo que pasó durante el corte no se repite, al
+     * recuperarlo, al volver a la app (el teléfono suspende la conexión en
+     * segundo plano) o al regresar la red, se relee todo. Si aun así el canal
+     * no está arriba, cada 30 s se relee mientras la app está a la vista.
+     */
+    const rt = { canales: {}, estado: {}, intentos: {}, timers: {}, n: 0, ultimoSync: 0, ultimaSeguridad: Date.now(), escuchando: false };
+    const RT_CLAVES = ['tareas', 'avisos'];
+
     function conectarTiempoReal() {
-        if (state.rt || state.rtConectando) return;
-        state.rtConectando = true;
-        sb().then(c => {
-            state.rtConectando = false;
-            if (!c || typeof c.channel !== 'function' || state.rt || !state.rol) return;
-            const ch = c.channel('seg-tareas');
-            ch.on('postgres_changes', { event: '*', schema: 'public', table: 'seguimiento_tareas' }, cambioRemoto);
-            if (state.sesion.uid) {
-                ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'seguimiento_notificaciones', filter: 'user_id=eq.' + state.sesion.uid }, p => avisoNuevo(p && p.new));
-            }
-            ch.subscribe();
-            state.rt = { c, ch };
-        }).catch(() => { state.rtConectando = false; });
+        if (state.rtActivo) return;
+        state.rtActivo = true;
+        RT_CLAVES.forEach(k => { rt.intentos[k] = 0; abrirCanalRT(k); });
+        if (!rt.escuchando) {
+            rt.escuchando = true;
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') alVolverRT(); });
+            window.addEventListener('online', alVolverRT);
+            window.addEventListener('focus', alVolverRT);
+            window.addEventListener('pageshow', alVolverRT);
+            setInterval(sondeoRT, 30 * 1000);
+        }
     }
+
     function desconectarTiempoReal() {
-        const rt = state.rt;
-        state.rt = null;
-        if (rt) { try { rt.c.removeChannel(rt.ch); } catch (_) { /* nada */ } }
+        state.rtActivo = false;
+        RT_CLAVES.forEach(k => { clearTimeout(rt.timers[k]); rt.timers[k] = null; cerrarCanalRT(k); rt.estado[k] = null; });
+        pintarEnVivo();
+    }
+
+    function cerrarCanalRT(clave) {
+        const v = rt.canales[clave];
+        rt.canales[clave] = null;
+        if (v) { try { Promise.resolve(v.c.removeChannel(v.ch)).catch(() => {}); } catch (_) { /* ya estaba muerto */ } }
+    }
+
+    async function abrirCanalRT(clave) {
+        if (!state.rtActivo) return;
+        const c = await sb().catch(() => null);
+        if (!c || typeof c.channel !== 'function' || !state.rtActivo) return;
+        if (clave === 'avisos' && !state.sesion.uid) return;
+        cerrarCanalRT(clave);
+        rt.n++;
+        const ch = c.channel('seg-' + clave + '-' + rt.n + '-' + Date.now().toString(36));
+        if (clave === 'tareas') ch.on('postgres_changes', { event: '*', schema: 'public', table: 'seguimiento_tareas' }, cambioRemoto);
+        else ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'seguimiento_notificaciones', filter: 'user_id=eq.' + state.sesion.uid }, p => avisoNuevo(p && p.new));
+        rt.canales[clave] = { c, ch };
+        rt.estado[clave] = 'conectando';
+        pintarEnVivo();
+        ch.subscribe(status => {
+            const v = rt.canales[clave];
+            if (!v || v.ch !== ch) return;   // un canal ya retirado sigue avisando: no cuenta
+            const huboCorte = rt.estado[clave] === 'caido' || rt.intentos[clave] > 0;
+            if (status === 'SUBSCRIBED') {
+                rt.estado[clave] = 'vivo';
+                rt.intentos[clave] = 0;
+                pintarEnVivo();
+                // Lo que pasó mientras estaba caído no va a llegar: se relee.
+                if (huboCorte) resincronizarRT(clave === 'tareas' ? 'tareas' : 'avisos');
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                console.info('[Seguimiento] Tiempo real (' + clave + '): ' + status + '; se vuelve a conectar.');
+                rt.estado[clave] = 'caido';
+                pintarEnVivo();
+                programarReintentoRT(clave);
+            }
+        });
+    }
+
+    function programarReintentoRT(clave) {
+        if (rt.timers[clave] || !state.rtActivo) return;
+        // Con muchos intentos seguidos se espera a que la app vuelva a estar a la vista o regrese la red.
+        if (rt.intentos[clave] >= 10) return;
+        const espera = Math.min(2000 * Math.pow(2, rt.intentos[clave]), 30000);
+        rt.intentos[clave]++;
+        rt.timers[clave] = setTimeout(() => { rt.timers[clave] = null; abrirCanalRT(clave); }, espera);
+    }
+
+    /** Volvió a la app, a la ventana o regresó la red: se reconecta lo caído y se relee. */
+    let tVolver = 0;
+    function alVolverRT() {
+        if (!state.rtActivo) return;
+        clearTimeout(tVolver);
+        tVolver = setTimeout(() => {
+            RT_CLAVES.forEach(k => {
+                if (rt.estado[k] !== 'vivo') { clearTimeout(rt.timers[k]); rt.timers[k] = null; rt.intentos[k] = 0; abrirCanalRT(k); }
+            });
+            resincronizarRT('todo');
+        }, 300);
+    }
+
+    /** Respaldo: si el canal no está arriba, se relee cada 30 s; aunque lo esté, cada 5 min. */
+    function sondeoRT() {
+        if (!state.rtActivo || document.visibilityState !== 'visible') return;
+        const caido = RT_CLAVES.some(k => rt.estado[k] !== 'vivo');
+        if (caido) {
+            RT_CLAVES.forEach(k => { if (rt.estado[k] === 'caido' && !rt.timers[k]) { rt.intentos[k] = 0; abrirCanalRT(k); } });
+            resincronizarRT('todo');
+        } else if (Date.now() - rt.ultimaSeguridad > 5 * 60 * 1000) {
+            rt.ultimaSeguridad = Date.now();
+            resincronizarRT('todo');
+        }
+    }
+
+    /** Relee de la base las tareas (si están a la vista) y los avisos. */
+    let rtSync = null;
+    let rtPendiente = null;
+    function resincronizarRT(que) {
+        // No más de una relectura cada 2.5 s: lo que se pida antes no se pierde, se hace al cumplirse
+        // (y si el reloj del equipo se movió hacia atrás, no se traba).
+        const ahora = Date.now();
+        if (rtSync || (ahora >= rt.ultimoSync && ahora - rt.ultimoSync < 2500)) {
+            const junta = rtPendiente && rtPendiente.que !== que ? 'todo' : que;
+            if (rtPendiente) clearTimeout(rtPendiente.timer);
+            const falta = rtSync ? 2500 : Math.max(50, 2500 - (ahora - rt.ultimoSync));
+            rtPendiente = { que: junta, timer: setTimeout(() => { const q = rtPendiente && rtPendiente.que; rtPendiente = null; if (q) resincronizarRT(q); }, falta) };
+            return rtSync || Promise.resolve();
+        }
+        rt.ultimoSync = ahora;
+        rtSync = (async () => {
+            const c = await sb().catch(() => null);
+            if (!c) return;
+            if (que !== 'avisos' && state.cargado) {
+                const { data, error } = await c.from('seguimiento_tareas').select('*')
+                    .order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000);
+                if (!error && Array.isArray(data)) {
+                    const porId = new Map(state.tareas.map(t => [t.id, t]));
+                    const nuevas = data.filter(x => enMiArea(x.subdireccion, x.gerencia)).map(x => {
+                        const t = porId.get(x.id);
+                        // Se conserva el mismo objeto: el panel abierto lo sigue usando.
+                        if (t) { Object.assign(t, x); return alCargo(t); }
+                        return alCargo(Object.assign({}, x));
+                    });
+                    const ids = new Set(nuevas.map(t => t.id));
+                    if (state.dr && state.dr.modo === 'editar' && !ids.has(state.dr.id)) { cerrarDrawer(true); toast('Esa tarea ya no está o ya no es de tu área.', 'info'); }
+                    state.tareas = nuevas;
+                    renderPronto();
+                    if (state.dr && state.dr.id) pintarDrawerSi(state.dr.id);
+                }
+            }
+            if (que !== 'tareas' && campana.cargada) await cargarCampana(true);
+            if (enInicio()) actualizarMandoPronto();
+        })().catch(e => console.info('[Seguimiento] No se pudo releer:', errTxt(e)))
+            .finally(() => { rtSync = null; });
+        return rtSync;
+    }
+
+    /** «En vivo» junto a la fecha: verde si llegan los cambios al momento. */
+    function pintarEnVivo() {
+        const el = $('seg-envivo');
+        if (!el) return;
+        const vivo = state.rtActivo && RT_CLAVES.every(k => rt.estado[k] === 'vivo');
+        const conectando = state.rtActivo && !vivo;
+        el.hidden = !state.rtActivo;
+        el.className = 'seg-envivo' + (vivo ? ' is-vivo' : conectando ? ' is-conectando' : '');
+        el.textContent = vivo ? 'En vivo' : 'Conectando…';
+        // Globo propio del módulo (no el title del navegador).
+        el.dataset.tip = vivo ? 'En vivo' : 'Reconectando';
+        el.dataset.tipSub = vivo ? 'Lo que cambian los demás aparece al momento, sin recargar.' : 'Mientras tanto, la lista se actualiza cada 30 segundos.';
     }
 
     /** Llega un cambio de otra persona (o el eco del propio). */
@@ -1296,7 +1439,10 @@
         return b;
     }
 
-    async function iniciarCampana() {
+    async function iniciarCampana() { return cargarCampana(false); }
+
+    /** Lee los avisos; con «avisar», los que no se habían visto salen como tarjeta y suena la campanita. */
+    async function cargarCampana(avisar) {
         const b = asegurarCampana();
         if (!b) return;
         const c = await sb();
@@ -1304,15 +1450,20 @@
         const { data, error } = await c.from('seguimiento_notificaciones').select('*').order('creado_en', { ascending: false }).limit(40);
         if (error) {
             // Sin db/seguimiento_notificaciones.sql la campanita no aparece.
-            campana.sinTabla = true;
-            b.hidden = true;
+            if (!campana.cargada) { campana.sinTabla = true; b.hidden = true; }
             return;
         }
+        const conocidas = new Set(campana.lista.map(n => n.id));
+        const nuevas = avisar && campana.cargada ? (data || []).filter(n => !conocidas.has(n.id) && !n.leida_en) : [];
         campana.sinTabla = false;
         campana.lista = data || [];
         campana.cargada = true;
         b.hidden = false;
         pintarCampana();
+        if (nuevas.length) {
+            b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre');
+            nuevas.slice(0, 3).reverse().forEach(mostrarTarjetaAviso);
+        }
     }
 
     function apagarCampana() {
@@ -2961,7 +3112,8 @@
         if (!buscar(id)) return;
         flushTextos();
         cerrarMenu();
-        state.dr = { modo: 'editar', id, tab: o.tab || 'comentarios', comentarios: null, actividad: null };
+        state.dr = { modo: 'editar', id, tab: o.tab || 'comentarios', comentarios: null, actividad: null,
+            subsArriba: (buscar(id).checklist || []).length > 0, datos: false, ckEditar: [] };
         pintarDrawer();
         mostrarDrawer(true);
         cargarComentarios(id);
@@ -3305,6 +3457,43 @@
                 { opc: true });
     }
 
+    /* La tarea de un vistazo, arriba de sus subtareas: quién, para cuándo,
+       cómo va y qué tan urgente. Estatus y prioridad se cambian aquí mismo;
+       responsable y fecha abren los datos de la tarea en su campo. */
+    function htmlResumenTarea(t, ed) {
+        const h = hoy();
+        const est = C.EST[t.estatus] || C.ESTATUS[0];
+        const prio = C.PRIO[t.prioridad] || C.PRIO.normal;
+        const ck = C.avanceChecklist(t);
+        const sit = C.situacion(t, h);
+        const abierta = C.estaAbierta(t);
+        const otros = otrosDe(t).length;
+        const ficha = (attrs, ico, lbl, valor, sub, clase) =>
+            '<button type="button" class="seg-res-t' + (clase ? ' ' + clase : '') + '"' + attrs + '>' +
+              '<span class="seg-res-l"><i class="fas fa-' + ico + '"></i>' + lbl + '</span>' +
+              '<span class="seg-res-v">' + valor + '</span>' +
+              (sub ? '<small>' + sub + '</small>' : '') + '</button>';
+        const limite = t.fecha_limite
+            ? ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', esc(C.fechaCorta(t.fecha_limite)),
+                abierta ? esc((sit === 'vencida' ? 'Venció ' : 'Vence ') + C.relativo(t.fecha_limite, h)) : '', abierta ? 'is-' + sit : '')
+            : ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', 'Sin fecha', ed ? 'Clic para ponerla' : '', 'is-vacio');
+        return '<div class="seg-resumen" role="group" aria-label="Resumen de la tarea">' +
+            ficha(' data-dr="ver-datos" data-ir="responsable"', 'user', otros ? 'Responsables' : 'Responsable',
+                t.responsable ? avataresT(t) + '<span class="seg-res-nom">' + esc(t.responsable) + '</span>' : 'Sin responsable',
+                t.responsable_nombre ? esc(t.responsable_nombre) + (otros ? ' · +' + otros : '') : otros ? 'y ' + plural(otros, 'persona más', 'personas más') : '',
+                t.responsable ? '' : 'is-vacio') +
+            limite +
+            ficha(' data-dr="estatus"' + (ed ? '' : ' disabled'), 'circle-half-stroke', 'Estatus',
+                '<span class="seg-sw-dot" style="--c:' + est.color + '"></span>' + esc(est.nombre), '') +
+            ficha(' data-dr="prioridad"' + (ed ? '' : ' disabled'), 'flag', 'Prioridad',
+                '<i class="fas fa-flag" style="color:' + prio.color + '"></i>' + esc(prio.nombre), '') +
+            '<div class="seg-res-t is-avance">' +
+              '<span class="seg-res-l"><i class="fas fa-list-check"></i>Avance</span>' +
+              '<span class="seg-res-v">' + ck.hechos + ' de ' + ck.total + ' <small>' + (ck.total === 1 ? 'subtarea' : 'subtareas') + '</small></span>' +
+              '<span class="seg-res-bar"><span style="width:' + ck.pct + '%"></span></span></div>' +
+            '</div>';
+    }
+
     /** En el detalle: palomear que ya se hizo, grande y a la vista. */
     function htmlBarraHecho(t, ed) {
         if (t.estatus === 'completada') {
@@ -3452,12 +3641,25 @@
                 '<input type="text" class="seg-ctl" data-campo="etiquetas" placeholder="Separadas por coma, ej. IFT, licencias" value="' + esc((t.etiquetas || []).join(', ')) + '" maxlength="300"' + dis + '>',
                 { opc: true, full: true });
 
+        // Con subtareas, lo primero que se ve es su cronograma y la lista
+        // compacta; los datos de la tarea quedan plegados (se abren con un clic).
+        // Se decide al abrir la tarea, para que el panel no brinque al agregar
+        // o quitar subtareas.
+        const subsArriba = !creando && Boolean(dr.subsArriba);
+        const verDatos = !subsArriba || Boolean(dr.datos);
+        const pasos = creando ? '' :
+            paso(1, '¿Qué hay que hacer?', paso1) +
+            paso(2, '¿A quién le toca?', paso2) +
+            paso(3, '¿Para cuándo?', paso3) +
+            paso(4, 'Seguimiento', paso4);
+        const secSubtareas = '<div class="seg-sec seg-sec-subtareas"><div class="seg-sec-h">' + htmlCabeceraSubtareas(t) + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>';
+
         // Si se repinta la misma tarea, se conserva el desplazamiento.
         const pintada = dr.id || 'nueva';
         const cuerpoAntes = el.querySelector('.seg-dr-body');
         const arriba = cuerpoAntes && el.dataset.pintada === pintada ? cuerpoAntes.scrollTop : 0;
-        // Nueva tarea: el formulario ocupa toda la pantalla.
-        el.classList.toggle('is-completo', creando);
+        // Nueva o ya creada, la tarea se abre a pantalla completa.
+        el.classList.add('is-completo');
         el.innerHTML =
             '<div class="seg-dr-head">' +
               '<span class="seg-dr-folio">' + (creando ? 'Nueva tarea' : C.folio(t)) + '</span>' +
@@ -3476,12 +3678,15 @@
                     '<small>' + esc(resumenDetalles(t, dr)) + '</small></span></button>' +
                   (dr.detalles ? '<div class="seg-q-det"><div class="seg-campos seg-q-campos">' + htmlDetallesAlta(t, dis) + '</div>' : '')
                 : tituloCtl + htmlBarraHecho(t, ed) +
-                  paso(1, '¿Qué hay que hacer?', paso1) +
-                  paso(2, '¿A quién le toca?', paso2) +
-                  paso(3, '¿Para cuándo?', paso3) +
-                  paso(4, 'Seguimiento', paso4)) +
+                  (subsArriba
+                    ? htmlResumenTarea(t, ed) + secSubtareas +
+                      '<button type="button" class="seg-q-mas seg-datos-btn' + (verDatos ? ' is-open' : '') + '" data-dr="datos" aria-expanded="' + (verDatos ? 'true' : 'false') + '">' +
+                        '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (verDatos ? 'Ocultar los datos de la tarea' : 'Ver y editar los datos de la tarea') + '</b>' +
+                        '<small>Descripción, área, responsables, fechas, repetición, estatus y referencia.</small></span></button>' +
+                      (verDatos ? '<div class="seg-q-det seg-datos">' + pasos + '</div>' : '')
+                    : pasos)) +
               (creando && !dr.detalles ? '' :
-              '<div class="seg-sec"><div class="seg-sec-h">' + htmlCabeceraSubtareas(t) + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>' +
+              (subsArriba ? '' : secSubtareas) +
               '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-paperclip"></i>Evidencias <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (evid.length || '') + '</span></div>' +
                 '<div id="seg-evid">' + (creando ? htmlEvidenciasPendientes() : htmlEvidencias(t, ed)) + '</div></div>') +
               (creando && dr.detalles ? '</div>' : '') +
@@ -3646,18 +3851,40 @@
         const dr = state.dr || {};
         const bor = dr.ckBorrador || {};
         const conFechas = Boolean(dr.ckFechas);
+        const compactas = dr.modo === 'editar';
+        const abiertas = dr.ckEditar || [];
+        const h = hoy();
         const filas = items.map((i, k) => {
             const fuera = C.subtareaFueraDePeriodo(i, t);
             const dur = C.diasSubtarea(i);
             const etiqueta = i.fecha
                 ? '<span class="seg-ck-dur' + (fuera ? ' is-fuera' : '') + '">' + (fuera ? '<i class="fas fa-triangle-exclamation"></i>Fuera del periodo · ' : '') + textoDias(dur) + '</span>'
                 : '<span class="seg-ck-dur is-sin">Sin fecha</span>';
-            return '<div class="seg-ck-item' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + '" data-ck="' + esc(i.id) + '">' +
-                '<div class="seg-ck-fila">' +
-                  '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed ? '' : ' disabled') + '>' +
-                  '<span class="seg-ck-num">' + (k + 1) + '</span>' +
+            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed ? '' : ' disabled') + '>' +
+                '<span class="seg-ck-num">' + (k + 1) + '</span>';
+            // En una tarea ya creada, cada subtarea es un renglón: nombre, fechas y
+            // días. Con un clic se abre para editarla (fechas, observaciones, archivos).
+            if (compactas && !abiertas.includes(i.id)) {
+                const nArch = (i.archivos || []).length;
+                const conObs = String(i.obs || '').trim();
+                const atrasada = !i.hecho && i.fecha && i.fecha < h;
+                return '<div class="seg-ck-item is-compacta' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + (atrasada ? ' is-atrasada' : '') + '" data-ck="' + esc(i.id) + '">' +
+                    '<div class="seg-ck-fila">' + marcar +
+                      '<button type="button" class="seg-ck-resumen" data-ck-accion="expandir" aria-expanded="false"' +
+                        tip(ed ? 'Abrir para editar' : 'Ver el detalle', ed ? 'Nombre, fechas, observaciones y archivos.' : 'Fechas, observaciones y archivos.', { ico: ed ? 'pen' : 'eye' }) + '>' +
+                        '<span class="seg-ck-r-txt">' + esc(i.texto) + '</span>' +
+                        (conObs || nArch ? '<span class="seg-ck-r-obs"><i class="fas fa-' + (nArch ? 'paperclip' : 'comment-dots') + '"></i>' + (nArch || '') + '</span>' : '') +
+                        (i.fecha ? '<span class="seg-ck-r-fecha">' + (atrasada ? '<i class="fas fa-triangle-exclamation"></i>' : '') + esc(rangoSubtarea(i)) + '</span>' : '') +
+                        etiqueta +
+                        '<i class="fas fa-chevron-down seg-ck-r-chev" aria-hidden="true"></i>' +
+                      '</button>' +
+                    '</div></div>';
+            }
+            return '<div class="seg-ck-item' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + (compactas ? ' is-abierta-ed' : '') + '" data-ck="' + esc(i.id) + '">' +
+                '<div class="seg-ck-fila">' + marcar +
                   '<input type="text" value="' + esc(i.texto) + '" data-ck-accion="texto" maxlength="300" aria-label="Subtarea"' + (ed ? '' : ' disabled') + '>' +
                   (ed ? '<button type="button" class="seg-icon-btn" data-ck-accion="borrar"' + tip('Quitar subtarea') + ' aria-label="Quitar subtarea"><i class="fas fa-xmark"></i></button>' : '') +
+                  (compactas ? '<button type="button" class="seg-icon-btn seg-ck-contraer" data-ck-accion="contraer"' + tip('Cerrar', 'Vuelve a dejarla en un renglón.', { ico: 'chevron-up' }) + ' aria-label="Cerrar la subtarea"><i class="fas fa-chevron-up"></i></button>' : '') +
                 '</div>' +
                 (ed ? parFechas(C.inicioSubtarea(i), i.fecha, ' data-ck-accion="inicio" aria-label="Inicio de la subtarea"', ' data-ck-accion="fin" aria-label="Fin de la subtarea"', etiqueta)
                     : '<div class="seg-ck-fechas is-lectura"><i class="far fa-calendar"></i>' + (i.fecha ? esc(rangoSubtarea(i)) + ' · ' + textoDias(dur) : 'Sin fecha') + '</div>') +
@@ -4256,6 +4483,13 @@
 
     /** Desde el plan: lleva a la subtarea en la lista y la ilumina. */
     function irASubtarea(cid) {
+        // En la lista compacta, la subtarea elegida se abre para editarla.
+        const dr = state.dr;
+        if (dr && dr.modo === 'editar' && !(dr.ckEditar || []).includes(cid)) {
+            dr.ckEditar = (dr.ckEditar || []).concat(cid);
+            repintarChecklist();
+            state.ckMovio = true;   // que el repintado no regrese la vista
+        }
         const fila = document.querySelector('#seg-ck .seg-ck-lista [data-ck="' + cssEsc(cid) + '"]');
         if (!fila) return;
         if (typeof fila.scrollIntoView === 'function') fila.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -4298,6 +4532,24 @@
         const cont = $('seg-ck');
         const h = cont && cont.parentElement.querySelector('.seg-sec-h');
         if (h && t) h.innerHTML = htmlCabeceraSubtareas(t);
+        // El avance del resumen va con las subtareas.
+        const res = document.querySelector('#seg-drawer .seg-resumen');
+        if (res && t) res.outerHTML = htmlResumenTarea(t, puedeEditar());
+    }
+
+    /** Abre los datos de la tarea (plegados cuando hay subtareas) y lleva al campo. */
+    function verDatosTarea(campo) {
+        const dr = state.dr;
+        if (!dr) return;
+        if (dr.subsArriba && !dr.datos) { flushTextos(); dr.datos = true; pintarDrawer(); }
+        const sel = campo === 'responsable' ? '#seg-drawer [data-dr="responsable"]'
+            : campo ? '#seg-drawer [data-campo="' + campo + '"]' : '#seg-drawer .seg-datos';
+        const el = document.querySelector(sel);
+        if (!el) return;
+        const visible = (el.closest('.fecha-ddmm') && el.closest('.fecha-ddmm').querySelector('.fecha-ddmm-texto')) || el;
+        state.ckMovio = true;
+        if (typeof visible.scrollIntoView === 'function') visible.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        try { visible.focus({ preventScroll: true }); } catch (_) { /* nada */ }
     }
     function estadoSubtareas(e) {
         if (!state.dr) return;
@@ -5968,6 +6220,7 @@
             if (dupEnVivo) { abrirTarea(dupEnVivo.dataset.dupId); return; }
             const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
                 '[data-ck-accion="con-fechas"], [data-ck-accion="sin-fechas"], [data-ck-accion="ver-cronograma"], [data-ck-ir], ' +
+                '[data-ck-accion="expandir"], [data-ck-accion="contraer"], ' +
                 '[data-ck-accion="obs-abrir"], [data-ck-accion="adjuntar"], [data-ck-accion="archivo-quitar"], [data-ck-file], [data-ev], [data-ev-borrar], [data-coment-borrar]');
             if (!b) return;
             const ckId = b.closest('[data-ck]') && b.closest('[data-ck]').dataset.ck;
@@ -5996,13 +6249,15 @@
                 repintarChecklist(true);
                 return;
             }
-            if (b.dataset.ckAccion === 'ir-fechas') {
-                const campo = document.querySelector('#seg-drawer [data-campo="fecha_inicio"]');
-                const visible = campo && (campo.closest('.fecha-ddmm')?.querySelector('.fecha-ddmm-texto') || campo);
-                if (visible) {
-                    if (typeof visible.scrollIntoView === 'function') visible.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                    visible.focus();
-                }
+            if (b.dataset.ckAccion === 'ir-fechas') { verDatosTarea('fecha_inicio'); return; }
+            if (b.dataset.ckAccion === 'expandir' || b.dataset.ckAccion === 'contraer') {
+                const dr = state.dr;
+                const abiertas = (dr.ckEditar || []).filter(x => x !== ckId);
+                dr.ckEditar = b.dataset.ckAccion === 'expandir' ? abiertas.concat(ckId) : abiertas;
+                repintarChecklist();
+                const fila = document.querySelector('#seg-ck [data-ck="' + cssEsc(ckId) + '"]');
+                const ir = fila && fila.querySelector(b.dataset.ckAccion === 'expandir' ? 'input[data-ck-accion="texto"]' : '.seg-ck-resumen');
+                if (ir) setTimeout(() => { try { ir.focus({ preventScroll: true }); } catch (_) { /* nada */ } }, 0);
                 return;
             }
             if (b.dataset.ckAccion === 'repartir') {
@@ -6306,6 +6561,8 @@
             case 'q-prio': return cambiarDesdePanel({ prioridad: el.dataset.v });
             case 'q-clase': return cambiarDesdePanel({ clase: el.dataset.v });
             case 'detalles': dr.detalles = !dr.detalles; pintarDrawer(); return;
+            case 'datos': flushTextos(); dr.datos = !dr.datos; pintarDrawer(); return;
+            case 'ver-datos': return verDatosTarea(el.dataset.ir);
             case 'pista-ok': state.guiaOculta = true; guardarPrefs(); pintarDrawer(); return;
             case 'whatsapp': return recordar(t.id, el);
             case 'estatus': return menuEstatus(el, t, v => cambiarDesdePanel({ estatus: v }));
