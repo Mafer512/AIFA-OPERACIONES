@@ -420,7 +420,8 @@ app.use(express.static(ROOT, {
   setHeaders(res, filePath) {
     // sw.js (el que muestra los avisos en el teléfono) no lleva ?v=: con 30 días de
     // caché, la red del hosting entrega el viejo y los teléfonos no se actualizan.
-    if (filePath.endsWith('.html') || path.basename(filePath) === 'sw.js') {
+    // Igual la app de Android (descargas/): siempre se baja la última versión.
+    if (filePath.endsWith('.html') || path.basename(filePath) === 'sw.js' || /[\\/]descargas[\\/]/.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache');
     }
     // Íconos de la app: la red del hosting los convierte a WebP y ya no coinciden con
