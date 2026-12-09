@@ -107,8 +107,52 @@
         ctx.restore();
     }
 
+    function icoPersona(ctx, x, y, s, color) {
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(x, y - s * 0.2, s * 0.22, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(x, y + s * 0.36, s * 0.38, s * 0.26, 0, Math.PI, 0); ctx.fill();
+        ctx.restore();
+    }
+    function icoClip(ctx, x, y, s, color) {
+        ctx.save();
+        ctx.strokeStyle = color; ctx.lineWidth = s * 0.1; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x + s * 0.16, y - s * 0.12);
+        ctx.lineTo(x + s * 0.16, y + s * 0.22);
+        ctx.arc(x, y + s * 0.22, s * 0.16, 0, Math.PI, false);
+        ctx.lineTo(x - s * 0.16, y - s * 0.3);
+        ctx.arc(x - s * 0.04, y - s * 0.3, s * 0.12, Math.PI, 0, false);
+        ctx.lineTo(x + s * 0.08, y + s * 0.16);
+        ctx.stroke();
+        ctx.restore();
+    }
+    const ICONOS = { calendario: icoCalendario, reloj: icoReloj, lugar: icoLugar, persona: icoPersona, clip: icoClip };
+
+    /** Ícono de «por validar»: las siglas del área y una palomita en un sello. */
+    function dibujarIconoValidar(ctx, S, s) {
+        const c = (s && s.color) || '#0a1f44';
+        const g = ctx.createLinearGradient(0, 0, S, S);
+        g.addColorStop(0, mezcla(c, '#ffffff', 0.12));
+        g.addColorStop(1, mezcla(c, '#0b1220', 0.42));
+        ctx.clearRect(0, 0, S, S);
+        redondo(ctx, 0, 0, S, S, S * 0.23); ctx.fillStyle = g; ctx.fill();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+        espaciado(ctx, S * 0.012);
+        ctx.font = `800 ${Math.round(S * 0.14)}px ${FUENTE}`;
+        ctx.globalAlpha = 0.92;
+        ctx.fillText(cabe(ctx, String((s && s.area) || 'AIFA'), S * 0.8), S / 2, S * 0.25);
+        ctx.globalAlpha = 1; espaciado(ctx, 0);
+        // sello con palomita
+        ctx.beginPath(); ctx.arc(S / 2, S * 0.6, S * 0.25, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.fill();
+        ctx.strokeStyle = mezcla(c, '#0b1220', 0.2); ctx.lineWidth = S * 0.055; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(S * 0.39, S * 0.6); ctx.lineTo(S * 0.47, S * 0.68); ctx.lineTo(S * 0.62, S * 0.52); ctx.stroke();
+    }
+
     /* ── Ícono: hoja de calendario ───────────────────────────────────── */
     function dibujarIcono(ctx, S, s) {
+        if (s && s.icono === 'validar') { dibujarIconoValidar(ctx, S, s); return; }
         const c = (s && s.color) || '#0a1f44';
         const f = fechaPartes(s && s.fecha);
         const g = ctx.createLinearGradient(0, 0, S, S);
@@ -171,7 +215,7 @@
         // marca arriba a la izquierda
         ctx.font = `700 ${px(21)}px ${FUENTE}`;
         espaciado(ctx, px(2.4));
-        const marca = 'AIFA · AGENDA DE COMITÉS';
+        const marca = s.marca || 'AIFA · AGENDA DE COMITÉS';
         const wm = ctx.measureText(marca).width + px(36);
         redondo(ctx, px(48), px(40), wm, px(44), px(22)); ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.textAlign = 'left';
@@ -213,11 +257,14 @@
         ctx.restore();
         const f = fechaPartes(s.fecha);
         const oscuro = '#0f172a', tinta = mezcla(c, '#0b1220', 0.15);
-        const bloques = [
-            { ico: icoCalendario, txt: f ? `${f.dow} ${f.dia} ${f.mes}` : 'Fecha por confirmar', ancho: 268 },
-            { ico: icoReloj, txt: s.hora ? `${s.hora} h` : 'Hora por confirmar', ancho: 212 },
-            { ico: icoLugar, txt: s.lugar || 'Lugar por confirmar', ancho: 0 },
-        ];
+        // Otros avisos (Seguimiento) traen sus propios tres datos de abajo.
+        const bloques = Array.isArray(s.bloques) && s.bloques.length
+            ? s.bloques.slice(0, 3).map((b, i, l) => ({ ico: ICONOS[b.ico] || icoCalendario, txt: String(b.txt || ''), ancho: i === l.length - 1 ? 0 : (i === 0 ? 310 : 300) }))
+            : [
+                { ico: icoCalendario, txt: f ? `${f.dow} ${f.dia} ${f.mes}` : 'Fecha por confirmar', ancho: 268 },
+                { ico: icoReloj, txt: s.hora ? `${s.hora} h` : 'Hora por confirmar', ancho: 212 },
+                { ico: icoLugar, txt: s.lugar || 'Lugar por confirmar', ancho: 0 },
+            ];
         let x = px(64);
         const yc = y0 + alto / 2;
         bloques.forEach((b, i) => {

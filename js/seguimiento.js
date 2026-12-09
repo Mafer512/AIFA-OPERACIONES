@@ -300,6 +300,7 @@
               '<div class="seg-head-actions">' +
                 '<button type="button" class="seg-btn" id="seg-btn-guia"' + tip('Guía', 'Cómo organizar tu información y dar de alta una tarea.', { ico: 'book-open' }) + '><i class="fas fa-book-open"></i>Guía</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-resumen"' + tip('Descargar resumen', 'Resumen ejecutivo en PDF o Excel: indicadores, quién hizo qué y cuánto tardó.', { ico: 'download' }) + '><i class="fas fa-download"></i>Descargar resumen</button>' +
+                '<button type="button" class="seg-btn seg-btn-avisos" id="seg-btn-avisos" hidden' + tip('Avisos al teléfono', 'Para que te llegue al teléfono cuando te entreguen una tarea para validar.', { ico: 'bell' }) + '><i class="fas fa-bell"></i>Avisos</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-historial" hidden' + tip('Historial', 'Quién dio de alta, cambió o eliminó cada tarea, y cuándo. Lo registra la base.', { ico: 'clock-rotate-left' }) + '><i class="fas fa-clock-rotate-left"></i>Historial</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-acceso" hidden' + tip('Quién puede ver Seguimiento', 'Agrega o quita cuentas y elige su rol.', { ico: 'user-lock' }) + '><i class="fas fa-user-plus"></i>Acceso</button>' +
                 '<button type="button" class="seg-btn seg-btn-primary" id="seg-btn-nueva"' + tip('Nueva tarea', 'Registra una orden, renovación, certificado o pendiente.', { kbd: 'N', ico: 'plus' }) + '><i class="fas fa-plus"></i>Nueva tarea<kbd class="seg-kbd" aria-hidden="true">N</kbd></button>' +
@@ -467,6 +468,8 @@
             cargarPersonas();
         }
         renderTodo();
+        pintarBotonAvisos();
+        abrirTareaPendiente();
     }
 
     /* Sin acceso no hay nada que mostrar: se regresa a la sección de inicio
@@ -494,7 +497,7 @@
         state.cargando = (async () => {
             const c = await sb();
             if (!c) throw new Error('Supabase no está disponible.');
-            const [t, cm, val, esp, car, cor, nta] = await Promise.all([
+            const [t, cm, val, esp, car, cor, nta, ent] = await Promise.all([
                 c.from('seguimiento_tareas').select('*').order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000),
                 c.from('seguimiento_comentarios').select('tarea_id').limit(50000),
                 // Si la columna existe, ya se corrió db/seguimiento_validacion.sql.
@@ -507,6 +510,8 @@
                 c.from('seguimiento_tareas').select('corresponsables').limit(1),
                 // Y con «responsable_nota», la nota para el responsable principal.
                 c.from('seguimiento_tareas').select('responsable_nota').limit(1),
+                // Y con «entrega_nota», la entrega con nota y aviso al teléfono (db/seguimiento_entregas_push.sql).
+                c.from('seguimiento_tareas').select('entrega_nota').limit(1),
             ]);
             if (t.error) throw t.error;
             state.conValidacion = Boolean(val && !val.error);
@@ -514,6 +519,7 @@
             state.conCargo = Boolean(car && !car.error);
             state.conCorresp = Boolean(cor && !cor.error);
             state.conNota = Boolean(nta && !nta.error);
+            state.conEntrega = Boolean(ent && !ent.error);
             if (!state.conDiarias) state.espacio = 'agenda';
             state.tareas = (t.data || []).filter(x => enMiArea(x.subdireccion, x.gerencia));
             state.tareas.forEach(alCargo);
@@ -608,12 +614,13 @@
     }
 
     /* ---------- Escritura ---------- */
-    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num', 'responsable_nombre', 'responsable_nota'];
+    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num', 'responsable_nombre', 'responsable_nota', 'entrega_nota'];
     function limpiarFila(datos) {
         const f = Object.assign({}, datos);
         // Sin db/seguimiento_cargos.sql la columna no existe: no se manda.
         if (!state.conCargo) delete f.responsable_nombre;
         if (!state.conNota) delete f.responsable_nota;
+        if (!state.conEntrega) delete f.entrega_nota;
         // Sin la columna «corresponsables» tampoco se mandan los demás responsables.
         if (!state.conCorresp) delete f.corresponsables;
         else if ('corresponsables' in f) {
@@ -630,7 +637,7 @@
         // Lo mismo que limita la base: nada desmedido llega a guardarse.
         const largos = { titulo: C.LIMITES.titulo, descripcion: C.LIMITES.descripcion, referencia: C.LIMITES.referencia,
             responsable: C.LIMITES.responsable, responsable_nombre: C.LIMITES.responsable, gerencia: C.LIMITES.gerencia, responsable_tel: C.LIMITES.telefono,
-            responsable_nota: C.LIMITES.nota };
+            responsable_nota: C.LIMITES.nota, entrega_nota: 1000 };
         Object.keys(largos).forEach(k => { if (typeof f[k] === 'string' && f[k].length > largos[k]) f[k] = f[k].slice(0, largos[k]); });
         if (Array.isArray(f.etiquetas)) f.etiquetas = f.etiquetas.slice(0, 12).map(e => String(e).slice(0, 40));
         if (!state.conDiarias) delete f.clase;
@@ -767,6 +774,12 @@
         const t = buscar(id);
         if (!t) return false;
         if (!puedeEditar()) { toast('Tu acceso a Seguimiento es de solo consulta.', 'error'); return false; }
+        // Quien no valida entrega: antes, la ventana de entrega (qué se hizo y la evidencia).
+        // (Las Diarias, del día a día, se entregan directo: sin ventana ni aviso.)
+        if (requiereValidar() && !o.entrega && ['completada', 'por_validar'].includes(patchIn.estatus)
+            && !['completada', 'por_validar'].includes(t.estatus) && C.claseDe(t) !== 'diaria') {
+            return abrirEntrega(t, patchIn);
+        }
         if (state.conValidacion && patchIn.estatus && patchIn.estatus !== t.estatus) {
             if (!puedeValidar() && t.estatus === 'completada') {
                 toast('Esta tarea ya fue validada: sólo el Director o quien valida puede reabrirla.', 'error');
@@ -835,7 +848,7 @@
         // Una rutina no espera al visto bueno: la de mañana queda lista al entregar la de hoy.
         const sigRutina = entrego && C.diasRecurrencia(t) ? await programarSiguiente(t, { silencioso: true }) : null;
         if (entrego && !o.silencioso) {
-            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que el Director la revise.' +
+            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que ' + (state.conEntrega ? 'quien valida la revise; ya se le avisó.' : 'el Director la revise.') +
                 (sigRutina ? ' La siguiente quedó para el ' + C.fechaLarga(sigRutina.fecha_limite) + '.' : ''), 'ok', { texto: 'Deshacer', fn: () => actualizar(id, { estatus: previo }) });
         }
         renderPronto();
@@ -924,6 +937,213 @@
             await actualizar(t.id, { siguiente_id: null }, { bitacora: false, silencioso: true });
             toast('Se quitó la siguiente que estaba programada (' + C.folio(sig) + ').', 'ok');
         }
+    }
+
+    /* ==========================================================================
+       Entregar para validación: qué se hizo y la evidencia (foto o PDF). Con
+       db/seguimiento_entregas_push.sql, la base le avisa al teléfono a quien
+       valida esa área.
+       ========================================================================== */
+    /** Lo que le llega al teléfono a quien valida (igual que la función agenda-alertas, avisoEntrega). */
+    function avisoEntrega(d) {
+        const folio = d.folio || 'Tarea';
+        const quien = (d.entregada_por || '').trim() || 'El responsable';
+        const n = Number(d.evidencias) || 0;
+        const lineas = [`De acuerdo con la tarea «${d.titulo || folio}», ${quien} informa que ya se le dio cumplimiento.`];
+        if (d.nota) lineas.push(`📝 «${d.nota}»`);
+        lineas.push(n ? `📎 ${n} ${n === 1 ? 'archivo' : 'archivos'} de evidencia` : '📎 Sin archivos de evidencia');
+        lineas.push('Revísala para validarla o regresarla con observaciones.');
+        return { titulo: `📦 ${folio} · lista para validar`, cuerpo: lineas.join('\n') };
+    }
+
+    /** Quién valida la tarea (admin y editores con «Valida» de esa área). */
+    async function validadoresDe(t) {
+        try {
+            const c = await sb();
+            const { data, error } = await c.from('seguimiento_acceso').select('*');
+            if (error || !Array.isArray(data)) return [];
+            const ger = String(t.gerencia || '').trim().toLowerCase();
+            return data.filter(a => a.email !== usuario().email && (a.rol === 'admin' || (a.rol === 'editor' && a.puede_validar === true && (
+                !a.subdireccion || (a.subdireccion === t.subdireccion && (!a.gerencia || !ger || String(a.gerencia).trim().toLowerCase() === ger))))))
+                .map(a => a.nombre || a.email.split('@')[0]);
+        } catch (_) { return []; }
+    }
+
+    function abrirEntrega(t, patchIn) {
+        return new Promise(resolve => {
+            const m = $('seg-modal');
+            if (!m) { resolve(actualizar(t.id, patchIn, { entrega: true })); return; }
+            state.entrega = { id: t.id, extra: Object.assign({}, patchIn), archivos: [], resolve, enviando: false, quienes: null };
+            m.hidden = false;
+            m.innerHTML = '<div class="seg-modal-box seg-ent-box" role="dialog" aria-modal="true" aria-labelledby="seg-ent-t">' +
+                '<div class="seg-modal-head"><i class="fas fa-box-archive" style="color:#0891b2"></i><h3 id="seg-ent-t">Entregar para validación</h3>' +
+                '<button type="button" class="seg-icon-btn" data-ent="cancelar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+                '<div class="seg-modal-body">' +
+                  tarjetaTarea(t) +
+                  '<label class="seg-ent-lbl" for="seg-ent-nota"><i class="fas fa-pen"></i>¿Qué se hizo? <span class="seg-badge-rec">Recomendado</span></label>' +
+                  '<textarea id="seg-ent-nota" class="seg-ent-nota" maxlength="1000" rows="3" placeholder="Ej. Se instaló el soporte y se levantó el acta con el proveedor; queda pendiente sólo la firma."></textarea>' +
+                  '<div class="seg-ent-lbl"><i class="fas fa-camera"></i>Evidencia <span class="seg-opc">foto o PDF</span></div>' +
+                  '<div id="seg-ent-arch" class="seg-ent-arch"></div>' +
+                  '<input type="file" id="seg-ent-file" accept="image/*,application/pdf" multiple hidden>' +
+                  '<div class="seg-ent-ayuda"><i class="fas fa-circle-info"></i>Las fotos se reducen solas (quedan de unos cientos de KB) para no llenar el espacio. Un PDF va tal cual, hasta 25 MB.</div>' +
+                  '<div id="seg-ent-prev"></div>' +
+                '</div>' +
+                '<div class="seg-ent-foot"><button type="button" class="seg-btn" data-ent="cancelar">Cancelar</button>' +
+                  '<button type="button" class="seg-btn seg-btn-primary seg-ent-ok" data-ent="entregar"><i class="fas fa-paper-plane"></i>Entregar</button></div>' +
+                '</div>';
+            pintarEntrega();
+            validadoresDe(t).then(q => { if (state.entrega && state.entrega.id === t.id) { state.entrega.quienes = q; pintarEntrega(); } });
+            setTimeout(() => $('seg-ent-nota')?.focus(), 60);
+        });
+    }
+
+    function pintarEntrega() {
+        const e = state.entrega;
+        if (!e) return;
+        const t = buscar(e.id);
+        const arch = $('seg-ent-arch');
+        if (arch) {
+            arch.innerHTML = e.archivos.map((a, i) => '<div class="seg-ent-file">' +
+                (a.url ? '<img src="' + esc(a.url) + '" alt="">' : '<span class="seg-ent-file-ico"><i class="fas fa-file-pdf"></i></span>') +
+                '<span class="seg-ent-file-txt"><b>' + esc(a.file.name) + '</b><small>' + esc(tamTxt(a.file.size)) + (a.url && a.file.size > 500 * 1024 ? ' · se reducirá al subir' : '') + '</small></span>' +
+                '<button type="button" class="seg-icon-btn" data-ent-quitar="' + i + '" aria-label="Quitar ' + esc(a.file.name) + '"><i class="fas fa-xmark"></i></button></div>').join('') +
+                '<button type="button" class="seg-ent-add" data-ent="archivo"><i class="fas fa-camera"></i>' + (e.archivos.length ? 'Agregar otra' : 'Tomar foto o elegir archivo') + '</button>';
+        }
+        const prev = $('seg-ent-prev');
+        if (prev && t) {
+            const nota = String(($('seg-ent-nota') || {}).value || '').trim();
+            const av = avisoEntrega({
+                folio: C.folio(t), titulo: t.titulo, entregada_por: usuario().nombre, nota: nota ? recortar(nota, 300) : '',
+                evidencias: (t.evidencias || []).length + e.archivos.length,
+            });
+            const quienes = e.quienes;
+            prev.innerHTML = state.conEntrega
+                ? '<div class="seg-ent-lbl"><i class="fas fa-bell"></i>Así le llega al teléfono ' +
+                    (quienes == null ? 'a quien valida' : quienes.length ? 'a ' + esc(quienes.join(', ')) : 'a quien valida (todavía nadie valida esta área)') + '</div>' +
+                  '<div class="seg-ent-notif"><span class="seg-ent-notif-ico" style="--c:' + ((C.SUBDIR[t.subdireccion] || {}).color || '#0a1f44') + '"><i class="fas fa-check"></i></span>' +
+                    '<div><b>' + esc(av.titulo) + '</b><p>' + esc(av.cuerpo).replace(/\n/g, '<br>') + '</p></div></div>'
+                : '<div class="seg-ent-ayuda"><i class="fas fa-bell-slash"></i>Para avisarle al teléfono a quien valida, falta correr <code>db/seguimiento_entregas_push.sql</code> en Supabase.</div>';
+        }
+    }
+
+    function agregarArchivosEntrega(files) {
+        const e = state.entrega;
+        if (!e) return;
+        Array.from(files || []).forEach(f => {
+            const ext = extArchivo(f);
+            if (!['jpg', 'png', 'pdf'].includes(ext) && !/^image\//i.test(f.type || '')) { toast(f.name + ': sólo fotos o PDF.', 'error'); return; }
+            if (f.size > C.LIMITES.archivoBytes) { toast(f.name + ': pesa más de ' + tamTxt(C.LIMITES.archivoBytes) + '.', 'error'); return; }
+            if (e.archivos.length >= 10) { toast('Hasta 10 archivos por entrega.', 'error'); return; }
+            const url = /^image\//i.test(f.type || '') && typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(f) : '';
+            e.archivos.push({ file: f, url });
+        });
+        pintarEntrega();
+    }
+
+    function terminarEntrega(valor) {
+        const e = state.entrega;
+        state.entrega = null;
+        if (e) e.archivos.forEach(a => { if (a.url && URL.revokeObjectURL) URL.revokeObjectURL(a.url); });
+        const m = $('seg-modal');
+        if (m) { m.hidden = true; m.innerHTML = ''; }
+        if (e) e.resolve(valor);
+    }
+
+    async function confirmarEntrega() {
+        const e = state.entrega;
+        if (!e || e.enviando) return;
+        const t = buscar(e.id);
+        if (!t) { terminarEntrega(false); return; }
+        e.enviando = true;
+        const nota = String(($('seg-ent-nota') || {}).value || '').trim().slice(0, 1000);
+        const btn = document.querySelector('#seg-modal [data-ent="entregar"]');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>' + (e.archivos.length ? 'Subiendo evidencia…' : 'Entregando…'); }
+        let nuevas = [];
+        if (e.archivos.length) {
+            nuevas = await subirArchivos(t, e.archivos.map(a => a.file), { entrega: true });
+            if (nuevas.length < e.archivos.length && !nuevas.length) {
+                e.enviando = false;
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i>Entregar'; }
+                toast('No se pudo subir la evidencia. Revisa tu conexión e inténtalo otra vez.', 'error');
+                return;
+            }
+        }
+        const patch = Object.assign({}, e.extra, { estatus: 'completada' });
+        if (nuevas.length) patch.evidencias = (t.evidencias || []).concat(nuevas);
+        if (state.conEntrega) patch.entrega_nota = nota || null;
+        const resolver = e.resolve;
+        e.resolve = () => {};
+        terminarEntrega(false);
+        const ok = await actualizar(t.id, patch, { entrega: true });
+        if (!ok && nuevas.length) sb().then(c => c.storage.from(BUCKET).remove(nuevas.map(n => n.path))).catch(() => {});
+        if (ok) {
+            if (nuevas.length) bitacora(t.id, 'evidencia', { nombres: nuevas.map(n => n.nombre) });
+            // Sin la columna, la nota queda como comentario para no perderla.
+            if (nota && !state.conEntrega) {
+                sb().then(c => c.from('seguimiento_comentarios').insert({ tarea_id: t.id, autor: usuario().nombre, texto: '📦 Entrega: ' + nota })).catch(() => {});
+            }
+            // La base ya pidió mandar el aviso; esto es por si pg_net no está.
+            if (state.conEntrega && window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+            pintarDrawerSi(t.id, true);
+        }
+        resolver(ok);
+    }
+
+    /* ---------- Avisos al teléfono para quien valida ---------- */
+    async function menuAvisos(anchor) {
+        const P = window.AifaPush;
+        if (!P) { toast('Las notificaciones no están disponibles en esta página.', 'error'); return; }
+        const est = await P.estado().catch(() => 'inactivo');
+        const motivo = {
+            ios_instalar: 'En iPhone, primero agrega la app a la pantalla de inicio (Compartir → «Agregar a inicio») y ábrela desde ahí.',
+            bloqueado: 'Las notificaciones están bloqueadas para este sitio: permítelas en los ajustes del navegador.',
+            sin_soporte: 'Este navegador no puede recibir notificaciones.',
+            local: 'Las notificaciones sólo funcionan en la página publicada.',
+        }[est];
+        const items = est === 'activo'
+            ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' }, { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
+            : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
+        abrirMenu(anchor, {
+            titulo: 'Avisos al teléfono', ancho: 300,
+            html: '<div class="seg-avisos-txt">' + (est === 'activo'
+                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en este teléfono: cuando te entreguen una tarea para validar, te llega aquí.'
+                : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
+                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando te entreguen una tarea para validar.') + '</div>',
+            items,
+            alElegir: async v => {
+                if (v === 'activar') {
+                    const r = await P.activar();
+                    if (r.ok) { toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok'); P.probar().catch(() => {}); }
+                    else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado'), 'error');
+                } else if (v === 'probar') {
+                    const r = await P.probar();
+                    toast(r.ok ? 'Prueba enviada: debe llegarte en unos segundos.' : 'La prueba no salió: ' + r.error, r.ok ? 'ok' : 'error');
+                } else if (v === 'quitar') {
+                    await P.desactivar();
+                    toast('Avisos desactivados en este teléfono.', 'ok');
+                }
+                pintarBotonAvisos();
+            },
+        });
+    }
+
+    async function pintarBotonAvisos() {
+        const b = $('seg-btn-avisos');
+        if (!b) return;
+        b.hidden = !(puedeValidar() && state.conEntrega && window.AifaPush);
+        if (b.hidden) return;
+        const est = await window.AifaPush.estado().catch(() => 'inactivo');
+        b.classList.toggle('is-on', est === 'activo');
+        b.innerHTML = '<i class="fas fa-' + (est === 'activo' ? 'bell' : 'bell-slash') + '"></i>Avisos';
+    }
+
+    /* Abierta desde un aviso: ?seg_tarea=…#seguimiento (o el teléfono avisa con la app abierta). */
+    function abrirTareaPendiente() {
+        const id = state.tareaPendiente;
+        if (!id || !state.cargado) return;
+        state.tareaPendiente = null;
+        if (buscar(id)) abrirTarea(id);
+        else toast('Esa tarea ya no está o no es de tu área.', 'info');
     }
 
     /* ---------- La casilla de «hecha» y la validación del Director ----------
@@ -2802,14 +3022,14 @@
             const icono = '<span class="seg-hecho is-validar" aria-hidden="true"><i class="fas fa-hourglass-half"></i></span>';
             if (puedeValidar()) {
                 return '<div class="seg-barra-hecho is-validar">' + icono +
-                    '<div class="seg-barra-txt"><b>Entregada · falta tu validación</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small></div>' +
+                    '<div class="seg-barra-txt"><b>Entregada · falta tu validación</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                     '<div class="seg-barra-acc">' +
                       '<button type="button" class="seg-btn seg-btn-sm" data-dr="regresar"' + tip('Regresar para corrección', 'Vuelve a En proceso con tus observaciones como comentario.', { ico: 'reply' }) + '><i class="fas fa-reply"></i>Regresar</button>' +
                       '<button type="button" class="seg-btn seg-btn-sm seg-btn-validar" data-dr="validar"' + tip('Validar', 'Queda como terminada, con tu nombre y la fecha.', { ico: 'stamp' }) + '><i class="fas fa-stamp"></i>Validar</button>' +
                     '</div></div>';
             }
             return '<div class="seg-barra-hecho is-validar">' + icono +
-                '<div class="seg-barra-txt"><b>Entregada · espera la validación del Director</b><small>' + esc(textoEntrega(t)) + ' Cuando la valide, quedará como terminada.</small></div>' +
+                '<div class="seg-barra-txt"><b>Entregada · espera la validación del Director</b><small>' + esc(textoEntrega(t)) + ' Cuando la valide, quedará como terminada.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="retirar"><i class="fas fa-rotate-left"></i>Retirar entrega</button>' : '') + '</div>';
         }
         if (t.estatus === 'cancelada') {
@@ -3455,7 +3675,7 @@
         const evid = t.evidencias || [];
         return (evid.length ? '<div class="seg-evid-list">' + evid.map((ev, i) =>
             '<div class="seg-evid" data-ev="' + i + '"' + tip(ev.nombre, abreEnPestana(ev.tipo) ? 'Clic para abrirla en otra pestaña.' : 'Clic para descargarla.', { ico: C.datosArchivo(ev.tipo).icono }) + '>' + iconoArch(ev.tipo) +
-            '<div><b>' + esc(ev.nombre) + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small></div>' +
+            '<div><b>' + esc(ev.nombre) + (ev.entrega ? ' <span class="seg-tag is-label seg-evid-entrega">De la entrega</span>' : '') + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small></div>' +
             (ed ? '<button type="button" class="seg-icon-btn" data-ev-borrar="' + i + '"' + tip('Quitar evidencia', 'Se borra el archivo de la tarea.') + ' aria-label="Quitar evidencia"><i class="fas fa-trash"></i></button>' : '') + '</div>').join('') + '</div>' : '') +
             (ed ? htmlZonaArchivos('Arrastra aquí o haz clic · PDF, Word, Excel o imagen hasta 25 MB')
                 : (evid.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin evidencias.</div>'));
@@ -3818,11 +4038,36 @@
 
     /* ---------- Evidencias ---------- */
     /** Sube archivos a la carpeta de la tarea; devuelve sus datos para guardarlos. */
-    async function subirArchivos(t, files) {
+    /* Fotos más ligeras: una foto de teléfono pesa 3 a 6 MB; a 1920 px y en
+       JPEG queda en unos cientos de KB y se sigue leyendo bien. Si no se puede
+       (o no sale más chica), se sube tal cual. Los PDF no se tocan. */
+    async function reducirImagen(f) {
+        if (!f || !/^image\/(jpeg|png|webp)$/i.test(f.type || '') || f.size < 500 * 1024) return f;
+        if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return f;
+        try {
+            const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
+            const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+            const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return f;
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(bmp, 0, 0, w, h);
+            if (bmp.close) bmp.close();
+            const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+            if (!blob || blob.size >= f.size) return f;
+            return new File([blob], String(f.name || 'foto').replace(/\.(png|webp|jpe?g)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+        } catch (_) { return f; }
+    }
+
+    async function subirArchivos(t, files, opts) {
+        const o = opts || {};
         const c = await sb();
         if (!t || !c) return [];
         const nuevas = [];
-        for (const f of Array.from(files || [])) {
+        for (let f of Array.from(files || [])) {
+            f = await reducirImagen(f);
             const mal = problemaArchivo(f);
             if (mal) { toast(f.name + ': ' + mal, 'error'); continue; }
             const ext = extArchivo(f);
@@ -3830,7 +4075,8 @@
             toast('Subiendo ' + f.name + '…', 'info');
             const { error } = await c.storage.from(BUCKET).upload(path, f, { contentType: C.datosArchivo(ext).mime, upsert: false });
             if (error) { toast(f.name + ': ' + (/mime|type/i.test(errTxt(error)) ? 'la base todavía no acepta este tipo de archivo (falta correr db/seguimiento_validacion.sql).' : errTxt(error)), 'error'); continue; }
-            nuevas.push({ path, nombre: String(f.name).slice(0, C.LIMITES.nombreArchivo), tipo: ext, tam: f.size, subido_por: usuario().nombre, subido_en: new Date().toISOString() });
+            nuevas.push(Object.assign({ path, nombre: String(f.name).slice(0, C.LIMITES.nombreArchivo), tipo: ext, tam: f.size, subido_por: usuario().nombre, subido_en: new Date().toISOString() },
+                o.entrega ? { entrega: true } : {}));
         }
         return nuevas;
     }
@@ -4142,7 +4388,7 @@
             '<div class="seg-acc-sugs" id="seg-acc-sugs" role="listbox" aria-label="Cuentas de la plataforma" hidden></div>' +
             '<div class="seg-acc-hint" id="seg-acc-hint" hidden></div>' +
             '<div class="seg-acc-ayuda">' +
-              '<div><b>Área</b> · <b>Toda la Dirección</b>: ve todo (Director, staff) · <b>Subdirección (toda)</b>: el subdirector ve y trabaja todo lo de su subdirección · ' +
+              '<div><b>Área</b> · <b>Toda la Dirección</b>: ve todo (Director y su equipo) · <b>Subdirección (toda)</b>: el subdirector ve y trabaja todo lo de su subdirección · ' +
               '<b>Una gerencia</b>: el gerente ve y trabaja lo de su gerencia y lo que es de toda su subdirección; nada de las otras gerencias.</div>' +
               '<div><b>Rol</b> · <b>Admin</b>: ve todo y administra este acceso · <b>Editor</b>: crea y edita · <b>Lector</b>: consulta y comenta. Es el mismo usuario con el que entra a la plataforma.</div>' +
               '<div><b>Valida</b> · Lo que se entrega como hecho queda <b>Por validar</b> hasta que alguien que valida lo revisa: el <b>Director</b> (admin) siempre, y los <b>editores</b> con esta casilla, ' +
@@ -5181,6 +5427,7 @@
         $('seg-btn-guia').addEventListener('click', abrirGuiaCompleta);
         $('seg-btn-acceso').addEventListener('click', abrirAcceso);
         $('seg-btn-historial')?.addEventListener('click', abrirHistorial);
+        $('seg-btn-avisos')?.addEventListener('click', e => menuAvisos(e.currentTarget));
         $('seg-btn-resumen').addEventListener('click', abrirResumen);
         $('seg-views').addEventListener('click', e => {
             const b = e.target.closest('[data-vista]');
@@ -5578,6 +5825,19 @@
             if (e.target === e.currentTarget) cerrarConfirmar(false);
         });
         $('seg-modal').addEventListener('click', e => {
+            if (state.entrega) {
+                const be = e.target.closest('[data-ent]');
+                if (e.target === e.currentTarget || (be && be.dataset.ent === 'cancelar')) { terminarEntrega(false); return; }
+                if (be && be.dataset.ent === 'entregar') { confirmarEntrega(); return; }
+                if (be && be.dataset.ent === 'archivo') { $('seg-ent-file')?.click(); return; }
+                const q = e.target.closest('[data-ent-quitar]');
+                if (q) {
+                    const a = state.entrega.archivos.splice(+q.dataset.entQuitar, 1)[0];
+                    if (a && a.url && URL.revokeObjectURL) URL.revokeObjectURL(a.url);
+                    pintarEntrega();
+                }
+                return;
+            }
             const hf = e.target.closest('[data-hist-f]');
             if (hf && state.hist) { state.hist.filtro = hf.dataset.histF; cargarHistorial(); return; }
             const hv = e.target.closest('[data-hist-ver]');
@@ -5626,6 +5886,7 @@
             }
         });
         $('seg-modal').addEventListener('change', e => {
+            if (e.target.id === 'seg-ent-file') { agregarArchivosEntrega(e.target.files); e.target.value = ''; return; }
             if (e.target.dataset.repF && state.reporte) { state.reporte[e.target.dataset.repF] = e.target.value; pintarResumenOpciones(); return; }
             if (e.target.id === 'seg-acc-area') { state.acceso.areaTocada = true; sugerirAreaNueva(); return; }
             const ar = e.target.closest('[data-acc-area]');
@@ -5651,6 +5912,11 @@
         });
         let tSugerir = 0;
         $('seg-modal').addEventListener('input', e => {
+            if (e.target.id === 'seg-ent-nota' && state.entrega) {
+                clearTimeout(state.entrega.tPrev);
+                state.entrega.tPrev = setTimeout(pintarEntrega, 250);
+                return;
+            }
             if (e.target.id === 'seg-hist-q' && state.hist) { state.hist.q = e.target.value; pintarHistorial(); return; }
             if (e.target.id !== 'seg-acc-user' && e.target.id !== 'seg-acc-nombre') return;
             state.acceso.q = e.target.value;
@@ -5930,7 +6196,7 @@
             if (resolverConfirmar) { cerrarConfirmar(false); e.preventDefault(); return; }
             if (state.menu) { cerrarMenu(); e.preventDefault(); return; }
             const m = $('seg-modal');
-            if (m && !m.hidden) { if (resolverDuplicado) terminarDuplicado('cancelar'); else { m.hidden = true; m.innerHTML = ''; } return; }
+            if (m && !m.hidden) { if (state.entrega) terminarEntrega(false); else if (resolverDuplicado) terminarDuplicado('cancelar'); else { m.hidden = true; m.innerHTML = ''; } return; }
             if (state.dr) {
                 // Con un comentario o descripción a medio escribir, Esc sólo sale del campo.
                 const a = document.activeElement;
@@ -6280,6 +6546,26 @@
         const sec = asegurarSeccion();
         if (!sec) return;
         cargarPrefs();
+        // Abierta desde un aviso al teléfono: ?seg_tarea=…#seguimiento
+        try {
+            const u = new URL(location.href);
+            const id = u.searchParams.get('seg_tarea');
+            if (id && /^[0-9a-f-]{36}$/i.test(id)) {
+                state.tareaPendiente = id;
+                u.searchParams.delete('seg_tarea');
+                history.replaceState(null, '', u.pathname + u.search + u.hash);
+            }
+        } catch (_) { /* sin URL: nada */ }
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+            navigator.serviceWorker.addEventListener('message', ev => {
+                const d = ev.data || {};
+                if (d.tipo !== 'aifa-abrir-tarea' || !d.tarea) return;
+                state.tareaPendiente = d.tarea;
+                if (seccionActiva() && state.cargado) abrirTareaPendiente();
+                else { const link = $('menu-seguimiento'); if (link) link.click(); else if (typeof window.showSection === 'function') window.showSection('seguimiento'); }
+            });
+        }
+        window.addEventListener('aifa:push-cambio', () => pintarBotonAvisos());
         new MutationObserver(() => {
             if (seccionActiva()) { if (!state.cargado || !$('seg-body')) entrar(); else if (state.sucio) renderTodo(); }
             else {

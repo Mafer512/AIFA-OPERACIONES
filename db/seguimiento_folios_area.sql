@@ -4,7 +4,7 @@
 -- Antes cada tarea tenía un folio general (SEG-0001, SEG-0002…). Ahora cada
 -- subdirección lleva su propia numeración, consecutiva, con sus iniciales:
 --
---   DO  Dirección (staff)          SSO Seguridad Operacional
+--   DO  Dirección                  SSO Seguridad Operacional
 --   SSA Seguridad de la Aviación   SSC Servicios Conexos
 --   SI  Ingeniería                 SGE Gestión Energética
 --

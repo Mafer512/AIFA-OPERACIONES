@@ -1,14 +1,14 @@
 /* ===================================================================
    AIFA OPERACIONES — Service Worker v2
-   Recibe y muestra las notificaciones push (Agenda de Comités).
+   Recibe y muestra las notificaciones push (Agenda de Comités y Seguimiento).
 
    Las rutas van contra el alcance del SW (registration.scope), no contra
    la raíz del dominio: la app vive en una subcarpeta (GitHub Pages).
    =================================================================== */
 
-const SW_VERSION = 'aifa-sw-v2';
+const SW_VERSION = 'aifa-sw-v3';
 
-try { importScripts('js/notif-arte.js?v=20261208'); } catch (_) { /* sin arte: avisos sencillos */ }
+try { importScripts('js/notif-arte.js?v=20261208-seg'); } catch (_) { /* sin arte: avisos sencillos */ }
 
 const ruta = (p) => new URL(p, self.registration.scope).href;
 
@@ -51,7 +51,9 @@ async function opcionesAgenda(data) {
         try { imagen = (await arte.portada(data, 1024)) || undefined; } catch (_) { }
     }
     const acciones = [];
-    if (s && s.id) acciones.push({ action: 'ver', title: 'Ver la sesión' });
+    // Seguimiento: «Revisar y validar» abre la tarea.
+    if (data.tarea) acciones.push({ action: 'ver', title: data.accion || 'Abrir la tarea' });
+    else if (s && s.id) acciones.push({ action: 'ver', title: 'Ver la sesión' });
     if (data.gcal) acciones.push({ action: 'calendario', title: 'A mi calendario' });
 
     return {
@@ -66,7 +68,7 @@ async function opcionesAgenda(data) {
         vibrate: data.tipo === 'hora_antes' ? [300, 120, 300, 120, 300] : [180, 90, 180],
         timestamp: Date.now(),
         actions: acciones,
-        data: { url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null },
+        data: Object.assign({ url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null }, data.tarea ? { tarea: data.tarea } : {}),
     };
 }
 
@@ -87,9 +89,10 @@ self.addEventListener('notificationclick', function (event) {
         const abiertas = await clients.matchAll({ type: 'window', includeUncontrolled: true });
         const mia = abiertas.find(c => c.url.startsWith(self.registration.scope));
         if (mia) {
-            // Ya está abierta: se trae al frente y la app abre la sesión sin recargar.
+            // Ya está abierta: se trae al frente y la app abre la sesión (o la tarea) sin recargar.
             try { await mia.focus(); } catch (_) { }
-            mia.postMessage({ tipo: 'aifa-abrir', url: destino, sesion: d.sesion || null });
+            if (d.tarea) mia.postMessage({ tipo: 'aifa-abrir-tarea', url: destino, tarea: d.tarea });
+            else mia.postMessage({ tipo: 'aifa-abrir', url: destino, sesion: d.sesion || null });
             return;
         }
         if (clients.openWindow) await clients.openWindow(destino);

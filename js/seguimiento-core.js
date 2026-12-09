@@ -28,7 +28,7 @@
           gerencias: ['Gerencia de Ingeniería Civil', 'Gerencia de Ingeniería Electromecánica', 'Gerencia de Operación y Mantenimiento de Instalaciones Hidráulicas'] },
         { clave: 'SGE', nombre: 'Subdirección de Gestión Energética', corto: 'Gestión Energética', icono: 'bolt', color: '#ca8a04',
           gerencias: ['Gerencia de Generación', 'Gerencia de Transformación y Distribución'] },
-        { clave: 'DO', nombre: 'Dirección de Operación', corto: 'Dirección (staff)', icono: 'sitemap', color: '#334155',
+        { clave: 'DO', nombre: 'Dirección de Operación', corto: 'Dirección', icono: 'sitemap', color: '#334155',
           gerencias: ['Coordinación de Auditoría', 'Gerencia de Proyectos y Concursos', 'Archivo'] },
     ]);
 

@@ -2303,3 +2303,32 @@ body.dark-mode .seg-rep-rango { color: #a5b4fc; }
 .seg-hist-item > .seg-btn i { margin-right: 5px; }
 .seg-hist-mas { display: block; margin: 12px auto 0; }
 @media (max-width: 575px) { .seg-hist-item { grid-template-columns: 30px minmax(0, 1fr); } .seg-hist-item > .seg-btn { grid-column: 2; justify-self: start; } }
+
+/* Entregar para validación: qué se hizo, la evidencia y cómo le llega el aviso a quien valida. */
+.seg-modal-box.seg-ent-box { width: min(640px, 100%); display: flex; flex-direction: column; }
+.seg-ent-lbl { display: flex; align-items: center; gap: 7px; margin: 14px 0 6px; font-size: .8rem; font-weight: 700; color: var(--seg-text); }
+.seg-ent-lbl > i { color: var(--seg-faint); width: 14px; text-align: center; }
+.seg-ent-nota { width: 100%; min-height: 84px; resize: vertical; border: 1px solid var(--seg-border-strong); border-radius: 10px; padding: 9px 11px; font: inherit; font-size: .86rem; color: var(--seg-text); background: var(--seg-surface); box-sizing: border-box; }
+.seg-ent-nota:focus { outline: none; border-color: var(--seg-accent-2); box-shadow: 0 0 0 3px var(--seg-accent-soft); }
+.seg-ent-arch { display: flex; flex-direction: column; gap: 6px; }
+.seg-ent-file { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--seg-border); border-radius: 10px; background: var(--seg-surface); }
+.seg-ent-file img { width: 46px; height: 46px; object-fit: cover; border-radius: 7px; }
+.seg-ent-file-ico { width: 46px; height: 46px; border-radius: 7px; display: grid; place-items: center; background: #fef2f2; color: #dc2626; font-size: 1.2rem; }
+.seg-ent-file-txt { display: flex; flex-direction: column; min-width: 0; }
+.seg-ent-file-txt b { font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-ent-file-txt small { font-size: .72rem; color: var(--seg-faint); }
+.seg-ent-add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border: 1.5px dashed var(--seg-border-strong); border-radius: 12px; background: var(--seg-surface-2); color: var(--seg-accent); font-weight: 700; font-size: .86rem; cursor: pointer; }
+.seg-ent-add:hover { border-color: var(--seg-accent-2); background: var(--seg-accent-soft); }
+.seg-ent-ayuda { display: flex; gap: 7px; align-items: flex-start; margin-top: 8px; font-size: .74rem; color: var(--seg-muted); line-height: 1.45; }
+.seg-ent-ayuda i { margin-top: 2px; color: var(--seg-faint); }
+.seg-ent-notif { display: flex; gap: 10px; align-items: flex-start; padding: 11px 12px; border-radius: 16px; background: #0f172a; color: #e2e8f0; box-shadow: 0 10px 24px -12px rgba(15, 23, 42, .6); }
+.seg-ent-notif-ico { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, color-mix(in srgb, var(--c) 85%, #fff), color-mix(in srgb, var(--c) 70%, #0b1220)); }
+.seg-ent-notif b { display: block; font-size: .84rem; color: #fff; }
+.seg-ent-notif p { margin: 3px 0 0; font-size: .78rem; line-height: 1.4; color: #cbd5e1; }
+.seg-ent-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--seg-border); background: var(--seg-surface-2); position: sticky; bottom: 0; }
+.seg-ent-ok { background: #0891b2; border-color: #0891b2; }
+.seg-btn-avisos.is-on i { color: #0891b2; }
+.seg-avisos-txt { display: flex; gap: 8px; align-items: flex-start; padding: 4px 6px 8px; font-size: .78rem; line-height: 1.45; color: var(--seg-muted); }
+.seg-avisos-txt i { margin-top: 2px; }
+.seg-entrega-nota { margin-top: 6px; padding: 7px 10px; border-left: 3px solid #0891b2; border-radius: 6px; background: #ecfeff; color: #0e7490; font-size: .8rem; white-space: pre-wrap; }
+.seg-tag.seg-evid-entrega { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }

@@ -5,6 +5,8 @@
 //   · los automáticos que ya tocan (la base decide cuáles: agenda_alertas_preparar)
 //   · los que un administrador mandó con «Enviar alerta»
 //   · las pruebas de «Enviarme una prueba»
+// y los de Seguimiento: «tarea entregada, lista para validar» a quien valida
+// (db/seguimiento_entregas_push.sql los deja en la misma fila).
 //
 // La llama el reloj de la base cada 10 minutos (db/agenda_alertas_push.sql) y la
 // app justo después de «Enviar alerta». Sólo manda lo que está en la fila de la
@@ -44,8 +46,58 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
     'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
+/* Seguimiento: color y nombre de cada subdirección (los de js/seguimiento-core.js). */
+const SUBDIR: Record<string, { color: string; nombre: string }> = {
+    SSO: { color: '#2563eb', nombre: 'Seguridad Operacional' },
+    SSA: { color: '#7c3aed', nombre: 'Seguridad de la Aviación' },
+    SSC: { color: '#ea580c', nombre: 'Servicios Conexos' },
+    SI: { color: '#16a34a', nombre: 'Ingeniería' },
+    SGE: { color: '#ca8a04', nombre: 'Gestión Energética' },
+    DO: { color: '#334155', nombre: 'Dirección' },
+};
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+type DatosEntrega = {
+    folio?: string; titulo?: string; subdireccion?: string; gerencia?: string | null; entregada_por?: string | null;
+    responsable?: string | null; nota?: string | null; evidencias?: number; fecha_limite?: string | null;
+};
+
+/** «Tarea entregada, lista para validar»: lo mismo que la vista previa de la app (js/seguimiento.js, avisoEntrega). */
+export function avisoEntrega(d: DatosEntrega, tareaId: string | null, hoy: string) {
+    const folio = d.folio || 'Tarea';
+    const quien = (d.entregada_por || '').trim() || 'El responsable';
+    const sd = SUBDIR[d.subdireccion || ''] || { color: '#0a1f44', nombre: '' };
+    const n = Number(d.evidencias) || 0;
+    const lineas = [`De acuerdo con la tarea «${d.titulo || folio}», ${quien} informa que ya se le dio cumplimiento.`];
+    if (d.nota) lineas.push(`📝 «${d.nota}»`);
+    lineas.push(n ? `📎 ${n} ${n === 1 ? 'archivo' : 'archivos'} de evidencia` : '📎 Sin archivos de evidencia');
+    lineas.push('Revísala para validarla o regresarla con observaciones.');
+    const lim = d.fecha_limite ? diaDe(d.fecha_limite) : null;
+    return {
+        v: 2,
+        tipo: 'seg_entrega',
+        titulo: `📦 ${folio} · lista para validar`,
+        cuerpo: lineas.join('\n'),
+        tag: `seg-${tareaId}`,
+        insistente: true,
+        url: `?seg_tarea=${tareaId}#seguimiento`,
+        accion: 'Revisar y validar',
+        tarea: tareaId,
+        sesion: {
+            siglas: folio, nombre: d.titulo || '', color: sd.color, fecha: hoy, hora: '',
+            etiqueta: 'POR VALIDAR', marca: 'AIFA · SEGUIMIENTO', icono: 'validar', area: d.subdireccion || '',
+            bloques: [
+                { ico: 'persona', txt: quien },
+                { ico: 'calendario', txt: lim ? `Vence ${lim.getUTCDate()} ${MESES_CORTOS[lim.getUTCMonth()]}` : 'Sin fecha límite' },
+                { ico: 'clip', txt: n ? `${n} ${n === 1 ? 'evidencia' : 'evidencias'}` : 'Sin evidencia' },
+            ],
+        },
+    };
+}
+
 type Fila = {
     id: number; user_id: string; tipo: string; mensaje: string | null; reunion_id: string | null;
+    tarea_id?: string | null; datos?: DatosEntrega | null;
     comite_siglas: string; comite_nombre: string | null; area: string | null; numero_sesion: string | null;
     fecha_sesion: string | null; hora_inicio: string | null; hora_fin: string | null;
     lugar: string | null; modalidad: string | null; estatus: string | null; enviado_por: string | null;
@@ -101,6 +153,7 @@ function linkGoogle(f: Fila, siglas: string) {
 
 /** Lo que recibe el teléfono. sw.js dibuja con «sesion» el ícono y la imagen. */
 export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
+    if (f.tipo === 'seg_entrega') return avisoEntrega(f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'prueba') {
         return {
             v: 2, tipo: 'prueba', tag: 'aifa-prueba', url: '#agenda',
@@ -209,7 +262,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' ? 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' ? 3600 : f.tipo === 'seg_entrega' ? 24 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);
