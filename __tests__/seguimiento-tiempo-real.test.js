@@ -228,7 +228,7 @@ describe('en la página', () => {
         const reloj = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
         const aviso = id => sb.emitir('seguimiento_notificaciones', { eventType: 'INSERT', new: { id, user_id: 'u-isaac', tipo: 'entrega', tarea_id: 't1', folio: 'SSO-001', titulo: 'Aviso ' + id, cuerpo: '', creado_en: new Date().toISOString(), leida_en: null } });
         aviso(101); aviso(102);
-        expect(sonaron).toEqual(['sounds/aviso-aifa.wav']);
+        expect(sonaron).toEqual(['sounds/aviso-aifa-v2.wav']);
         expect(fs.existsSync(path.join(__dirname, '..', sonaron[0]))).toBe(true);
         reloj.mockReturnValue(Date.now() + 60000);
         localStorage.setItem('aifa.seg.sonido', 'no');

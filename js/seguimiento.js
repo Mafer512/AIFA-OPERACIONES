@@ -1111,7 +1111,7 @@
        Con la app a la vista, suena el tono de AIFA. Con la app cerrada el tono
        lo pone el teléfono (la web no puede elegirlo): por eso se puede descargar
        y ponerlo en los ajustes de notificaciones. */
-    const TONO = 'sounds/aviso-aifa.wav';
+    const TONO = 'sounds/aviso-aifa-v2.wav';
     const PREF_SONIDO = 'aifa.seg.sonido';
     const sonidoActivo = () => { try { return localStorage.getItem(PREF_SONIDO) !== 'no'; } catch (_) { return true; } };
     let ultimoTono = 0;
@@ -1200,6 +1200,12 @@
             const e = app.estado();
             if (!e.bateria) items.unshift({ valor: 'bateria', texto: 'Permitir que trabaje en segundo plano', icono: 'battery-full', color: '#d97706' });
             if (e.ajusteArranque) items.splice(e.bateria ? 1 : 2, 0, { valor: 'arranque', texto: 'Evitar que el teléfono la cierre', icono: 'shield-halved', color: '#4f46e5' });
+            // El teléfono la tuvo dormida hace poco: es señal de que falta el ajuste.
+            if (e.pausaMinutos && Date.now() - e.pausaFin < 24 * 3600e3) {
+                const cuanto = e.pausaMinutos < 90 ? plural(e.pausaMinutos, 'minuto', 'minutos') : Math.round(e.pausaMinutos / 60) + ' horas';
+                html += '<div class="seg-avisos-txt is-acceso"><i class="fas fa-moon"></i><span>La app estuvo <b>' + cuanto + '</b> sin poder revisar avisos. Si no fue por falta de internet ni porque el teléfono estuviera apagado, ' +
+                    (e.ajusteArranque ? 'toca <b>«Evitar que el teléfono la cierre»</b>.' : 'quítale el límite de batería en los ajustes del teléfono.') + '</span></div>';
+            }
             if (!e.bateria) html += '<div class="seg-avisos-txt is-acceso"><i class="fas fa-triangle-exclamation"></i><span>Falta un permiso: sin él, el teléfono puede cerrar la app y <b>dejarían de llegar los avisos</b>.</span></div>';
         }
         // Abierta desde un acceso directo: se ve igual que la app, pero Android muestra los avisos como de Chrome.
