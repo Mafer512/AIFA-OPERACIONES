@@ -423,6 +423,11 @@ app.use(express.static(ROOT, {
     if (filePath.endsWith('.html') || path.basename(filePath) === 'sw.js') {
       res.setHeader('Cache-Control', 'no-cache');
     }
+    // Íconos de la app: la red del hosting los convierte a WebP y ya no coinciden con
+    // lo que declara el manifiesto (PNG), que es con lo que Android arma la app.
+    if (/[\\/]images[\\/]icons[\\/]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=86400, no-transform');
+    }
   }
 }));
 
