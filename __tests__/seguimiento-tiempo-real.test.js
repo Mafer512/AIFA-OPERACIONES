@@ -220,4 +220,41 @@ describe('en la página', () => {
         expect(document.querySelector('#seg-avisos-vivos').textContent).toContain('SSO-002 · lista para validar');
         expect(document.getElementById('seg-campana').classList.contains('is-timbre')).toBe(true);
     });
+
+    test('con la app a la vista suena el tono propio; varios juntos, una sola vez; y se puede silenciar', async () => {
+        const sonaron = [];
+        global.Audio = window.Audio = function (src) { this.play = () => { sonaron.push(src); return Promise.resolve(); }; };
+        const visible = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const reloj = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
+        const aviso = id => sb.emitir('seguimiento_notificaciones', { eventType: 'INSERT', new: { id, user_id: 'u-isaac', tipo: 'entrega', tarea_id: 't1', folio: 'SSO-001', titulo: 'Aviso ' + id, cuerpo: '', creado_en: new Date().toISOString(), leida_en: null } });
+        aviso(101); aviso(102);
+        expect(sonaron).toEqual(['sounds/aviso-aifa.wav']);
+        expect(fs.existsSync(path.join(__dirname, '..', sonaron[0]))).toBe(true);
+        reloj.mockReturnValue(Date.now() + 60000);
+        localStorage.setItem('aifa.seg.sonido', 'no');
+        aviso(103);
+        localStorage.removeItem('aifa.seg.sonido');
+        visible.mockReturnValue('hidden');   // en segundo plano suena el del teléfono, no éste
+        aviso(104);
+        expect(sonaron).toHaveLength(1);
+        visible.mockRestore(); reloj.mockRestore();
+    });
+
+    test('en Android, «Avisos» explica cómo hacer que salga en pantalla y manda la prueba', async () => {
+        const ua = jest.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 15) Chrome/140');
+        const probar = jest.fn(async () => ({ ok: true }));
+        window.AifaPush = { estado: async () => 'activo', instalada: () => true, probar };
+        document.getElementById('seg-btn-avisos').click();
+        await esperar(2);
+        [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Que salga en pantalla')).click();
+        await esperar(2);
+        const dlg = document.getElementById('seg-confirm');
+        expect(dlg.textContent).toContain('Mostrar en pantalla');
+        expect(dlg.textContent).toContain('Tono de AIFA');
+        if (process.env.SEG_DUMP) fs.writeFileSync(process.env.SEG_DUMP, dlg.outerHTML);
+        dlg.querySelector('[data-cf="si"]').click();
+        await esperar(2);
+        expect(probar).toHaveBeenCalledTimes(1);
+        ua.mockRestore(); delete window.AifaPush;
+    });
 });

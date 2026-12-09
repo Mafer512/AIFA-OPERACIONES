@@ -313,6 +313,9 @@ function setupPwaInstallExperience() {
         const modalInstallBtn = document.getElementById('install-app-modal-install-btn');
         const sidebarLink = document.querySelector('[data-install-app-info]');
 
+        // Lo que Chrome ofreció antes de que cargara este archivo (index.html).
+        if (!deferredPwaInstallEvent && window.__aifaInstalar) deferredPwaInstallEvent = window.__aifaInstalar;
+
         const showInstallButton = () => {
             if (installBtn) installBtn.classList.remove('d-none');
         };
@@ -335,7 +338,7 @@ function setupPwaInstallExperience() {
                 if (choice && choice.outcome === 'accepted') {
                     updateInstallSupportAlert('installed');
                     hideInstallButton();
-                    showNotification('Instalacion iniciada. Busca Operaciones AIFA en tus apps.', 'success');
+                    showNotification('Instalando… En unos segundos aparece «AIFA Ops» en tus aplicaciones: ábrela desde ahí.', 'success');
                     if (installAppModalInstance && typeof installAppModalInstance.hide === 'function') {
                         installAppModalInstance.hide();
                     }
@@ -361,11 +364,7 @@ function setupPwaInstallExperience() {
             element.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (deferredPwaInstallEvent) {
-                    attemptInstallPrompt();
-                } else {
-                    showInstallInstructions();
-                }
+                attemptInstallPrompt();
             });
         };
 
@@ -395,7 +394,9 @@ function setupPwaInstallExperience() {
             updateInstallSupportAlert('installed');
         } else {
             showInstallButton();
-            if ('beforeinstallprompt' in window) {
+            if (deferredPwaInstallEvent) {
+                updateInstallSupportAlert('prompt-ready');
+            } else if ('beforeinstallprompt' in window || 'onbeforeinstallprompt' in window) {
                 updateInstallSupportAlert('pending');
             } else {
                 updateInstallSupportAlert('manual');
@@ -425,6 +426,8 @@ function setupPwaInstallExperience() {
 
         if (typeof window !== 'undefined') {
             window.showInstallInstructions = showInstallInstructions;
+            // Instala de verdad si Chrome lo permite; si no, muestra los pasos.
+            window.instalarApp = attemptInstallPrompt;
         }
         return swRegistrationPromise;
     } catch (err) {

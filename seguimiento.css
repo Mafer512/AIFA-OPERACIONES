@@ -2583,3 +2583,5 @@ button.seg-res-t:disabled { cursor: default; opacity: 1; }
     .seg-ck-resumen { flex-wrap: wrap; row-gap: 4px; }
     .seg-ck-r-txt { flex-basis: calc(100% - 30px); white-space: normal; }
 }
+.seg-avisos-txt.is-acceso { margin-bottom: 8px; padding: 9px 10px; border: 1px solid #fde68a; border-radius: 10px; background: var(--seg-warn-soft); color: var(--seg-text); }
+.seg-avisos-txt.is-acceso > i { color: var(--seg-warn); }

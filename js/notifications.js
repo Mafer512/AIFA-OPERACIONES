@@ -40,6 +40,21 @@
     const ua = () => navigator.userAgent || '';
     const esIOS = () => /iPhone|iPad|iPod/i.test(ua()) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const instalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    /* En Android hay dos formas de «agregar» la app y por fuera se ven igual:
+       instalada (Chrome genera una app de verdad y los avisos salen como de
+       «AIFA Ops») o acceso directo (los avisos salen como de Chrome). Chrome
+       sólo reconoce la primera; el manifiesto se declara a sí mismo en
+       «related_applications» para poder preguntarlo.
+       → 'app' | 'acceso' | 'navegador' | 'desconocido' */
+    async function tipoInstalacion() {
+        if (!instalada()) return 'navegador';
+        if (!/Android/i.test(ua())) return 'app';
+        if (typeof navigator.getInstalledRelatedApps !== 'function') return 'desconocido';
+        try {
+            const apps = await navigator.getInstalledRelatedApps();
+            return apps.some(a => a.platform === 'webapp') ? 'app' : 'acceso';
+        } catch (_) { return 'desconocido'; }
+    }
     const esLocal = () => location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/i.test(location.hostname) || !!window.__NO_SW__;
 
     /** «Android · Chrome», «iPhone», «Windows · Edge»… para saber qué teléfono es. */
@@ -245,7 +260,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizarLuego(); });
     if (document.readyState === 'complete') sincronizarLuego(); else window.addEventListener('load', sincronizarLuego);
 
-    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, sincronizar, nombreDispositivo, esIOS, instalada };
+    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, sincronizar, nombreDispositivo, esIOS, instalada, tipoInstalacion };
 
     // Compatibilidad con el botón viejo de la Agenda.
     window.agNotificationsInit = function () { avisarCambio(); };

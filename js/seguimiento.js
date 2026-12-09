@@ -1107,6 +1107,60 @@
         resolver(ok);
     }
 
+    /* ---------- Sonido propio de los avisos ----------
+       Con la app a la vista, suena el tono de AIFA. Con la app cerrada el tono
+       lo pone el teléfono (la web no puede elegirlo): por eso se puede descargar
+       y ponerlo en los ajustes de notificaciones. */
+    const TONO = 'sounds/aviso-aifa.wav';
+    const PREF_SONIDO = 'aifa.seg.sonido';
+    const sonidoActivo = () => { try { return localStorage.getItem(PREF_SONIDO) !== 'no'; } catch (_) { return true; } };
+    let ultimoTono = 0;
+    function sonarAviso(forzar) {
+        if (!forzar && (!sonidoActivo() || document.visibilityState === 'hidden')) return;
+        // Varios avisos juntos suenan una sola vez.
+        if (!forzar && Date.now() - ultimoTono < 2500) return;
+        ultimoTono = Date.now();
+        try {
+            const a = new Audio(TONO);
+            a.volume = .8;
+            const p = a.play();
+            // El navegador puede negarlo si aún no se ha tocado la pantalla: el aviso sale igual.
+            if (p && p.catch) p.catch(() => {});
+        } catch (_) { /* sin audio */ }
+    }
+
+    const esAndroid = () => /Android/i.test(navigator.userAgent || '');
+
+    /* Android crea los avisos web con importancia normal: suenan y se quedan en la
+       barra, sin asomarse. Sólo la persona puede subirla, una vez, en los ajustes. */
+    async function guiaEnPantalla() {
+        const v = await confirmar({
+            tono: 'aviso', icono: 'mobile-screen-button',
+            titulo: 'Que el aviso salga en pantalla',
+            texto: 'Android los deja en la barra de arriba hasta que tú le des permiso de asomarse. Se hace <b>una sola vez</b> en cada teléfono:',
+            listaTitulo: 'Pasos',
+            lista: [
+                { ico: 'paper-plane', txt: 'Toca <b>Mandarme una prueba</b>, aquí abajo.' },
+                { ico: 'hand-pointer', txt: 'Baja la barra de avisos y <b>deja presionado</b> el aviso. Toca el engrane o <b>Configuración</b>.' },
+                { ico: 'bell', txt: 'Elige <b>Predeterminado</b> o <b>Alerta</b> y enciende <b>Mostrar en pantalla</b> (según el teléfono: «Aparecer en pantalla», «Mostrar como emergente» o «Notificaciones flotantes»).' },
+                { ico: 'music', txt: 'Ahí mismo, en <b>Sonido</b>, elige el tono que quieras para estos avisos.' },
+                { ico: 'circle-question', txt: 'Si arriba dice <b>Chrome</b> y no <b>AIFA Ops</b>, lo más probable es que haya quedado como acceso directo: bórralo e instala la app desde el menú ⋮ de Chrome → <b>Instalar app</b>.' },
+            ],
+            alterno: { titulo: 'Tono de AIFA', texto: 'Descárgalo y elígelo en «Sonido», para reconocer estos avisos sin ver el teléfono.', boton: 'Descargar', icono: 'download' },
+            cancelar: 'Listo', aceptar: 'Mandarme una prueba', iconoAceptar: 'paper-plane',
+        });
+        if (v === 'alterno') {
+            const a = document.createElement('a');
+            a.href = TONO; a.download = 'Aviso AIFA.wav';
+            document.body.appendChild(a); a.click(); a.remove();
+            sonarAviso(true);
+            toast('Tono descargado: búscalo en «Sonido» al configurar el aviso.', 'ok');
+        } else if (v === 'si') {
+            const r = await window.AifaPush.probar();
+            toast(r.ok ? 'Prueba enviada: déjala presionada en la barra de avisos para configurarla.' : 'La prueba no salió: ' + r.error, r.ok ? 'ok' : 'error');
+        }
+    }
+
     /* ---------- Avisos al teléfono para quien valida ---------- */
     async function menuAvisos(anchor) {
         const P = window.AifaPush;
@@ -1131,6 +1185,7 @@
         } else {
             items = est === 'activo'
                 ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' },
+                    ...(esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#4f46e5' }] : []),
                     { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' },
                     { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
                 : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
@@ -1139,14 +1194,32 @@
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
                 : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando ' + que + '. El teléfono te pedirá permiso para <b>AIFA Ops</b>: acéptalo.') + '</div>';
         }
+        // Abierta desde un acceso directo: se ve igual que la app, pero Android muestra los avisos como de Chrome.
+        if (enApp && typeof P.tipoInstalacion === 'function' && await P.tipoInstalacion() === 'acceso') {
+            html = '<div class="seg-avisos-txt is-acceso"><i class="fas fa-triangle-exclamation"></i><span>Este ícono parece un <b>acceso directo</b>, no la app instalada: por eso los avisos salen como de <b>Chrome</b>. ' +
+                'Bórralo, abre esta página en Chrome e instálala con «Instalar».</span></div>' + html;
+            if (puedeInstalar) items = [{ valor: 'pasos', texto: 'Ver cómo instalarla bien', icono: 'download', color: '#d97706' }].concat(items);
+        }
+        items = items.concat({ valor: 'sonido', texto: sonidoActivo() ? 'Silenciar el tono dentro de la app' : 'Activar el tono dentro de la app', icono: sonidoActivo() ? 'volume-xmark' : 'volume-high' });
         abrirMenu(anchor, {
             titulo: 'Avisos al teléfono', ancho: 310,
             html,
             items,
             alElegir: async v => {
-                if (v === 'activar') {
+                if (v === 'pantalla') {
+                    await guiaEnPantalla();
+                } else if (v === 'sonido') {
+                    const prender = !sonidoActivo();
+                    try { localStorage.setItem(PREF_SONIDO, prender ? 'si' : 'no'); } catch (_) { /* nada */ }
+                    if (prender) sonarAviso(true);
+                    toast(prender ? 'Los avisos suenan con la app abierta.' : 'Los avisos ya no suenan con la app abierta.', 'ok');
+                } else if (v === 'activar') {
                     const r = await P.activar();
-                    if (r.ok) { toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok'); P.probar().catch(() => {}); }
+                    if (r.ok) {
+                        toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok');
+                        P.probar().catch(() => {});
+                        if (esAndroid()) guiaEnPantalla();
+                    }
                     else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado'), 'error');
                 } else if (v === 'reactivar') {
                     await P.desactivar();
@@ -1160,6 +1233,10 @@
                     await P.desactivar();
                     toast('Avisos desactivados en este teléfono.', 'ok');
                 } else if (v === 'instalar') {
+                    // Abre el «Instalar» de Chrome; si no está disponible, los pasos.
+                    if (typeof window.instalarApp === 'function') await window.instalarApp();
+                    else window.showInstallInstructions();
+                } else if (v === 'pasos') {
                     window.showInstallInstructions();
                 }
                 pintarBotonAvisos();
@@ -1463,6 +1540,7 @@
         if (nuevas.length) {
             b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre');
             nuevas.slice(0, 3).reverse().forEach(mostrarTarjetaAviso);
+            sonarAviso();
         }
     }
 
@@ -1567,6 +1645,7 @@
         if (b) { b.hidden = false; b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre'); }
         pintarCampana();
         mostrarTarjetaAviso(n);
+        sonarAviso();
     }
 
     function mostrarTarjetaAviso(n) {

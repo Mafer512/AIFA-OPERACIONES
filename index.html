@@ -135,7 +135,13 @@
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
     <link rel="icon" type="image/png" sizes="512x512" href="images/icons/aifa-app-icon-512.png?v=20251126">
     <link rel="apple-touch-icon" sizes="180x180" href="images/icons/aifa-app-icon-512.png?v=20251126">
+    <!-- Si cambia el ?v= del manifiesto, cambiarlo igual en su «related_applications»: así se sabe si la app quedó bien instalada. -->
     <link rel="manifest" href="manifest.webmanifest?v=20251126">
+    <script>
+        /* Chrome ofrece instalar la app una sola vez y muy temprano: se guarda aquí para que el botón «Instalar la app» sí la instale (script.js). */
+        window.__aifaInstalar = null;
+        window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__aifaInstalar = e; });
+    </script>
     
     <!-- Solo se precargan recursos visibles en el acceso inicial. -->
     <link rel="preload" as="image" href="images/Slot.jpeg" fetchpriority="high">
@@ -41887,11 +41893,19 @@ FF
                         <div class="tab-pane fade show active" id="install-android-pane" role="tabpanel"
                             aria-labelledby="install-android-tab">
                             <ol class="ps-3">
-                                <li>Abre esta página en Chrome para Android.</li>
-                                <li>Toca el ícono de menú (tres puntos) en la esquina superior derecha.</li>
-                                <li>Selecciona <strong>Añadir a pantalla principal</strong> y confirma.</li>
-                                <li>Chrome creará el acceso directo con el ícono de Operaciones AIFA.</li>
+                                <li>Si ya tienes un ícono de AIFA Ops que muestra avisos como de Chrome, es un
+                                    acceso directo: <strong>bórralo primero</strong>.</li>
+                                <li>Abre esta página en <strong>Chrome</strong> (no dentro de WhatsApp ni de otra app).</li>
+                                <li>Toca <strong>Intentar instalación automática</strong>, aquí abajo, y luego
+                                    <strong>Instalar</strong>.</li>
+                                <li>Si no aparece: menú de tres puntos → <strong>Instalar app</strong> o <strong>Agregar a
+                                    la pantalla principal</strong> → elige <strong>Instalar</strong>,
+                                    <strong>no</strong> «Crear acceso directo».</li>
+                                <li>Espera unos segundos y abre <strong>AIFA Ops</strong> desde la lista de aplicaciones
+                                    del teléfono.</li>
                             </ol>
+                            <p class="small text-muted mb-0">Para comprobarlo: debe aparecer en Ajustes → Aplicaciones como
+                                «AIFA Ops». Si no está ahí, quedó como acceso directo.</p>
                         </div>
                         <div class="tab-pane fade" id="install-ios-pane" role="tabpanel"
                             aria-labelledby="install-ios-tab">
@@ -42170,10 +42184,10 @@ FF
     <script src="js/vehiculos.js?v=5"></script>
     <script src="js/muebles-bienes.js?v=8"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=38">
+    <link rel="stylesheet" href="seguimiento.css?v=39">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=19"></script>
-    <script src="js/seguimiento.js?v=47"></script>
+    <script src="js/seguimiento.js?v=49"></script>
     <script src="js/email-analisis.js"></script>
     <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
@@ -42375,7 +42389,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261208-cargos2" defer></script>
+    <script src="script.js?v=20261209-inst" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->
@@ -44578,7 +44592,7 @@ window.AeropuertosModule = (function () {
 </div>
 <!-- /MODAL BORRAR MES DEMORAS -->
 
-<script src="js/notifications.js?v=20261209-app"></script>
+<script src="js/notifications.js?v=20261209-inst"></script>
 <script src="js/notif-arte.js?v=20261209"></script>
 <script src="js/agenda-alertas.js?v=20261208"></script>
 <script src="js/tarjeta-acceso.js?v=20261208-b"></script>
