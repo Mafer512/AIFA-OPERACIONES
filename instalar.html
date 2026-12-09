@@ -10,7 +10,8 @@
   Página ligera para instalar la app. La plataforma es pesada y Chrome sólo
   ofrece «Instalar» cuando la página termina de cargar; si no alcanza, deja un
   acceso directo (con avisos «de Chrome»). Aquí carga al instante, se comprueba
-  si quedó como app de verdad y, si no, se dice por qué.
+  si quedó como app de verdad y, si no, se dice por qué. Sirve desde cualquier
+  navegador (Chrome, Edge, Brave, Firefox, Samsung Internet…).
   El manifiesto debe ser el MISMO (con su ?v=) que el de index.html.
 -->
 <link rel="manifest" href="manifest.webmanifest?v=20251126">
@@ -36,6 +37,11 @@
   ol, ul { margin: 6px 0 0; padding-left: 20px; } li { margin: 5px 0; }
   details { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 10px; text-align: left; font-size: .82rem; color: #64748b; }
   summary { cursor: pointer; } pre { margin: 8px 0 0; white-space: pre-wrap; font: .78rem/1.5 ui-monospace, Consolas, monospace; }
+  .nota { margin: 8px 0; font-size: .86rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .chip { display: inline-flex; align-items: center; min-height: 42px; padding: 8px 14px; border: 1px solid #c7d2fe; border-radius: 999px; background: #eef2ff; color: #3730a3; font: 700 .88rem/1 system-ui, Roboto, sans-serif; text-decoration: none; cursor: pointer; }
+  #copiar { background: #fff; }
+  #otros > summary { font-size: .95rem; font-weight: 700; color: #3730a3; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -47,6 +53,11 @@
   <div id="caja" class="caja" hidden></div>
   <button id="instalar" class="btn" type="button" disabled><span class="giro" aria-hidden="true"></span>Preparando…</button>
   <a id="otro" class="btn sec" href="./" hidden>Ir a la plataforma</a>
+  <details id="otros" hidden><summary>Instalar con otro navegador</summary>
+    <p class="nota">Abre esta misma página en el que tengas:</p>
+    <div id="lista-otros" class="chips"></div>
+    <button id="copiar" class="chip" type="button">Copiar enlace</button>
+  </details>
   <details><summary>Datos para soporte</summary><pre id="datos"></pre></details>
 </main>
 <script>
@@ -56,20 +67,47 @@
   var ua = navigator.userAgent || '';
   var android = /Android/i.test(ua);
   var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // Samsung Internet, Edge, Firefox u Opera, o el navegador interno de otra app.
-  var otroNavegador = android && (!/Chrome\//.test(ua) || /SamsungBrowser|EdgA|OPR\/|Firefox|; wv\)|FBAN|FBAV|Instagram/i.test(ua));
+  // El navegador interno de otra app (Facebook, Instagram…) no puede instalar nada.
+  var dentroDeOtraApp = android && /; wv\)|FBAN|FBAV|Instagram|Line\//i.test(ua);
+  var nav = navigator.brave ? 'Brave' : /EdgA?\//.test(ua) ? 'Edge' : /SamsungBrowser/i.test(ua) ? 'Samsung Internet' : /OPR\//.test(ua) ? 'Opera'
+    : /Firefox|FxiOS/i.test(ua) ? 'Firefox' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : 'tu navegador';
   var comoApp = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  var oferta = null, instalando = false;
-  var datos = { 'Instalar disponible': 'no', 'App instalada': '?', 'Abierta como app': comoApp ? 'sí' : 'no', Resultado: '-', Navegador: ua };
+  var oferta = null, instalando = false, terminada = false;
+  var datos = { Navegador: nav, 'Instalar disponible': 'no', 'App instalada': '?', 'Abierta como app': comoApp ? 'sí' : 'no', Resultado: '-', Detalle: ua };
+
+  // Dónde está la opción en el menú de cada navegador.
+  var MENU = {
+    Chrome: ['Toca el menú <b>⋮</b>, arriba a la derecha.', 'Toca <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.', 'Elige <b>Instalar</b>, no «Crear acceso directo».'],
+    Brave: ['Toca el menú <b>⋮</b>.', 'Toca <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.', 'Elige <b>Instalar</b>.'],
+    Edge: ['Toca el menú de Edge, en la barra de abajo.', 'Toca <b>Agregar al teléfono</b> o <b>Agregar a la pantalla principal</b>.', 'Confirma con <b>Instalar</b> o <b>Agregar</b>.'],
+    'Samsung Internet': ['Toca el ícono de instalar junto a la dirección, o el menú <b>☰</b>.', 'Toca <b>Agregar página a</b> → <b>Pantalla de inicio</b>.', 'Confirma con <b>Instalar</b> o <b>Agregar</b>.'],
+    Firefox: ['Toca el menú <b>⋮</b>.', 'Toca <b>Instalar</b>, <b>Agregar aplicación a la pantalla</b> o <b>Agregar a la pantalla de inicio</b>.', 'Confirma con <b>Agregar</b>.'],
+    Opera: ['Toca el menú <b>⋮</b>.', 'Toca <b>Agregar a</b> → <b>Pantalla de inicio</b>.', 'Confirma con <b>Agregar</b>.'],
+    'tu navegador': ['Abre el menú de tu navegador.', 'Busca <b>Instalar app</b> o <b>Agregar a la pantalla de inicio</b>.', 'Confirma.']
+  };
+  var OTROS = [['Chrome', 'com.android.chrome'], ['Edge', 'com.microsoft.emmx'], ['Brave', 'com.brave.browser'], ['Firefox', 'org.mozilla.firefox'], ['Samsung Internet', 'com.sec.android.app.sbrowser']];
 
   function pintarDatos() { $('datos').textContent = Object.keys(datos).map(function (k) { return k + ': ' + datos[k]; }).join('\n'); }
   function estado(titulo, texto) { $('titulo').textContent = titulo; $('texto').textContent = texto; pintarDatos(); }
   function boton(html, activo) { var b = $('instalar'); b.hidden = !html; b.innerHTML = html || ''; b.disabled = !activo; }
   function caja(clase, html) { var c = $('caja'); c.hidden = !html; c.className = 'caja ' + (clase || ''); c.innerHTML = html || ''; }
   function enlace(texto, href) { var a = $('otro'); a.hidden = !texto; a.textContent = texto || ''; if (href) a.href = href; }
-  // Abre esta misma página en Chrome (desde otro navegador, otra app o el acceso directo).
-  function enChrome() {
-    return 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+  function pasos(l) { return '<ol>' + l.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; }
+  function reintentar() { boton('Volver a intentar', true); $('instalar').onclick = function () { location.reload(); }; }
+
+  /** Abre esta página en otro navegador; si no está en el teléfono, en su ficha de Play Store. */
+  function abrirEn(paquete) {
+    return 'intent://' + location.host + location.pathname + '#Intent;scheme=https;' + (paquete
+      ? 'package=' + paquete + ';S.browser_fallback_url=' + encodeURIComponent('https://play.google.com/store/apps/details?id=' + paquete) + ';' : '') + 'end';
+  }
+  function otrosNavegadores(abierto) {
+    var d = $('otros');
+    d.hidden = !android;
+    if (!android) return;
+    $('lista-otros').innerHTML = OTROS.filter(function (o) { return o[0] !== nav; }).map(function (o) {
+      return '<a class="chip" href="' + abrirEn(o[1]) + '">' + o[0] + '</a>';
+    }).join('');
+    if (abierto) d.open = true;
   }
 
   /** true = quedó instalada; false = no; null = este navegador no lo sabe decir. */
@@ -82,41 +120,45 @@
     }).catch(function () { return null; });
   }
 
-  function lista() {
-    instalando = false;
-    estado('AIFA Ops quedó instalada', 'Ciérrala aquí y ábrela desde su ícono, en tus aplicaciones.');
-    caja('ok', '<b>Lo que sigue</b><ol><li>Si tenías un ícono viejo de AIFA Ops, bórralo.</li><li>Abre <b>AIFA Ops</b> e inicia sesión.</li><li>Seguimiento → Más → Avisos al teléfono → <b>Activar</b>.</li></ol>');
+  function lista(segura) {
+    if (terminada) return;
+    instalando = false; terminada = true;
+    datos.Resultado = segura ? 'instalada' : 'aceptada, sin confirmar';
+    estado(segura ? 'AIFA Ops quedó instalada' : 'Busca AIFA Ops en tu teléfono', segura ? 'Ciérrala aquí y ábrela desde su ícono, en tus aplicaciones.' : 'Debe aparecer en tu pantalla de inicio o en tus aplicaciones.');
+    caja('ok', '<b>Lo que sigue</b><ol><li>Si tenías un ícono viejo de AIFA Ops, bórralo.</li><li>Abre <b>AIFA Ops</b> desde su ícono e inicia sesión.</li><li>Seguimiento → Más → Avisos al teléfono → <b>Activar</b>.</li>' +
+      (nav === 'Brave' ? '<li>En Brave: Configuración → Privacidad → enciende <b>Usar servicios de Google para mensajes push</b>. Sin eso no llegan los avisos.</li>' : '') + '</ol>');
     boton('', false); enlace('', './');
+    if (!segura) otrosNavegadores();
   }
 
   function fallo() {
     instalando = false;
-    datos.Resultado = 'Chrome no pudo crear la app';
-    estado('No se pudo instalar como app', 'Chrome no logró crearla y quizá dejó un acceso directo: si ves un ícono nuevo, bórralo.');
-    caja('mal', '<b>Revisa esto y vuelve a intentar</b><ul>' +
-      '<li><b>Play Store:</b> ábrela, con tu cuenta de Google iniciada. Chrome la usa para instalar.</li>' +
+    datos.Resultado = nav + ' no pudo crear la app';
+    estado(nav + ' no pudo crear la app', 'Pero hay otra forma: instálala con otro navegador.');
+    caja('mal', '<b>Si prefieres intentarlo otra vez aquí</b><ul>' +
+      '<li><b>Play Store:</b> ábrela y revisa que tengas tu cuenta de Google iniciada.</li>' +
       '<li><b>Espacio:</b> deja libre al menos 1 GB.</li>' +
-      '<li><b>Chrome:</b> actualízalo desde Play Store.</li>' +
-      '<li><b>Internet:</b> prueba con datos móviles; algunas redes de oficina lo bloquean.</li></ul>' +
-      'Si sigue igual, manda captura de «Datos para soporte».');
-    boton('Volver a intentar', true);
-    $('instalar').onclick = function () { location.reload(); };
+      '<li><b>' + nav + ':</b> actualízalo desde Play Store.</li>' +
+      '<li><b>Internet:</b> prueba con datos móviles.</li></ul>' +
+      'Si te quedó un ícono nuevo, también sirve: ábrelo y activa los avisos. Sólo que saldrán con el nombre de ' + nav + '.');
+    reintentar(); otrosNavegadores(true);
   }
 
   function manual() {
-    if (oferta || instalando) return;
-    estado('Instálala desde el menú', 'Chrome no mostró el botón automático en este teléfono.');
-    caja('info', '<ol><li>Toca el menú <b>⋮</b> de Chrome, arriba a la derecha.</li><li>Toca <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</li><li>Elige <b>Instalar</b>, no «Crear acceso directo».</li><li>Espera aquí: te avisamos si quedó bien.</li></ol>');
-    boton('', false); enlace('Ir a la plataforma', './');
+    if (oferta || instalando || terminada) return;
+    estado('Instálala desde el menú', 'Son tres toques en ' + nav + ':');
+    caja('info', pasos(MENU[nav] || MENU['tu navegador']) + 'Los nombres pueden cambiar un poco según la versión.');
+    boton('', false); enlace('Ir a la plataforma', './'); otrosNavegadores();
     vigilar(180, null);
   }
 
-  // Chrome tarda en crear la app: se pregunta cada 2 s hasta que aparezca.
+  // Crear la app tarda: se pregunta cada 2 s hasta que aparezca.
   function vigilar(segundos, alFallar) {
     var fin = Date.now() + segundos * 1000;
     (function ver() {
+      if (terminada) return;
       appInstalada().then(function (si) {
-        if (si) { datos.Resultado = 'instalada'; lista(); return; }
+        if (si) { lista(true); return; }
         if (Date.now() > fin) { if (alFallar) alFallar(si); return; }
         setTimeout(ver, 2000);
       });
@@ -133,57 +175,63 @@
       if (!r || r.outcome !== 'accepted') {
         instalando = false; datos.Resultado = 'cancelada';
         estado('Instalación cancelada', 'Cuando quieras, vuelve a intentarlo.');
-        boton('Volver a intentar', true);
-        $('instalar').onclick = function () { location.reload(); };
+        reintentar(); otrosNavegadores();
         return;
       }
       estado('Instalando AIFA Ops…', 'Puede tardar hasta un minuto. No cierres esta página.');
-      if (!android) { lista(); return; }
-      vigilar(90, function (si) { if (si === null) lista(); else fallo(); });
+      if (!android) { lista(true); return; }
+      // Sólo en Chrome es seguro decir que falló; los demás no siempre lo informan.
+      if (nav === 'Chrome') vigilar(90, function (si) { if (si === null) lista(false); else fallo(); });
+      else vigilar(15, function () { lista(false); });
     });
   }
 
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
-    if (instalando || otroNavegador) return;
+    if (instalando || terminada || dentroDeOtraApp) return;
     oferta = e; datos['Instalar disponible'] = 'sí';
     estado('Instalar AIFA Ops', 'Para recibir los avisos de tus tareas como app, con su nombre y su ícono.');
-    caja('', ''); enlace('', './');
+    caja('', ''); enlace('', './'); otrosNavegadores();
     boton('Instalar', true);
     $('instalar').onclick = instalar;
   });
 
+  $('copiar').onclick = function () {
+    var b = this, url = location.origin + location.pathname;
+    var ok = function () { b.textContent = 'Copiado'; setTimeout(function () { b.textContent = 'Copiar enlace'; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, function () { window.prompt('Copia el enlace:', url); });
+    else window.prompt('Copia el enlace:', url);
+  };
+
   if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
     navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model', 'fullVersionList']).then(function (v) {
       datos['Teléfono'] = [v.model, v.platform, v.platformVersion].filter(Boolean).join(' ');
-      datos['Versión'] = (v.fullVersionList || []).map(function (x) { return x.brand + ' ' + x.version; }).filter(function (x) { return /Chrome|Edge|Samsung/i.test(x); }).join(', ');
+      datos['Versión'] = (v.fullVersionList || []).map(function (x) { return x.brand + ' ' + x.version; }).filter(function (x) { return !/Not/i.test(x); }).join(', ');
       pintarDatos();
     }).catch(function () {});
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
   pintarDatos();
 
-  if (ios) {
-    estado(comoApp ? 'Ya estás en la app' : 'Agrégala a tu iPhone', comoApp ? 'No tienes que instalar nada más.' : 'En iPhone se instala desde Safari.');
-    if (!comoApp) caja('info', '<ol><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (el cuadro con la flecha hacia arriba).</li><li>Toca <b>Agregar a inicio</b> → <b>Agregar</b>.</li><li>Ábrela desde su ícono.</li></ol>');
+  if (comoApp) {
+    appInstalada().then(function (si) {
+      var directo = android && nav === 'Chrome' && si === false;
+      estado(directo ? 'Este ícono es un acceso directo' : 'Ya estás en la app', directo ? 'Funciona, pero los avisos salen con el nombre de Chrome.' : 'No tienes que instalar nada más.');
+      if (directo) { caja('info', 'Si quieres que salgan como <b>AIFA Ops</b>, instálala desde aquí abajo y luego borra este ícono.'); otrosNavegadores(true); }
+      boton('', false); enlace(directo ? 'Intentar en Chrome' : 'Ir al inicio', directo ? abrirEn('com.android.chrome') : './');
+    });
+  } else if (ios) {
+    estado('Agrégala a tu iPhone', 'Puedes hacerlo desde Safari, Chrome, Edge o Firefox.');
+    caja('info', pasos(['Toca <b>Compartir</b> (el cuadro con la flecha hacia arriba).', 'Baja y toca <b>Agregar a inicio</b> → <b>Agregar</b>.', 'Abre <b>AIFA Ops</b> desde su ícono.']) + 'Necesitas iOS 16.4 o más reciente. Si no ves la opción, usa Safari.');
     boton('', false); enlace('Ir a la plataforma', './');
-  } else if (otroNavegador) {
-    estado('Ábrela en Chrome', 'La app se instala desde Google Chrome.');
-    boton('', false); enlace('Abrir en Chrome', enChrome());
+  } else if (dentroDeOtraApp) {
+    estado('Ábrela en tu navegador', 'Desde aquí, dentro de otra app, no se puede instalar.');
+    boton('', false); enlace('Abrir en mi navegador', abrirEn('')); otrosNavegadores(true);
   } else {
     appInstalada().then(function (si) {
-      if (comoApp && android && si === false) {
-        estado('Este ícono es un acceso directo', 'Por eso los avisos salen como de Chrome.');
-        caja('mal', '<b>Cómo arreglarlo</b><ol><li>Toca <b>Abrir en Chrome</b> y luego <b>Instalar</b>.</li><li>Borra este ícono viejo y usa el nuevo.</li></ol>');
-        boton('', false); enlace('Abrir en Chrome', enChrome());
-      } else if (comoApp) {
-        estado('Ya estás en la app', 'No tienes que instalar nada más.');
-        boton('', false); enlace('Ir al inicio', './');
-      } else if (si) {
-        lista(); estado('AIFA Ops ya está instalada', 'Ábrela desde su ícono, en tus aplicaciones.');
-      } else {
-        setTimeout(manual, 10000);
-      }
+      if (si) { lista(true); estado('AIFA Ops ya está instalada', 'Ábrela desde su ícono, en tus aplicaciones.'); return; }
+      // Firefox nunca ofrece el botón automático: directo a los pasos.
+      if (nav === 'Firefox') manual(); else setTimeout(manual, 10000);
     });
   }
 })();

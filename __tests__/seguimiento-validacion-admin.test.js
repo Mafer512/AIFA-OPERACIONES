@@ -73,7 +73,8 @@ beforeAll(async () => {
                     entregada_por: 'Luis García', entregada_en: new Date(Date.now() - 2 * 864e5).toISOString(), fecha_limite: '2026-12-01',
                     checklist: [{ id: 's1', texto: 'Levantamiento en sitio', hecho: true, obs: 'Recorrido con el supervisor.', archivos: [{ path: 'p1/abcdef12.docx', nombre: 'Minuta.docx', tipo: 'docx', tam: 2048 }] }] }),
             tarea({ id: 'p2', folio: 2, titulo: 'Plan de fauna', estatus: 'por_validar', entregada_por: 'Ana Ruiz', entregada_en: new Date().toISOString(),
-                    recurrencia: 'anual', fecha_limite: '2026-11-30', tipo: 'renovacion' }),
+                    recurrencia: 'anual', fecha_limite: '2026-11-30', tipo: 'renovacion',
+                    checklist: [{ id: 'f1', texto: 'Solicitud', hecho: false, fecha_inicio: '2026-11-01', fecha: '2026-11-10' }, { id: 'f2', texto: 'Visita', hecho: false }] }),
             tarea({ id: 'a1', folio: 3, titulo: 'Abierta', fecha_limite: '2026-12-20' }),
         ],
         seguimiento_comentarios: [], seguimiento_actividad: [], agenda_2026: [],
@@ -146,6 +147,15 @@ test('«Validar» la deja terminada con su nombre; si se repite, programa la sig
     expect(db.seguimiento_tareas.some(x => x.titulo === 'Plan de fauna' && x.fecha_limite === '2027-11-30')).toBe(true);
     expect(document.querySelector('#seg-drawer .seg-barra-hecho').textContent).toContain('Hecha y validada');
     expect(document.getElementById('seg-validar').textContent).toBe('');
+    // Ya validada, sus subtareas se ven hechas aunque nadie las haya palomeado…
+    const dr = document.getElementById('seg-drawer');
+    expect(dr.querySelector('.seg-resumen .is-avance').textContent).toContain('2 de 2');
+    const casillas = [...dr.querySelectorAll('#seg-ck input[data-ck-accion="marcar"]')];
+    expect(casillas.map(c => [c.checked, c.disabled])).toEqual([[true, true], [true, true]]);
+    expect(dr.querySelector('#seg-ck .seg-ck-pl-bar').classList.contains('is-done')).toBe(true);
+    // …sin cambiar lo guardado: si se reabre, vuelve el avance real. La siguiente empieza de cero.
+    expect(t.checklist.map(i => i.hecho)).toEqual([false, false]);
+    expect(db.seguimiento_tareas.find(x => x.fecha_limite === '2027-11-30').checklist.map(i => i.hecho)).toEqual([false, false]);
 });
 
 test('el admin puede cerrar directo lo que él mismo palomea', async () => {

@@ -302,6 +302,8 @@ test('el panel de detalle abre con sus comentarios', async () => {
 test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro del total', async () => {
     fila('a1').click();
     await esperar();
+    // Sin subtareas, agregarlas es un renglón plegado.
+    document.querySelector('#seg-drawer [data-dr="subs"]').click();
     // Sin inicio en la tarea, el panel explica que primero va el periodo.
     expect(document.querySelector('#seg-ck .seg-ck-plan').textContent).toContain('Periodo de la tarea');
     const agregar = (texto, ini, fin, conBoton) => {
@@ -760,10 +762,39 @@ test('lo asignado por nombre a quien ya tiene cargo se ve con su cargo (aun desp
     expect(r().querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
 });
 
+test('sin subtareas también abre con su resumen: área, descripción a la vista y lo demás plegado', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const cuerpo = () => document.querySelector('#seg-drawer .seg-dr-body');
+    expect(cuerpo().querySelector('.seg-resumen').textContent).toContain('Área');
+    expect(cuerpo().querySelector('.seg-resumen .is-avance')).toBeNull();
+    expect(cuerpo().querySelector('.seg-paso')).toBeNull();
+    expect(document.getElementById('seg-ck')).toBeNull();
+    expect(cuerpo().querySelector('.seg-res-desc')).toBeNull();   // no tiene descripción
+    // «Área» abre los datos en ese campo.
+    cuerpo().querySelector('.seg-resumen [data-ir="subdireccion"]').click();
+    expect(cuerpo().querySelectorAll('.seg-paso')).toHaveLength(4);
+    expect(document.activeElement.dataset.dr).toBe('subdireccion');
+    const desc = cuerpo().querySelector('[data-campo="descripcion"]');
+    desc.value = 'Tapar los baches <b>antes</b> de lluvias';
+    desc.dispatchEvent(new Event('input', { bubbles: true }));
+    cuerpo().querySelector('[data-dr="datos"]').click();
+    await esperar(3);
+    // Con los datos plegados, la instrucción queda a la vista (y sin interpretar HTML).
+    expect(cuerpo().querySelector('.seg-res-desc-txt').textContent).toBe('Tapar los baches <b>antes</b> de lluvias');
+    // «Agregar subtareas» abre el renglón para escribir.
+    cuerpo().querySelector('[data-dr="subs"]').click();
+    expect(document.activeElement.id).toBe('seg-ck-nuevo');
+    if (process.env.SEG_DUMP2) { window.seguimientoModule.abrir('a3'); require('fs').writeFileSync(process.env.SEG_DUMP2, document.getElementById('seg-drawer').outerHTML); }
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
 test('varios responsables: se agregan desde el panel, se ven como «+N» y el WhatsApp pregunta a quién', async () => {
     window.seguimientoModule.abrir('a3');
     await esperar();
     const dr = () => document.getElementById('seg-drawer');
+    verDatos();
     dr().querySelector('[data-dr="otro-agregar"]').click();
     await esperar();
     const menu = document.getElementById('seg-menu');
@@ -838,6 +869,7 @@ test('quitar al principal deja como principal al siguiente; quitar a otro lo sac
     window.seguimientoModule.abrir('a3');
     await esperar();
     const dr = () => document.getElementById('seg-drawer');
+    verDatos();
     dr().querySelector('[data-dr="responsable"]').click();
     await esperar();
     [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Sin responsable')).click();

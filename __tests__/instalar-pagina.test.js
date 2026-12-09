@@ -41,7 +41,7 @@ afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 test('es ligera y usa el mismo manifiesto que la plataforma', () => {
     const m = s => s.match(/<link rel="manifest" href="([^"]+)"/)[1];
     expect(m(html)).toBe(m(leer('index.html')));
-    expect(html.length).toBeLessThan(20000);
+    expect(html.length).toBeLessThan(30000);
     expect(html).not.toMatch(/<script[^>]+src=/);
 });
 
@@ -61,7 +61,10 @@ test('si Chrome no logra crear la app, dice qué revisar', async () => {
     await montar();
     ofrecer('accepted'); boton().click();
     await avanzar(95000);
-    expect(titulo()).toBe('No se pudo instalar como app');
+    expect(titulo()).toBe('Chrome no pudo crear la app');
+    expect(document.getElementById('otros').open).toBe(true);   // y ofrece los demás navegadores
+    expect(document.getElementById('lista-otros').textContent).toBe('EdgeBraveFirefoxSamsung Internet');
+    expect(document.querySelector('#lista-otros a').getAttribute('href')).toContain('package=com.microsoft.emmx;S.browser_fallback_url=https%3A%2F%2Fplay.google.com');
     expect(document.getElementById('caja').textContent).toContain('Play Store');
     expect(boton().textContent).toBe('Volver a intentar');
 });
@@ -74,14 +77,42 @@ test('sin oferta de Chrome: pasos del menú, y avisa si al final quedó bien', a
     expect(titulo()).toBe('AIFA Ops quedó instalada');
 });
 
-test('acceso directo, otro navegador, ya instalada y iPhone', async () => {
+test('se instala desde cualquier navegador: botón si lo ofrece, o los pasos de su menú', async () => {
+    const pasos = () => document.getElementById('caja').textContent;
+    // Edge, Samsung, Opera: con el botón; si no confirman el resultado, no se dice que falló.
+    for (const n of ['Android Chrome/140 EdgA/140', 'Android SamsungBrowser/28 Chrome/130', 'Android Chrome/140 OPR/90']) {
+        await montar({ navegador: n });
+        ofrecer('accepted');
+        expect(boton().textContent).toBe('Instalar');
+        boton().click();
+        await avanzar(20000);
+        expect(titulo()).toBe('Busca AIFA Ops en tu teléfono');
+    }
+    // Firefox no tiene botón automático: los pasos salen de inmediato.
+    await montar({ navegador: 'Android Firefox/145' });
+    expect(titulo()).toBe('Instálala desde el menú');
+    expect(document.getElementById('texto').textContent).toContain('Firefox');
+    expect(pasos()).toContain('pantalla de inicio');
+    // Brave se presenta como Chrome; además necesita un ajuste para los avisos.
+    navigator.brave = {};
+    await montar();
+    ofrecer('accepted'); boton().click();
+    await avanzar(20000);
+    expect(pasos()).toContain('Usar servicios de Google para mensajes push');
+    delete navigator.brave;
+});
+
+test('acceso directo, dentro de otra app, ya instalada y iPhone', async () => {
     await montar({ standalone: true });
     expect(titulo()).toBe('Este ícono es un acceso directo');
-    expect(document.getElementById('otro').getAttribute('href')).toContain('package=com.android.chrome');
-    await montar({ navegador: 'Android SamsungBrowser/25 Chrome/120' });
-    expect(titulo()).toBe('Ábrela en Chrome');
+    await montar({ standalone: true, navegador: 'Android Firefox/145' });
+    expect(titulo()).toBe('Ya estás en la app');
+    await montar({ navegador: 'Android; wv) Chrome/140 FBAV' });
+    expect(titulo()).toBe('Ábrela en tu navegador');
+    expect(document.getElementById('otro').getAttribute('href')).not.toContain('package=');
     await montar({ instalada: [true] });
     expect(titulo()).toBe('AIFA Ops ya está instalada');
-    await montar({ navegador: 'iPhone Safari' });
+    await montar({ navegador: 'iPhone CriOS/140' });
     expect(titulo()).toBe('Agrégala a tu iPhone');
+    expect(document.getElementById('texto').textContent).toContain('Safari, Chrome, Edge o Firefox');
 });

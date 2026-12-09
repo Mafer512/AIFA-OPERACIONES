@@ -735,9 +735,17 @@
         return out;
     }
 
+    /** Las subtareas como se ven: si la tarea ya quedó completada (hecha y
+        validada), todas cuentan como hechas. Lo palomeado una por una no se
+        toca en la base: si la tarea se reabre, vuelve a verse el avance real. */
+    function subtareasVistas(t) {
+        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        return t && t.estatus === 'completada' ? items.map(i => i && !i.hecho ? Object.assign({}, i, { hecho: true }) : i) : items;
+    }
+
     /** Avance del checklist: { hechos, total, pct }. */
     function avanceChecklist(t) {
-        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        const items = subtareasVistas(t);
         const hechos = items.filter(i => i && i.hecho).length;
         return { hechos, total: items.length, pct: items.length ? Math.round(hechos * 100 / items.length) : 0 };
     }
@@ -759,7 +767,7 @@
 
     /** Subtareas que tienen fecha, en orden de inicio. */
     function subtareasConFecha(t) {
-        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        const items = subtareasVistas(t);
         const clave = i => inicioSubtarea(i) + '|' + i.fecha;
         return items.filter(i => i && i.fecha).slice().sort((a, b) => clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0);
     }
@@ -1294,7 +1302,7 @@
         // La nota para quien recibe el recordatorio (cada responsable tiene la suya).
         const nota = String(t.responsable_nota || '').trim();
         if (nota) lineas.push('', '📝 *Nota para ti:* ' + nota);
-        const pendientes = (Array.isArray(t.checklist) ? t.checklist : []).filter(i => i && !i.hecho).map(i => '   ▫️ ' + i.texto);
+        const pendientes = subtareasVistas(t).filter(i => i && !i.hecho).map(i => '   ▫️ ' + i.texto);
         if (pendientes.length) lineas.push('', 'Pendiente por atender:', ...pendientes.slice(0, 8));
         lineas.push('', sit === 'vencida'
             ? 'La fecha ya pasó: por favor infórmame hoy el avance y la nueva fecha de cumplimiento.'
@@ -1367,7 +1375,7 @@
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
         normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
-        estadisticas, estadisticasPorSubdireccion, avanceChecklist,
+        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
         posiblesDuplicadas, bloqueaDuplicado,

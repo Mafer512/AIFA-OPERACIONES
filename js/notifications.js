@@ -49,6 +49,8 @@
     async function tipoInstalacion() {
         if (!instalada()) return 'navegador';
         if (!/Android/i.test(ua())) return 'app';
+        // Sólo Chrome lo informa con certeza; Edge, Brave, Firefox, Samsung… instalan a su modo.
+        if (navigator.brave || /EdgA|OPR\/|SamsungBrowser|Firefox/i.test(ua())) return 'desconocido';
         if (typeof navigator.getInstalledRelatedApps !== 'function') return 'desconocido';
         try {
             const apps = await navigator.getInstalledRelatedApps();

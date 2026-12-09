@@ -205,6 +205,7 @@ describe('Diarias y Agenda en la página', () => {
 
         window.seguimientoModule.abrir('d1');
         await esperar(4);
+        document.querySelector('#seg-drawer [data-dr="datos"]').click();
         document.querySelector('#seg-drawer [data-dr="clase"]').click();
         [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Agenda')).click();
         await esperar();

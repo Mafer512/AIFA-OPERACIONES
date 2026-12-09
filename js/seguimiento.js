@@ -2400,7 +2400,7 @@
     }
 
     function tipSubtareas(t) {
-        const items = Array.isArray(t.checklist) ? t.checklist : [];
+        const items = C.subtareasVistas(t);
         const falta = items.filter(i => !i.hecho).map(i => '▫ ' + i.texto);
         const ck = C.avanceChecklist(t);
         return tip('Subtareas: ' + ck.hechos + ' de ' + ck.total + ' hechas', falta.length ? 'Falta: ' + falta.slice(0, 4).join('  ') + (falta.length > 4 ? '…' : '') : 'Todas hechas.', { ico: 'list-check' });
@@ -3193,7 +3193,7 @@
         flushTextos();
         cerrarMenu();
         state.dr = { modo: 'editar', id, tab: o.tab || 'comentarios', comentarios: null, actividad: null,
-            subsArriba: (buscar(id).checklist || []).length > 0, datos: false, ckEditar: [] };
+            datos: false, ckEditar: [] };
         pintarDrawer();
         mostrarDrawer(true);
         cargarComentarios(id);
@@ -3537,7 +3537,7 @@
                 { opc: true });
     }
 
-    /* La tarea de un vistazo, arriba de sus subtareas: quién, para cuándo,
+    /* La tarea de un vistazo, hasta arriba (con o sin subtareas): quién, para cuándo,
        cómo va y qué tan urgente. Estatus y prioridad se cambian aquí mismo;
        responsable y fecha abren los datos de la tarea en su campo. */
     function htmlResumenTarea(t, ed) {
@@ -3548,7 +3548,8 @@
         const sit = C.situacion(t, h);
         const abierta = C.estaAbierta(t);
         const otros = otrosDe(t).length;
-        const ficha = (attrs, ico, lbl, valor, sub, clase) =>
+        const sd = C.SUBDIR[t.subdireccion];
+        const ficha =(attrs, ico, lbl, valor, sub, clase) =>
             '<button type="button" class="seg-res-t' + (clase ? ' ' + clase : '') + '"' + attrs + '>' +
               '<span class="seg-res-l"><i class="fas fa-' + ico + '"></i>' + lbl + '</span>' +
               '<span class="seg-res-v">' + valor + '</span>' +
@@ -3567,11 +3568,21 @@
                 '<span class="seg-sw-dot" style="--c:' + est.color + '"></span>' + esc(est.nombre), '') +
             ficha(' data-dr="prioridad"' + (ed ? '' : ' disabled'), 'flag', 'Prioridad',
                 '<i class="fas fa-flag" style="color:' + prio.color + '"></i>' + esc(prio.nombre), '') +
-            '<div class="seg-res-t is-avance">' +
-              '<span class="seg-res-l"><i class="fas fa-list-check"></i>Avance</span>' +
-              '<span class="seg-res-v">' + ck.hechos + ' de ' + ck.total + ' <small>' + (ck.total === 1 ? 'subtarea' : 'subtareas') + '</small></span>' +
-              '<span class="seg-res-bar"><span style="width:' + ck.pct + '%"></span></span></div>' +
+            (ck.total
+                ? '<div class="seg-res-t is-avance">' +
+                    '<span class="seg-res-l"><i class="fas fa-list-check"></i>Avance</span>' +
+                    '<span class="seg-res-v">' + ck.hechos + ' de ' + ck.total + ' <small>' + (ck.total === 1 ? 'subtarea' : 'subtareas') + '</small></span>' +
+                    '<span class="seg-res-bar"><span style="width:' + ck.pct + '%"></span></span></div>'
+                // Sin subtareas no hay avance que medir: en su lugar, a qué área le toca.
+                : ficha(' data-dr="ver-datos" data-ir="subdireccion"', 'sitemap', 'Área',
+                    '<span class="seg-res-nom">' + esc(sd ? sd.corto || sd.nombre : 'Sin área') + '</span>', t.gerencia ? esc(t.gerencia) : '', 'is-area' + (sd ? '' : ' is-vacio'))) +
             '</div>';
+    }
+
+    /** La instrucción, a la vista bajo el resumen (se edita en los datos de la tarea). */
+    function htmlResumenDescripcion(t) {
+        const d = String(t.descripcion || '').trim();
+        return d ? '<div class="seg-res-desc"><span class="seg-res-l"><i class="fas fa-align-left"></i>Descripción</span><div class="seg-res-desc-txt" tabindex="0">' + linkify(esc(d)) + '</div></div>' : '';
     }
 
     /** En el detalle: palomear que ya se hizo, grande y a la vista. */
@@ -3721,18 +3732,21 @@
                 '<input type="text" class="seg-ctl" data-campo="etiquetas" placeholder="Separadas por coma, ej. IFT, licencias" value="' + esc((t.etiquetas || []).join(', ')) + '" maxlength="300"' + dis + '>',
                 { opc: true, full: true });
 
-        // Con subtareas, lo primero que se ve es su cronograma y la lista
-        // compacta; los datos de la tarea quedan plegados (se abren con un clic).
-        // Se decide al abrir la tarea, para que el panel no brinque al agregar
-        // o quitar subtareas.
-        const subsArriba = !creando && Boolean(dr.subsArriba);
-        const verDatos = !subsArriba || Boolean(dr.datos);
+        // Al abrir una tarea, lo primero es su resumen y, si tiene, el cronograma
+        // con la lista compacta de subtareas; los datos quedan plegados (se abren
+        // con un clic). Sin subtareas, agregarlas también es un renglón plegado.
+        const verDatos = Boolean(dr.datos);
+        const hayBorrador = Boolean(dr.ckBorrador && String(dr.ckBorrador.texto || '').trim());
+        const verSubs = creando || (t.checklist || []).length > 0 || Boolean(dr.subsAbiertas) || hayBorrador;
         const pasos = creando ? '' :
             paso(1, '¿Qué hay que hacer?', paso1) +
             paso(2, '¿A quién le toca?', paso2) +
             paso(3, '¿Para cuándo?', paso3) +
             paso(4, 'Seguimiento', paso4);
-        const secSubtareas = '<div class="seg-sec seg-sec-subtareas"><div class="seg-sec-h">' + htmlCabeceraSubtareas(t) + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>';
+        const secSubtareas = verSubs
+            ? '<div class="seg-sec seg-sec-subtareas"><div class="seg-sec-h">' + htmlCabeceraSubtareas(t) + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>'
+            : ed ? '<button type="button" class="seg-q-mas seg-subs-btn" data-dr="subs" aria-expanded="false"><i class="fas fa-plus seg-q-mas-chev"></i><span><b>Agregar subtareas</b> <span class="seg-opc">opcional</span>' +
+                '<small>Divide la tarea en pasos, cada uno con sus fechas.</small></span></button>' : '';
 
         // Si se repinta la misma tarea, se conserva el desplazamiento.
         const pintada = dr.id || 'nueva';
@@ -3758,15 +3772,13 @@
                     '<small>' + esc(resumenDetalles(t, dr)) + '</small></span></button>' +
                   (dr.detalles ? '<div class="seg-q-det"><div class="seg-campos seg-q-campos">' + htmlDetallesAlta(t, dis) + '</div>' : '')
                 : tituloCtl + htmlBarraHecho(t, ed) +
-                  (subsArriba
-                    ? htmlResumenTarea(t, ed) + secSubtareas +
-                      '<button type="button" class="seg-q-mas seg-datos-btn' + (verDatos ? ' is-open' : '') + '" data-dr="datos" aria-expanded="' + (verDatos ? 'true' : 'false') + '">' +
-                        '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (verDatos ? 'Ocultar los datos de la tarea' : 'Ver y editar los datos de la tarea') + '</b>' +
-                        '<small>Descripción, área, responsables, fechas, repetición, estatus y referencia.</small></span></button>' +
-                      (verDatos ? '<div class="seg-q-det seg-datos">' + pasos + '</div>' : '')
-                    : pasos)) +
+                  htmlResumenTarea(t, ed) + (verDatos ? '' : htmlResumenDescripcion(t)) + secSubtareas +
+                  '<button type="button" class="seg-q-mas seg-datos-btn' + (verDatos ? ' is-open' : '') + '" data-dr="datos" aria-expanded="' + (verDatos ? 'true' : 'false') + '">' +
+                    '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (!ed ? (verDatos ? 'Ocultar los datos de la tarea' : 'Ver los datos de la tarea') : verDatos ? 'Ocultar los datos de la tarea' : 'Ver y editar los datos de la tarea') + '</b>' +
+                    '<small>Descripción, área, responsables, fechas, repetición, estatus y referencia.</small></span></button>' +
+                  (verDatos ? '<div class="seg-q-det seg-datos">' + pasos + '</div>' : '')) +
               (creando && !dr.detalles ? '' :
-              (subsArriba ? '' : secSubtareas) +
+              (creando ? secSubtareas : '') +
               '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-paperclip"></i>Evidencias <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (evid.length || '') + '</span></div>' +
                 '<div id="seg-evid">' + (creando ? htmlEvidenciasPendientes() : htmlEvidencias(t, ed)) + '</div></div>') +
               (creando && dr.detalles ? '</div>' : '') +
@@ -3916,8 +3928,10 @@
     }
 
     function htmlChecklist(t, ed) {
-        const items = Array.isArray(t.checklist) ? t.checklist : [];
-        const rango = (t.fecha_inicio ? ' min="' + esc(t.fecha_inicio) + '"' : '') + (t.fecha_limite ? ' max="' + esc(t.fecha_limite) + '"' : '');
+        const items = C.subtareasVistas(t);
+        // Tarea completada: sus subtareas ya cuentan como hechas; para cambiarlas, se reabre.
+        const cerrada = t.estatus === 'completada';
+        const rango =(t.fecha_inicio ? ' min="' + esc(t.fecha_inicio) + '"' : '') + (t.fecha_limite ? ' max="' + esc(t.fecha_limite) + '"' : '');
         const fecha = (valor, attrs) => '<span class="seg-ck-fecha"><input type="date" value="' + esc(valor || '') + '"' + rango + attrs + '></span>';
         const parFechas = (ini, fin, attrsIni, attrsFin, extra) => '<div class="seg-ck-fechas">' +
             '<div class="seg-ck-f"><span class="seg-ck-f-lbl"><i class="fas fa-play"></i>Inicio</span>' + fecha(ini, attrsIni) + '</div>' +
@@ -3940,7 +3954,7 @@
             const etiqueta = i.fecha
                 ? '<span class="seg-ck-dur' + (fuera ? ' is-fuera' : '') + '">' + (fuera ? '<i class="fas fa-triangle-exclamation"></i>Fuera del periodo · ' : '') + textoDias(dur) + '</span>'
                 : '<span class="seg-ck-dur is-sin">Sin fecha</span>';
-            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed ? '' : ' disabled') + '>' +
+            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed && !cerrada ? '' : ' disabled') + '>' +
                 '<span class="seg-ck-num">' + (k + 1) + '</span>';
             // En una tarea ya creada, cada subtarea es un renglón: nombre, fechas y
             // días. Con un clic se abre para editarla (fechas, observaciones, archivos).
@@ -4621,8 +4635,8 @@
     function verDatosTarea(campo) {
         const dr = state.dr;
         if (!dr) return;
-        if (dr.subsArriba && !dr.datos) { flushTextos(); dr.datos = true; pintarDrawer(); }
-        const sel = campo === 'responsable' ? '#seg-drawer [data-dr="responsable"]'
+        if (dr.modo === 'editar' && !dr.datos) { flushTextos(); dr.datos = true; pintarDrawer(); }
+        const sel = ['responsable', 'subdireccion'].includes(campo) ? '#seg-drawer [data-dr="' + campo + '"]'
             : campo ? '#seg-drawer [data-campo="' + campo + '"]' : '#seg-drawer .seg-datos';
         const el = document.querySelector(sel);
         if (!el) return;
@@ -6643,6 +6657,7 @@
             case 'detalles': dr.detalles = !dr.detalles; pintarDrawer(); return;
             case 'datos': flushTextos(); dr.datos = !dr.datos; pintarDrawer(); return;
             case 'ver-datos': return verDatosTarea(el.dataset.ir);
+            case 'subs': dr.subsAbiertas = true; pintarDrawer(); $('seg-ck-nuevo')?.focus(); return;
             case 'pista-ok': state.guiaOculta = true; guardarPrefs(); pintarDrawer(); return;
             case 'whatsapp': return recordar(t.id, el);
             case 'estatus': return menuEstatus(el, t, v => cambiarDesdePanel({ estatus: v }));
