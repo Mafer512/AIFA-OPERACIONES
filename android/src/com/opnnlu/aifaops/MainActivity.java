@@ -29,6 +29,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -37,16 +38,21 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
 /** La plataforma a pantalla completa. Lo que se publica en el sitio se ve aquí sin actualizar la app. */
 public class MainActivity extends Activity {
+    /** La plataforma necesita un motor web de 2021 o más nuevo. */
+    private static final int MOTOR_MINIMO = 90;
     private static final int ARCHIVOS = 1, PERMISO_WEB = 2, PERMISO_AVISOS = 3, PERMISO_LUGAR = 4;
     private FrameLayout raiz;
     private WebView web, ventana;
+    private boolean ventanaConPagina;   // false = se abrió sólo para bajar algo o ir a otra app
     private Puente puente;
     private ValueCallback<Uri[]> eligiendo;
     private PermissionRequest pideWeb;
@@ -65,7 +71,9 @@ public class MainActivity extends Activity {
         web = nueva();
         web.addJavascriptInterface(puente, "AifaPuente");
         raiz.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        if (b == null || web.restoreState(b) == null) web.loadUrl(destino(getIntent()));
+        int motor = motorWeb();
+        if (motor > 0 && motor < MOTOR_MINIMO && !getPreferences(MODE_PRIVATE).getBoolean("sinMotor", false)) motorViejo(motor);
+        else if (b == null || web.restoreState(b) == null) web.loadUrl(destino(getIntent()));
         AvisosService.iniciar(this);
         buscarVersion();
     }
@@ -126,20 +134,45 @@ public class MainActivity extends Activity {
         w.setBackgroundColor(Color.WHITE);
         w.setWebViewClient(new Cliente());
         w.setWebChromeClient(new Navegador());
-        w.setDownloadListener((url, ua, disp, mime, largo) -> descargar(url, disp, mime));
+        w.setDownloadListener((url, ua, disp, mime, largo) -> {
+            // Regla: sólo se descarga lo que la persona pidió (un enlace, un botón o una ventana que
+            // abrió). Lo que la página carga sola en un recuadro no: ahí se pone «Abrir PDF».
+            if (w == ventana || pedida(url)) { descargar(url, disp, mime); cerrarSiVacia(); }
+            else web.evaluateJavascript("window.AifaApp&&AifaApp.enMarco(" + JSONObject.quote(url) + ")", null);
+        });
         return w;
     }
 
+    // Lo que la persona pidió bajar, por un minuto (hay enlaces que redirigen o tardan).
+    private final java.util.Map<String, Long> pedidas = new java.util.concurrent.ConcurrentHashMap<>();
+    void pedir(String url) { if (url != null) pedidas.put(url, System.currentTimeMillis()); }
+    private boolean pedida(String url) {
+        long limite = System.currentTimeMillis() - 60_000;
+        pedidas.values().removeIf(t -> t < limite);
+        return pedidas.containsKey(url);
+    }
+
     private class Cliente extends WebViewClient {
+        /** El motor de la app no muestra PDF dentro de la página (los descargaba solos al abrir): va un botón. */
+        @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            String ruta = r.getUrl().getPath(), acepta = r.getRequestHeaders().get("Accept");
+            if (r.isForMainFrame() || ruta == null || !ruta.toLowerCase().endsWith(".pdf") || acepta == null || !acepta.contains("text/html")) return null;
+            String h = "<meta charset=utf-8><meta name=viewport content='width=device-width'><body style='margin:0;min-height:90vh;display:grid;place-items:center;font-family:sans-serif;background:#f8fafc'>" +
+                    "<a href='" + r.getUrl().toString().replace("&", "&amp;").replace("'", "%27").replace("<", "%3C") + "' target='_blank' style='background:#4f46e5;color:#fff;font-weight:700;padding:15px 26px;border-radius:12px;text-decoration:none'>Abrir PDF</a>";
+            return new WebResourceResponse("text/html", "utf-8", new ByteArrayInputStream(h.getBytes(StandardCharsets.UTF_8)));
+        }
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
+            if (v == web && r.isForMainFrame() && r.hasGesture()) pedir(u.toString());
             if (!r.isForMainFrame() || nuestra(u) || "about".equals(u.getScheme()) || "blob".equals(u.getScheme())) return false;
             afuera(u);
-            if (v == ventana && v.getUrl() == null) cerrarVentana();
+            if (v == ventana) cerrarSiVacia();
             return true;
         }
-        @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { if (v == web) { fallo = false; preparar(url); } }
-        @Override public void onPageCommitVisible(WebView v, String url) { if (v == web) preparar(url); }
+        @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { if (v == web) { if (url != null && nuestra(Uri.parse(url))) fallo = false; preparar(url); } }
+        @Override public void onPageCommitVisible(WebView v, String url) {
+            if (v == web) preparar(url); else if (v == ventana && url != null && !url.startsWith("about:")) ventanaConPagina = true;
+        }
         @Override public void onPageFinished(WebView v, String url) { if (v == web) preparar(url); }
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
             if (v == web && r.isForMainFrame()) sinConexion();
@@ -153,6 +186,32 @@ public class MainActivity extends Activity {
         web.loadDataWithBaseURL(null, "<meta name=viewport content='width=device-width'><body style='margin:0;height:100vh;display:grid;place-items:center;background:#0a1f44;color:#fff;font-family:sans-serif;text-align:center'>" +
                 "<div style='padding:28px'><h2 style='margin:0 0 8px'>Sin conexión</h2><p style='color:#cbd5e1;margin:0 0 22px'>No se pudo abrir AIFA Ops. Revisa tu internet.</p>" +
                 "<a href='" + Config.SITIO + "' style='display:inline-block;background:#4f46e5;color:#fff;font-weight:700;padding:15px 30px;border-radius:12px;text-decoration:none'>Reintentar</a></div>", "text/html", "utf-8", null);
+    }
+    /** Versión del componente del teléfono que muestra páginas (0 = no se sabe). */
+    int motorWeb() {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/([0-9]+)").matcher(web.getSettings().getUserAgentString());
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+    private String paqueteMotor() {
+        if (Build.VERSION.SDK_INT >= 26 && WebView.getCurrentWebViewPackage() != null) return WebView.getCurrentWebViewPackage().packageName;
+        return "com.google.android.webview";
+    }
+    /** Con un motor viejo la plataforma se queda cargando: mejor decir qué falta y llevar a actualizarlo. */
+    private void motorViejo(int version) {
+        // Ventana de Android, no página: la dibuja el teléfono aunque ese componente falle.
+        new AlertDialog.Builder(this).setTitle("Falta actualizar un componente").setCancelable(false)
+                .setMessage("AIFA Ops usa el WebView de tu teléfono para mostrarse, y el tuyo es muy viejo (versión " + version + "). " + (char) 10 + (char) 10 + "Actualízalo en la tienda de tu teléfono (en Huawei, AppGallery) y vuelve a abrir la app.")
+                .setPositiveButton("Actualizar", (d, w) -> { abrirTienda(paqueteMotor()); finish(); })
+                .setNegativeButton("Abrir de todos modos", (d, w) -> {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("sinMotor", true).apply();
+                    web.loadUrl(destino(getIntent()));
+                }).show();
+    }
+    private void abrirTienda(String paquete) {
+        for (String u : new String[]{"appmarket://details?id=" + paquete, "market://details?id=" + paquete, "https://play.google.com/store/apps/details?id=" + paquete}) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception e) { /* la siguiente */ }
+        }
+        aviso("Busca «WebView» en la tienda de tu teléfono y actualízalo.");
     }
     /** WhatsApp, correo, teléfono y otros sitios se abren en su app. */
     private void afuera(Uri u) {
@@ -172,6 +231,7 @@ public class MainActivity extends Activity {
     private class Navegador extends WebChromeClient {
         @Override public boolean onCreateWindow(WebView v, boolean dialogo, boolean gesto, Message m) {
             cerrarVentana();
+            ventanaConPagina = false;
             ventana = nueva();
             raiz.addView(ventana, new FrameLayout.LayoutParams(-1, -1));
             ((WebView.WebViewTransport) m.obj).setWebView(ventana);
@@ -217,6 +277,7 @@ public class MainActivity extends Activity {
         @Override public void onShowCustomView(View v, CustomViewCallback cb) { video = v; alCerrar = cb; v.setBackgroundColor(Color.BLACK); raiz.addView(v, new FrameLayout.LayoutParams(-1, -1)); }
         @Override public void onHideCustomView() { if (video != null) raiz.removeView(video); video = null; if (alCerrar != null) alCerrar.onCustomViewHidden(); alCerrar = null; }
     }
+    private void cerrarSiVacia() { if (ventana != null && !ventanaConPagina) cerrarVentana(); }
     private void cerrarVentana() {
         if (ventana == null) return;
         WebView w = ventana;
@@ -307,14 +368,15 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> Archivos.abrir(this, u, mime));
         } catch (Exception e) { aviso("No se pudo guardar el archivo."); }
     }
-    private void descargar(String url, String disposicion, String mime) {
+    void descargar(String url, String disposicion, String mime) {
         if (url.startsWith("blob:") || url.startsWith("data:")) {
-            // Sin nombre propio: la página lo baja con la función del puente.
-            web.evaluateJavascript("(function(){var a=document.createElement('a');a.href=" + JSONObject.quote(url) + ";a.download='archivo';a.click()})()", null);
+            // Lo arma la página: lo baja con la función del puente.
+            web.evaluateJavascript("window.AifaApp&&AifaApp.abrir(" + JSONObject.quote(url) + ")", null);
             return;
         }
         if (url.toLowerCase().contains(".apk")) { afuera(Uri.parse(url)); return; }
         if (!puedeGuardar()) return;
+        if ("application/pdf".equals(mime)) { abrirPdf(url, Archivos.limpio(URLUtil.guessFileName(url, disposicion, mime))); return; }
         try {
             String n = Archivos.limpio(URLUtil.guessFileName(url, disposicion, mime));
             DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)).setMimeType(mime).setTitle(n)
@@ -324,8 +386,24 @@ public class MainActivity extends Activity {
             if (c != null) r.addRequestHeader("Cookie", c);
             ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
             aviso("Descargando " + n + "…");
-            if (ventana != null && ventana.getUrl() == null) cerrarVentana();
         } catch (Exception e) { afuera(Uri.parse(url)); }
+    }
+
+    /** Baja el PDF y lo abre de una vez con el lector del teléfono. */
+    private void abrirPdf(String url, String nombre) {
+        aviso("Abriendo " + nombre + "…");
+        String galleta = CookieManager.getInstance().getCookie(url);
+        new Thread(() -> {
+            try {
+                HttpURLConnection x = (HttpURLConnection) new URL(url).openConnection();
+                x.setConnectTimeout(15000);
+                x.setReadTimeout(60000);
+                if (galleta != null) x.setRequestProperty("Cookie", galleta);
+                if (x.getResponseCode() != 200) throw new Exception("HTTP " + x.getResponseCode());
+                byte[] b = AvisosService.bytes(x.getInputStream(), 120_000_000);
+                guardarArchivo(nombre, "application/pdf", b);
+            } catch (Exception e) { aviso("No se pudo abrir el PDF. Revisa tu internet."); }
+        }).start();
     }
 
     /** Si hay una versión nueva de la app (cambia muy pocas veces), ofrece descargarla. */

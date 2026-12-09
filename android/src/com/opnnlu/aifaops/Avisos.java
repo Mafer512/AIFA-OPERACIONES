@@ -10,10 +10,11 @@ import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 
 /** Cómo se ven y suenan los avisos. */
 final class Avisos {
-    static final String TAREAS = "tareas_v1", SERVICIO = "servicio";
+    static final String TAREAS = "tareas_v1", SERVICIO = "servicio_v2";
     private static final long[] VIBRA = {0, 180, 90, 180};
 
     static NotificationManager gestor(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
@@ -33,10 +34,11 @@ final class Avisos {
         t.setLightColor(0xFF4F46E5);
         t.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         n.createNotificationChannel(t);
-        NotificationChannel s = new NotificationChannel(SERVICIO, "Conexión de avisos", NotificationManager.IMPORTANCE_MIN);
-        s.setDescription("Mantiene la app lista para recibir avisos. Puedes ocultarla.");
+        NotificationChannel s = new NotificationChannel(SERVICIO, "Conexión de avisos", NotificationManager.IMPORTANCE_LOW);
+        s.setDescription("Mantiene la app lista para recibir avisos, sin sonido.");
         s.setShowBadge(false);
         n.createNotificationChannel(s);
+        n.deleteNotificationChannel("servicio");
     }
 
     static boolean permitidos(Context c) { return gestor(c).areNotificationsEnabled(); }
@@ -69,5 +71,15 @@ final class Avisos {
         if (tarea != null && !tarea.isEmpty())
             b.addAction(new Notification.Action.Builder(null, "entrega".equals(tipo) ? "Revisar y validar" : "Abrir la tarea", ir).build());
         gestor(c).notify("aviso", id, b.build());
+        encender(c);
+    }
+    /** Con el teléfono bloqueado, prende la pantalla unos segundos para que el aviso se vea. */
+    @SuppressWarnings("deprecation")
+    private static void encender(Context c) {
+        try {
+            PowerManager p = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            if (!p.isInteractive() && permitidos(c))
+                p.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "aifaops:pantalla").acquire(6000);
+        } catch (Exception e) { /* el aviso ya sonó */ }
     }
 }

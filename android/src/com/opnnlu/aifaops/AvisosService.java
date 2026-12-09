@@ -3,15 +3,18 @@ package com.opnnlu.aifaops;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
@@ -23,90 +26,141 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Pregunta por los avisos nuevos directo a la base, sin servicios de Google.
  * Cada minuto con la pantalla encendida y cada dos con ella apagada; si falla la
- * conexión espera cada vez más (hasta 5 min), y al volver la red pregunta enseguida.
+ * conexión espera más (hasta 3 min). Al encender o desbloquear la pantalla, o al
+ * volver la red, pregunta enseguida.
+ *
+ * Con la pantalla apagada lo despierta una alarma del sistema y suelta el procesador en
+ * segundos. NO se debe mantener despierto: Huawei cierra a la fuerza las apps que lo
+ * hacen más de una hora (dontkillmyapp.com/huawei).
  */
 public class AvisosService extends Service {
     private static final String TAG = "AifaAvisos";
-    private static final long ENCENDIDA = 60_000, APAGADA = 120_000, MAXIMO = 300_000;
-    private HandlerThread hilo;
-    private Handler h;
-    private PowerManager.WakeLock despierto;
+    static final String REVISAR = "com.opnnlu.aifaops.REVISAR";
+    private static final long ENCENDIDA = 60_000, APAGADA = 120_000, MAXIMO = 180_000;
+    private static final ExecutorService UNO = Executors.newSingleThreadExecutor();
+    private static volatile int fallas;
+    private static volatile long ultimoIntento;
+    private static volatile boolean enFila;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Runnable ciclo = () -> revisar(this, null);
     private ConnectivityManager.NetworkCallback red;
-    private int fallas;
-    private final Runnable ciclo = this::revisar;
+    private BroadcastReceiver pantalla;
+    private static volatile AvisosService vivo;
 
     static void iniciar(Context c) {
         if (!new Guardado(c).activo()) return;
         vigilar(c);
+        if (vivo != null) { revisar(c, null); return; }
         try {
             Intent i = new Intent(c, AvisosService.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Exception e) { Log.w(TAG, "No se pudo iniciar ahora: " + e.getMessage()); }
     }
     static void detener(Context c) {
-        alarma(c).cancel(despertar(c));
+        alarma(c).cancel(despertar(c, 7, null));
+        alarma(c).cancel(despertar(c, 8, REVISAR));
         c.stopService(new Intent(c, AvisosService.class));
     }
     private static AlarmManager alarma(Context c) { return (AlarmManager) c.getSystemService(ALARM_SERVICE); }
-    private static PendingIntent despertar(Context c) {
-        return PendingIntent.getBroadcast(c, 7, new Intent(c, Despertador.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    private static PendingIntent despertar(Context c, int codigo, String accion) {
+        return PendingIntent.getBroadcast(c, codigo, new Intent(c, Despertador.class).setAction(accion), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
     /** Si el sistema cierra el servicio, cada 15 min se vuelve a levantar. */
     private static void vigilar(Context c) {
         alarma(c).setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + AlarmManager.INTERVAL_FIFTEEN_MINUTES,
-                AlarmManager.INTERVAL_FIFTEEN_MINUTES, despertar(c));
+                AlarmManager.INTERVAL_FIFTEEN_MINUTES, despertar(c, 7, null));
     }
+    /** La siguiente revisión: la alarma despierta al teléfono aunque esté bloqueado. */
+    private static void programar(Context c, long ms) {
+        AvisosService s = vivo;
+        if (s != null) { s.h.removeCallbacks(s.ciclo); s.h.postDelayed(s.ciclo, ms); }
+        long cuando = SystemClock.elapsedRealtime() + ms + (encendida(c) ? 20_000 : 0);
+        PendingIntent p = despertar(c, 8, REVISAR);
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !alarma(c).canScheduleExactAlarms()) alarma(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, cuando, p);
+            else alarma(c).setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, cuando, p);
+        } catch (Exception e) { Log.w(TAG, "Sin alarma: " + e.getMessage()); }
+    }
+    private static PowerManager energia(Context c) { return (PowerManager) c.getSystemService(POWER_SERVICE); }
+    static boolean encendida(Context c) { return energia(c).isInteractive(); }
 
     @Override public void onCreate() {
         super.onCreate();
         Avisos.canales(this);
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, Avisos.servicio(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, Avisos.servicio(this));
-        despierto = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aifaops:avisos");
-        despierto.setReferenceCounted(false);
-        hilo = new HandlerThread("avisos");
-        hilo.start();
-        h = new Handler(hilo.getLooper());
+        vivo = this;
         red = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { fallas = 0; programar(1500); }
+            @Override public void onAvailable(Network n) { fallas = 0; h.postDelayed(ciclo, 1500); }
         };
         try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(red); } catch (Exception e) { red = null; }
+        pantalla = new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) { fallas = 0; revisar(c, null); }
+        };
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        f.addAction(Intent.ACTION_SCREEN_OFF);   // pasa de inmediato al ritmo por alarma
+        registerReceiver(pantalla, f);
     }
     @Override public int onStartCommand(Intent i, int banderas, int id) {
         if (!new Guardado(this).activo()) { stopSelf(); return START_NOT_STICKY; }
-        despierto.acquire();
-        programar(0);
+        revisar(this, null);
         return START_STICKY;
     }
     @Override public void onDestroy() {
-        if (h != null) h.removeCallbacksAndMessages(null);
-        if (hilo != null) hilo.quitSafely();
+        if (vivo == this) vivo = null;
+        h.removeCallbacksAndMessages(null);
         if (red != null) try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(red); } catch (Exception e) { /* nada */ }
-        if (despierto != null && despierto.isHeld()) despierto.release();
+        if (pantalla != null) try { unregisterReceiver(pantalla); } catch (Exception e) { /* nada */ }
         super.onDestroy();
     }
     @Override public IBinder onBind(Intent i) { return null; }
 
-    /** Siempre una sola espera a la vez: nunca se juntan varias consultas. */
-    private void programar(long ms) { h.removeCallbacks(ciclo); h.postDelayed(ciclo, ms); }
-
-    private void revisar() {
-        Guardado g = new Guardado(this);
-        if (!g.activo()) { stopSelf(); return; }
+    /**
+     * Una revisión a la vez y nunca pegadas (5 s entre una y otra), venga de la alarma,
+     * de la pantalla, de la red o del reloj. alTerminar siempre se llama.
+     */
+    static synchronized void revisar(Context c0, Runnable alTerminar) {
+        Context c = c0.getApplicationContext();
+        Guardado g = new Guardado(c);
+        long falta = ultimoIntento + 5000 - SystemClock.elapsedRealtime();
+        if (!g.activo() || enFila || (ultimoIntento > 0 && falta > 0)) { if (alTerminar != null) alTerminar.run(); return; }
+        enFila = true;
+        PowerManager.WakeLock w = energia(c).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aifaops:revision");
+        w.acquire(50_000);
+        WifiManager.WifiLock wifi = null;
         try {
-            if (!consultar(this, g)) { Log.w(TAG, "La llave ya no sirve"); g.quitar(); detener(this); return; }
-            fallas = 0;
-        } catch (Exception e) {
-            fallas = Math.min(fallas + 1, 6);
-            Log.w(TAG, "Sin respuesta (" + fallas + "): " + e);
-        }
-        boolean pantalla = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
-        long normal = pantalla ? ENCENDIDA : APAGADA;
-        programar(fallas == 0 ? normal : Math.min(normal * fallas, MAXIMO));
+            wifi = ((WifiManager) c.getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "aifaops:revision");
+            wifi.acquire();
+        } catch (Exception e) { /* sin wifi */ }
+        final WifiManager.WifiLock wf = wifi;
+        UNO.execute(() -> {
+            try {
+                ultimoIntento = SystemClock.elapsedRealtime();
+                boolean sigue = true;
+                try {
+                    sigue = consultar(c, g);
+                    fallas = 0;
+                } catch (Exception e) {
+                    fallas = Math.min(fallas + 1, 6);
+                    Log.w(TAG, "Sin respuesta (" + fallas + "): " + e);
+                }
+                if (!sigue) { Log.w(TAG, "La llave ya no sirve"); g.quitar(); detener(c); return; }
+                long normal = encendida(c) ? ENCENDIDA : APAGADA;
+                programar(c, fallas == 0 ? normal : Math.min(Math.max(normal, 30_000L * fallas), MAXIMO));
+            } finally {
+                enFila = false;
+                if (wf != null && wf.isHeld()) wf.release();
+                if (alTerminar != null) alTerminar.run();
+                if (w.isHeld()) w.release();
+            }
+        });
     }
 
     /** false = este teléfono ya no está registrado. Lanza un error si no hubo respuesta. */
@@ -138,10 +192,14 @@ public class AvisosService extends Service {
             return true;
         } finally { x.disconnect(); }
     }
-    static String leer(InputStream e) throws Exception {
+    static String leer(InputStream e) throws Exception { return new String(bytes(e, 2_000_000), "UTF-8"); }
+    static byte[] bytes(InputStream e, int maximo) throws Exception {
         ByteArrayOutputStream s = new ByteArrayOutputStream();
-        byte[] b = new byte[8192];
-        for (int n; (n = e.read(b)) > 0 && s.size() < 2_000_000; ) s.write(b, 0, n);
-        return s.toString("UTF-8");
+        byte[] b = new byte[16384];
+        for (int n; (n = e.read(b)) > 0; ) {
+            if (s.size() + n > maximo) throw new Exception("muy grande");
+            s.write(b, 0, n);
+        }
+        return s.toByteArray();
     }
 }

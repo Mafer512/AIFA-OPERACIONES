@@ -16,15 +16,20 @@ final class Guardado {
     /** El último aviso visto; -1 = recién activado. */
     long desde() { return p.getLong("desde", -1); }
     long revisado() { return p.getLong("revisado", 0); }
+    /** La última vez que el teléfono durmió la app más de 10 min: cuántos minutos y cuándo terminó. */
+    int pausaMinutos() { return p.getInt("pausa", 0); }
+    long pausaFin() { return p.getLong("pausaFin", 0); }
 
     void activar(String llave, String url, String clave) {
         SharedPreferences.Editor e = p.edit().putString("url", url).putString("clave", clave);
-        if (!llave.equals(llave())) e.putString("llave", llave).putLong("desde", -1).putString("vistos", "");
+        if (!llave.equals(llave())) e.putString("llave", llave).putLong("desde", -1).putString("vistos", "").remove("revisado").remove("pausa").remove("pausaFin");
         e.apply();
     }
     void quitar() { p.edit().clear().apply(); }
     void revisado(long ultimo) {
-        SharedPreferences.Editor e = p.edit().putLong("revisado", System.currentTimeMillis());
+        long ahora = System.currentTimeMillis(), hueco = revisado() > 0 ? ahora - revisado() : 0;
+        SharedPreferences.Editor e = p.edit().putLong("revisado", ahora);
+        if (hueco > 600_000) e.putInt("pausa", (int) Math.min(hueco / 60_000, 100_000)).putLong("pausaFin", ahora);
         if (ultimo > desde()) e.putLong("desde", ultimo);
         e.apply();
     }
