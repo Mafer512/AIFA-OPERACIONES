@@ -5,7 +5,7 @@
 # La llave NUNCA va en el repositorio: sin ella no se pueden publicar actualizaciones.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION_CODIGO=${VERSION_CODIGO:-6}; VERSION=${VERSION:-1.5}
+VERSION_CODIGO=${VERSION_CODIGO:-5}; VERSION=${VERSION:-1.4}
 SITIO=${SITIO:-https://opn-nlu.com/}; BASE_DATOS=${BASE_DATOS:-https://fgstncvuuhpgyzmjceyr.supabase.co}
 SALIDA=${SALIDA:-../descargas/AIFA-Ops.apk}
 w() { cygpath -w "$1" 2>/dev/null || echo "$1"; }
