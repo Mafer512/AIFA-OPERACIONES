@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1f44">
+<meta name="robots" content="noindex">
+<title>Instalar AIFA Ops</title>
+<!--
+  Página ligera para instalar la app. La plataforma es pesada y Chrome sólo
+  ofrece «Instalar» cuando la página termina de cargar; si no alcanza, deja un
+  acceso directo (con avisos «de Chrome»). Aquí carga al instante, se comprueba
+  si quedó como app de verdad y, si no, se dice por qué.
+  El manifiesto debe ser el MISMO (con su ?v=) que el de index.html.
+-->
+<link rel="manifest" href="manifest.webmanifest?v=20251126">
+<link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
+<link rel="apple-touch-icon" href="images/icons/aifa-app-icon-512.png?v=20251126">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 20px 16px; background: linear-gradient(150deg, #0a1f44 0%, #1e3a8a 60%, #4f46e5 100%); font: 16px/1.5 system-ui, -apple-system, Roboto, "Segoe UI", sans-serif; color: #0f172a; }
+  main { width: 100%; max-width: 430px; padding: 26px 22px 18px; border-radius: 22px; background: #fff; box-shadow: 0 24px 60px rgba(2, 6, 23, .4); text-align: center; }
+  .ico { width: 84px; height: 84px; border-radius: 20px; box-shadow: 0 8px 22px rgba(15, 23, 42, .25); }
+  h1 { margin: 14px 0 4px; font-size: 1.4rem; line-height: 1.2; }
+  p { margin: 0 0 14px; color: #475569; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px; padding: 12px 16px; border: 0; border-radius: 14px; background: #4f46e5; color: #fff; font-family: inherit; font-size: 1.05rem; font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer; }
+  .btn:disabled { background: #c7d2fe; color: #3730a3; cursor: default; }
+  .btn.sec { margin-top: 10px; min-height: 46px; background: #eef2ff; color: #3730a3; font-size: .95rem; }
+  .btn:focus-visible { outline: 3px solid #a5b4fc; outline-offset: 2px; }
+  .giro { width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: giro .8s linear infinite; }
+  @keyframes giro { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .giro { animation-duration: 3s; } }
+  .caja { margin: 14px 0; padding: 12px 14px; border-radius: 12px; text-align: left; font-size: .94rem; }
+  .caja > b:first-child { display: block; margin-bottom: 2px; }
+  .ok { background: #f0fdf4; color: #14532d; } .mal { background: #fffbeb; color: #78350f; } .info { background: #f1f5f9; color: #334155; }
+  ol, ul { margin: 6px 0 0; padding-left: 20px; } li { margin: 5px 0; }
+  details { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 10px; text-align: left; font-size: .82rem; color: #64748b; }
+  summary { cursor: pointer; } pre { margin: 8px 0 0; white-space: pre-wrap; font: .78rem/1.5 ui-monospace, Consolas, monospace; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img class="ico" src="images/icons/aifa-app-icon-192.png?v=20251126" alt="">
+  <h1 id="titulo">Instalar AIFA Ops</h1>
+  <p id="texto" aria-live="polite">Preparando la instalación…</p>
+  <div id="caja" class="caja" hidden></div>
+  <button id="instalar" class="btn" type="button" disabled><span class="giro" aria-hidden="true"></span>Preparando…</button>
+  <a id="otro" class="btn sec" href="./" hidden>Ir a la plataforma</a>
+  <details><summary>Datos para soporte</summary><pre id="datos"></pre></details>
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var ua = navigator.userAgent || '';
+  var android = /Android/i.test(ua);
+  var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Samsung Internet, Edge, Firefox u Opera, o el navegador interno de otra app.
+  var otroNavegador = android && (!/Chrome\//.test(ua) || /SamsungBrowser|EdgA|OPR\/|Firefox|; wv\)|FBAN|FBAV|Instagram/i.test(ua));
+  var comoApp = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  var oferta = null, instalando = false;
+  var datos = { 'Instalar disponible': 'no', 'App instalada': '?', 'Abierta como app': comoApp ? 'sí' : 'no', Resultado: '-', Navegador: ua };
+
+  function pintarDatos() { $('datos').textContent = Object.keys(datos).map(function (k) { return k + ': ' + datos[k]; }).join('\n'); }
+  function estado(titulo, texto) { $('titulo').textContent = titulo; $('texto').textContent = texto; pintarDatos(); }
+  function boton(html, activo) { var b = $('instalar'); b.hidden = !html; b.innerHTML = html || ''; b.disabled = !activo; }
+  function caja(clase, html) { var c = $('caja'); c.hidden = !html; c.className = 'caja ' + (clase || ''); c.innerHTML = html || ''; }
+  function enlace(texto, href) { var a = $('otro'); a.hidden = !texto; a.textContent = texto || ''; if (href) a.href = href; }
+  // Abre esta misma página en Chrome (desde otro navegador, otra app o el acceso directo).
+  function enChrome() {
+    return 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+  }
+
+  /** true = quedó instalada; false = no; null = este navegador no lo sabe decir. */
+  function appInstalada() {
+    if (typeof navigator.getInstalledRelatedApps !== 'function') return Promise.resolve(null);
+    return navigator.getInstalledRelatedApps().then(function (l) {
+      var si = l.some(function (a) { return a.platform === 'webapp'; });
+      datos['App instalada'] = si ? 'sí' : 'no'; pintarDatos();
+      return si;
+    }).catch(function () { return null; });
+  }
+
+  function lista() {
+    instalando = false;
+    estado('AIFA Ops quedó instalada', 'Ciérrala aquí y ábrela desde su ícono, en tus aplicaciones.');
+    caja('ok', '<b>Lo que sigue</b><ol><li>Si tenías un ícono viejo de AIFA Ops, bórralo.</li><li>Abre <b>AIFA Ops</b> e inicia sesión.</li><li>Seguimiento → Más → Avisos al teléfono → <b>Activar</b>.</li></ol>');
+    boton('', false); enlace('', './');
+  }
+
+  function fallo() {
+    instalando = false;
+    datos.Resultado = 'Chrome no pudo crear la app';
+    estado('No se pudo instalar como app', 'Chrome no logró crearla y quizá dejó un acceso directo: si ves un ícono nuevo, bórralo.');
+    caja('mal', '<b>Revisa esto y vuelve a intentar</b><ul>' +
+      '<li><b>Play Store:</b> ábrela, con tu cuenta de Google iniciada. Chrome la usa para instalar.</li>' +
+      '<li><b>Espacio:</b> deja libre al menos 1 GB.</li>' +
+      '<li><b>Chrome:</b> actualízalo desde Play Store.</li>' +
+      '<li><b>Internet:</b> prueba con datos móviles; algunas redes de oficina lo bloquean.</li></ul>' +
+      'Si sigue igual, manda captura de «Datos para soporte».');
+    boton('Volver a intentar', true);
+    $('instalar').onclick = function () { location.reload(); };
+  }
+
+  function manual() {
+    if (oferta || instalando) return;
+    estado('Instálala desde el menú', 'Chrome no mostró el botón automático en este teléfono.');
+    caja('info', '<ol><li>Toca el menú <b>⋮</b> de Chrome, arriba a la derecha.</li><li>Toca <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.</li><li>Elige <b>Instalar</b>, no «Crear acceso directo».</li><li>Espera aquí: te avisamos si quedó bien.</li></ol>');
+    boton('', false); enlace('Ir a la plataforma', './');
+    vigilar(180, null);
+  }
+
+  // Chrome tarda en crear la app: se pregunta cada 2 s hasta que aparezca.
+  function vigilar(segundos, alFallar) {
+    var fin = Date.now() + segundos * 1000;
+    (function ver() {
+      appInstalada().then(function (si) {
+        if (si) { datos.Resultado = 'instalada'; lista(); return; }
+        if (Date.now() > fin) { if (alFallar) alFallar(si); return; }
+        setTimeout(ver, 2000);
+      });
+    })();
+  }
+
+  function instalar() {
+    var o = oferta;
+    if (!o) return;
+    oferta = null; instalando = true;
+    boton('<span class="giro" aria-hidden="true"></span>Instalando…', false);
+    o.prompt();
+    o.userChoice.then(function (r) {
+      if (!r || r.outcome !== 'accepted') {
+        instalando = false; datos.Resultado = 'cancelada';
+        estado('Instalación cancelada', 'Cuando quieras, vuelve a intentarlo.');
+        boton('Volver a intentar', true);
+        $('instalar').onclick = function () { location.reload(); };
+        return;
+      }
+      estado('Instalando AIFA Ops…', 'Puede tardar hasta un minuto. No cierres esta página.');
+      if (!android) { lista(); return; }
+      vigilar(90, function (si) { if (si === null) lista(); else fallo(); });
+    });
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    if (instalando || otroNavegador) return;
+    oferta = e; datos['Instalar disponible'] = 'sí';
+    estado('Instalar AIFA Ops', 'Para recibir los avisos de tus tareas como app, con su nombre y su ícono.');
+    caja('', ''); enlace('', './');
+    boton('Instalar', true);
+    $('instalar').onclick = instalar;
+  });
+
+  if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model', 'fullVersionList']).then(function (v) {
+      datos['Teléfono'] = [v.model, v.platform, v.platformVersion].filter(Boolean).join(' ');
+      datos['Versión'] = (v.fullVersionList || []).map(function (x) { return x.brand + ' ' + x.version; }).filter(function (x) { return /Chrome|Edge|Samsung/i.test(x); }).join(', ');
+      pintarDatos();
+    }).catch(function () {});
+  }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  pintarDatos();
+
+  if (ios) {
+    estado(comoApp ? 'Ya estás en la app' : 'Agrégala a tu iPhone', comoApp ? 'No tienes que instalar nada más.' : 'En iPhone se instala desde Safari.');
+    if (!comoApp) caja('info', '<ol><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (el cuadro con la flecha hacia arriba).</li><li>Toca <b>Agregar a inicio</b> → <b>Agregar</b>.</li><li>Ábrela desde su ícono.</li></ol>');
+    boton('', false); enlace('Ir a la plataforma', './');
+  } else if (otroNavegador) {
+    estado('Ábrela en Chrome', 'La app se instala desde Google Chrome.');
+    boton('', false); enlace('Abrir en Chrome', enChrome());
+  } else {
+    appInstalada().then(function (si) {
+      if (comoApp && android && si === false) {
+        estado('Este ícono es un acceso directo', 'Por eso los avisos salen como de Chrome.');
+        caja('mal', '<b>Cómo arreglarlo</b><ol><li>Toca <b>Abrir en Chrome</b> y luego <b>Instalar</b>.</li><li>Borra este ícono viejo y usa el nuevo.</li></ol>');
+        boton('', false); enlace('Abrir en Chrome', enChrome());
+      } else if (comoApp) {
+        estado('Ya estás en la app', 'No tienes que instalar nada más.');
+        boton('', false); enlace('Ir al inicio', './');
+      } else if (si) {
+        lista(); estado('AIFA Ops ya está instalada', 'Ábrela desde su ícono, en tus aplicaciones.');
+      } else {
+        setTimeout(manual, 10000);
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>

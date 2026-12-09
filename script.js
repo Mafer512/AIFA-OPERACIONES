@@ -325,6 +325,9 @@ function setupPwaInstallExperience() {
 
         const attemptInstallPrompt = async () => {
             if (!deferredPwaInstallEvent) {
+                // Esta página es pesada y Chrome sólo ofrece instalar cuando termina de cargar: en
+                // Android se instala desde una página ligera, que además comprueba el resultado.
+                if (isAndroidDevice) { window.location.href = 'instalar.html'; return; }
                 updateInstallSupportAlert('manual');
                 showInstallInstructions();
                 return;
@@ -11360,7 +11363,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), 'Pasajeros acumulados', ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11446,7 +11449,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), 'Pasajeros acumulados', ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11501,7 +11504,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), suffixOps, ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), suffixOps, ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), suffixPax, ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11546,7 +11549,7 @@ const NDW_CARD_DEFS = [
     { cat: 'comercial', metric: 'pasajeros', titulo: 'Pasajeros comerciales', label: 'Comercial', sub: 'Pasajeros semana', icon: 'fas fa-user-friends', img: 'images/Pax.jpeg', accent: '#3b82f6', bgPos: 'center center' },
     { cat: 'carga', metric: 'operaciones', titulo: 'Operaciones carga', label: 'Carga', sub: 'Operaciones semana', icon: 'fas fa-box-open', img: 'images/Aeronaves%20carga.jpg', accent: '#f59e0b', bgPos: 'center center' },
     { cat: 'carga', metric: 'toneladas', titulo: 'Toneladas de carga', label: 'Carga', sub: 'Toneladas semana', icon: 'fas fa-weight-hanging', img: 'images/Carga%20a%C3%A9rea.jpg', accent: '#f59e0b', bgPos: 'center center' },
-    { cat: 'general', metric: 'operaciones', titulo: 'Operaciones aviación general', label: 'General', sub: 'Operaciones semana', icon: 'fas fa-paper-plane', img: 'images/Aviones%20FBO.png', accent: '#22c55e', bgPos: 'center 72%' },
+    { cat: 'general', metric: 'operaciones', titulo: 'Operaciones aviación general', label: 'General', sub: 'Operaciones semana', icon: 'fas fa-paper-plane', img: 'images/aviones-fbo.jpg', accent: '#22c55e', bgPos: 'center 72%' },
     { cat: 'general', metric: 'pasajeros', titulo: 'Pasajeros aviación general', label: 'General', sub: 'Pasajeros semana', icon: 'fas fa-user-check', img: 'images/Pasajero%20FBO.jpg', accent: '#22c55e', bgPos: 'center center' }
 ];
 

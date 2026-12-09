@@ -39,7 +39,7 @@ describe('el botón de instalar', () => {
     const montar = previo => {
         window.__aifaInstalar = previo;
         const pasos = jest.fn();
-        new Function('showInstallInstructions', `let deferredPwaInstallEvent = null, installAppModalInstance = null;
+        new Function('showInstallInstructions', `const isAndroidDevice = false; let deferredPwaInstallEvent = null, installAppModalInstance = null;
             const registerServiceWorkerIfNeeded = () => null, setupServiceWorkerLifecycle = () => {}, startAppUpdatePolling = () => {},
                 updateInstallSupportAlert = () => {}, showNotification = () => {}, checkForAppUpdates = async () => {};
             ${cuerpo}; setupPwaInstallExperience();`)(pasos);
@@ -52,7 +52,10 @@ describe('el botón de instalar', () => {
         expect(prompt).toHaveBeenCalledTimes(1);
         expect(pasos).not.toHaveBeenCalled();
     });
-    test('si Chrome no lo ofrece, muestra los pasos', async () => {
+    test('en Android, sin oferta de Chrome, manda a la página ligera de instalación', () => {
+        expect(cuerpo).toContain("if (isAndroidDevice) { window.location.href = 'instalar.html'; return; }");
+    });
+    test('en computadora, si Chrome no lo ofrece, muestra los pasos', async () => {
         const pasos = montar(null);
         await window.instalarApp();
         expect(pasos).toHaveBeenCalledTimes(1);

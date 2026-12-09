@@ -1237,7 +1237,8 @@
                     if (typeof window.instalarApp === 'function') await window.instalarApp();
                     else window.showInstallInstructions();
                 } else if (v === 'pasos') {
-                    window.showInstallInstructions();
+                    // Página ligera: la abre en Chrome, instala y comprueba que quede como app.
+                    window.location.href = 'instalar.html';
                 }
                 pintarBotonAvisos();
             },
