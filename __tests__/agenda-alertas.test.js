@@ -167,7 +167,7 @@ describe('cada quien en su teléfono', () => {
         expect(s.subscribe.userVisibleOnly).toBe(true);
         expect(s.subscribe.applicationServerKey).toHaveLength(65);
         expect(llamadas.find(l => l.rpc === 'push_registrar').args).toEqual({
-            p_endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p_p256dh: 'P256', p_auth: 'AUTH', p_dispositivo: 'Android · Chrome',
+            p_endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p_p256dh: 'P256', p_auth: 'AUTH', p_dispositivo: 'Android · Chrome', p_en_app: false,
         });
         expect(modal().textContent).toContain('Activas en este teléfono');
         expect(modal().textContent).toContain('Android · Chrome');

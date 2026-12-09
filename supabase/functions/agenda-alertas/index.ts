@@ -278,13 +278,21 @@ Deno.serve(async (req: Request) => {
         if (!lista.length) return json(res);
 
         const usuarios = [...new Set(lista.map(f => f.user_id))];
-        const { data: subs, error: e3 } = await sb.from('push_subscriptions')
-            .select('id, user_id, endpoint, p256dh, auth_key').in('user_id', usuarios);
+        // «en_app»: el teléfono activó los avisos desde la app instalada (db/avisos_solo_app.sql).
+        let { data: subs, error: e3 } = await sb.from('push_subscriptions')
+            .select('id, user_id, endpoint, p256dh, auth_key, en_app').in('user_id', usuarios);
+        if (e3 && /en_app/.test(e3.message || '')) {
+            ({ data: subs, error: e3 } = await sb.from('push_subscriptions')
+                .select('id, user_id, endpoint, p256dh, auth_key').in('user_id', usuarios));
+        }
         if (e3) throw new Error('push_subscriptions: ' + e3.message);
 
         const ahora = ahoraCDMX();
         for (const f of lista) {
-            const suyos = (subs || []).filter(s => s.user_id === f.user_id);
+            // Los de Seguimiento sólo van a la app instalada: así el teléfono los muestra como de
+            // «AIFA Ops», no como de Chrome. (Sin la columna en_app, a todos, como antes.)
+            const suyos = (subs || []).filter(s => s.user_id === f.user_id
+                && (!f.tipo.startsWith('seg_') || !('en_app' in s) || s.en_app === true));
             if (!suyos.length) {
                 res.sin_dispositivo++;
                 await sb.from('agenda_alertas_envios').update({

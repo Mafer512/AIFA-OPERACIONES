@@ -99,3 +99,32 @@ describe('el servicio que manda (supabase/functions/agenda-alertas)', () => {
         expect(sw).toContain('try { opciones = await opcionesAgenda(data); } catch (_) { opciones = null; }');
     });
 });
+
+describe('los avisos de Seguimiento sólo van a la app instalada', () => {
+    test('se registra si el teléfono está usando la app instalada; sin el SQL, se registra como antes', async () => {
+        localStorage.clear();
+        const sub = { endpoint: 'https://push.example/abc', options: {}, toJSON: () => ({ keys: { p256dh: 'x', auth: 'y' } }) };
+        const { rpcs } = preparar({ sub });
+        window.matchMedia = () => ({ matches: true });   // abierta como app
+        await window.AifaPush.sincronizar(true);
+        expect(rpcs[0][1].p_en_app).toBe(true);
+        // Base sin la columna nueva: vuelve a intentar sin el parámetro.
+        let llamadas = 0;
+        window.supabaseClient.rpc = async (n, a) => {
+            llamadas++;
+            rpcs.push([n, a]);
+            return 'p_en_app' in a ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.push_registrar(p_en_app, …)' } } : { data: {}, error: null };
+        };
+        const r = await window.AifaPush.sincronizar(true);
+        expect(r.ok).toBe(true);
+        expect(llamadas).toBe(2);
+        expect('p_en_app' in rpcs[rpcs.length - 1][1]).toBe(false);
+    });
+    test('la función sólo los manda a teléfonos con la app; la base no lo baja a «no» si luego se abre en el navegador', () => {
+        const ts = leer('supabase/functions/agenda-alertas/index.ts');
+        expect(ts).toContain("&& (!f.tipo.startsWith('seg_') || !('en_app' in s) || s.en_app === true));");
+        const sql = leer('db/avisos_solo_app.sql');
+        expect(sql).toContain('en_app = public.push_subscriptions.en_app OR excluded.en_app;');
+        expect(sql).toContain('DROP FUNCTION IF EXISTS public.push_registrar(text, text, text, text);');
+    });
+});

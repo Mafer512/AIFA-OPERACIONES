@@ -107,6 +107,19 @@
         } catch (_) { return 'inactivo'; }
     }
 
+    /* Guarda este teléfono en la base. «en_app»: se activó desde la app instalada
+       (los avisos de Seguimiento sólo van ahí, para que salgan como de la app y no de
+       Chrome). Sin db/avisos_solo_app.sql, se registra como antes. */
+    async function registrarEnBase(c, sub) {
+        const k = sub.toJSON().keys || {};
+        const base = { p_endpoint: sub.endpoint, p_p256dh: k.p256dh || '', p_auth: k.auth || '', p_dispositivo: nombreDispositivo() };
+        const r = await c.rpc('push_registrar', Object.assign({ p_en_app: instalada() }, base));
+        if (r.error && /p_en_app|PGRST202|Could not find the function/i.test((r.error.message || '') + (r.error.code || ''))) {
+            return c.rpc('push_registrar', base);
+        }
+        return r;
+    }
+
     async function activar() {
         const s = soporte();
         if (!s.ok) return { ok: false, motivo: s.motivo };
@@ -130,12 +143,9 @@
             return { ok: false, motivo: 'suscripcion', error: err && err.message || String(err) };
         }
 
-        const k = sub.toJSON().keys || {};
         const c = await sb();
         if (!c) return { ok: false, motivo: 'sin_sesion', error: 'Inicia sesión para activar las notificaciones.' };
-        const { data, error } = await c.rpc('push_registrar', {
-            p_endpoint: sub.endpoint, p_p256dh: k.p256dh || '', p_auth: k.auth || '', p_dispositivo: nombreDispositivo(),
-        });
+        const { data, error } = await registrarEnBase(c, sub);
         if (error) {
             const falta = /push_registrar|PGRST202|42883|function/i.test(error.message || error.code || '');
             return { ok: false, motivo: falta ? 'sin_sql' : 'guardar', error: falta ? 'Falta correr db/agenda_alertas_push.sql en Supabase.' : error.message };
@@ -221,10 +231,7 @@
             if (!c) return { ok: false, motivo: 'sin_sesion' };
             const { data: ses } = c.auth && c.auth.getSession ? await c.auth.getSession() : { data: null };
             if (!ses || !ses.session) return { ok: false, motivo: 'sin_sesion' };
-            const k = sub.toJSON().keys || {};
-            const { error } = await c.rpc('push_registrar', {
-                p_endpoint: sub.endpoint, p_p256dh: k.p256dh || '', p_auth: k.auth || '', p_dispositivo: nombreDispositivo(),
-            });
+            const { error } = await registrarEnBase(c, sub);
             if (error) return { ok: false, motivo: 'guardar', error: error.message };
             marcar(true);
             try { sessionStorage.setItem('aifa.push.sync', String(Date.now())); } catch (_) { }

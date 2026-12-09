@@ -1116,25 +1116,31 @@
             sin_soporte: 'Este navegador no puede recibir notificaciones.',
             local: 'Las notificaciones sólo funcionan en la página publicada.',
         }[est];
-        // Dentro de la app instalada: «Volver a activar» le pide a Android el permiso de la app
-        // (si se activaron desde Chrome, Android los sigue mostrando como de Chrome).
+        // Los avisos de tareas sólo llegan a la app instalada (así salen como de «AIFA Ops», no de
+        // Chrome): en el navegador sólo se ofrece instalarla. Dentro de la app, activarlos ahí mismo.
         const enApp = Boolean(P.instalada && P.instalada());
-        const items = est === 'activo'
-            ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' }]
-                .concat(enApp ? [{ valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' }] : [])
-                .concat([{ valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }])
-            : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
-        abrirMenu(anchor, {
-            titulo: 'Avisos al teléfono', ancho: 300,
-            html: '<div class="seg-avisos-txt">' + (est === 'activo'
-                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en este teléfono: te llega aquí cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya.'
+        const puedeInstalar = typeof window.showInstallInstructions === 'function';
+        const que = 'te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya';
+        let items, html;
+        if (!enApp && !motivo) {
+            items = puedeInstalar ? [{ valor: 'instalar', texto: 'Instalar la app', icono: 'download', color: '#0891b2' }] : [];
+            html = '<div class="seg-avisos-txt"><i class="fas fa-mobile-screen"></i><span>Los avisos de tareas llegan <b>sólo a la app instalada</b>, para que se vean como de <b>AIFA Ops</b> (con su nombre e ícono) y no de Chrome. ' +
+                'Instálala, ábrela desde su ícono y activa aquí los avisos.</span></div>';
+        } else {
+            items = est === 'activo'
+                ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' },
+                    { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' },
+                    { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
+                : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
+            html = '<div class="seg-avisos-txt">' + (est === 'activo'
+                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en la app: te llega aquí cuando ' + que + '.'
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
-                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen la tuya.') + '</div>' +
-                (enApp ? '<div class="seg-avisos-txt seg-avisos-instalar"><i class="fas fa-mobile-screen"></i>Estás en la app instalada. Si los avisos se ven como de Chrome, toca «Volver a activar aquí, en la app» y acepta el permiso de <b>AIFA Ops</b>.</div>' : '') +
-                (P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
-                    ? '<div class="seg-avisos-txt seg-avisos-instalar"><i class="fas fa-mobile-screen"></i>Instala la app en tu teléfono: los avisos llegan como de <b>AIFA Ops</b>, con su ícono, en lugar de verse como de Chrome.</div>' : ''),
-            items: items.concat(P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
-                ? [{ valor: 'instalar', texto: 'Instalar la app en este teléfono', icono: 'download' }] : []),
+                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando ' + que + '. El teléfono te pedirá permiso para <b>AIFA Ops</b>: acéptalo.') + '</div>';
+        }
+        abrirMenu(anchor, {
+            titulo: 'Avisos al teléfono', ancho: 310,
+            html,
+            items,
             alElegir: async v => {
                 if (v === 'activar') {
                     const r = await P.activar();
