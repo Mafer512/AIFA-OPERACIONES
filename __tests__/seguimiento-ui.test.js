@@ -476,6 +476,31 @@ test('cronograma: los nombres de las barras se ocultan con un botón o con la te
     await esperar();
 });
 
+test('en el teléfono: la barra de abajo cambia de vista, «Nueva» abre una tarea y «Más» trae lo demás', async () => {
+    const nav = document.getElementById('seg-nav-movil');
+    expect(nav).not.toBeNull();
+    expect([...nav.querySelectorAll('[data-mov]')].map(b => b.dataset.mov)).toEqual(['lista', 'tablero', 'nueva', 'cronograma', 'mas']);
+    nav.querySelector('[data-mov="tablero"]').click();
+    await esperar();
+    expect(document.querySelector('#seg-views .seg-view.is-active').dataset.vista).toBe('tablero');
+    expect(nav.querySelector('[data-mov="tablero"]').classList.contains('is-on')).toBe(true);
+    nav.querySelector('[data-mov="mas"]').click();
+    await esperar();
+    const ops = [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].map(b => b.textContent.trim());
+    expect(ops).toEqual(expect.arrayContaining(['Calendario', 'Resumen', 'Guía', 'Descargar resumen', 'Historial']));
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => b.textContent.includes('Resumen') && !b.textContent.includes('Descargar')).click();
+    await esperar();
+    expect(document.querySelector('#seg-views .seg-view.is-active').dataset.vista).toBe('resumen');
+    expect(nav.querySelector('[data-mov="mas"]').classList.contains('is-on')).toBe(true);
+    nav.querySelector('[data-mov="nueva"]').click();
+    await esperar(2);
+    expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(true);
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+    nav.querySelector('[data-mov="lista"]').click();
+    await esperar();
+});
+
 test('el plan de subtareas muestra cada una con su nombre y tramo, los días sin subtarea, y lleva a la tarea en el Cronograma', async () => {
     window.seguimientoModule.abrir('a1');
     await esperar();

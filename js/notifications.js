@@ -13,6 +13,10 @@
 
     const FUNCION = 'agenda-alertas';
     const CLAVE_CACHE = 'aifa.push.clave';
+    // Se activaron en este teléfono (para repararlas solas si el navegador las pierde).
+    const ACTIVO = 'aifa.push.activo';
+    const marcar = si => { try { if (si) localStorage.setItem(ACTIVO, '1'); else localStorage.removeItem(ACTIVO); } catch (_) { } };
+    const marcado = () => { try { return localStorage.getItem(ACTIVO) === '1'; } catch (_) { return false; } };
 
     async function sb() {
         let c = window.supabaseClient || null;
@@ -136,11 +140,13 @@
             const falta = /push_registrar|PGRST202|42883|function/i.test(error.message || error.code || '');
             return { ok: false, motivo: falta ? 'sin_sql' : 'guardar', error: falta ? 'Falta correr db/agenda_alertas_push.sql en Supabase.' : error.message };
         }
+        marcar(true);
         avisarCambio();
         return { ok: true, dispositivos: data && data.dispositivos };
     }
 
     async function desactivar() {
+        marcar(false);
         const sub = await suscripcionActual();
         if (!sub) { avisarCambio(); return { ok: true }; }
         const c = await sb();
@@ -179,7 +185,60 @@
         try { window.dispatchEvent(new CustomEvent('aifa:push-cambio')); } catch (_) { }
     }
 
-    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, nombreDispositivo, esIOS, instalada };
+    /*
+     * Que nunca se pierdan: cada vez que se abre la app (y al volver a ella),
+     * si este teléfono tiene permiso, se vuelve a registrar su suscripción con
+     * la cuenta actual. El navegador a veces la cambia o la borra (al limpiar
+     * datos, al actualizarse, al instalar la app); sin esto, la base se queda
+     * con una vieja y los avisos dejan de llegar sin que nadie lo note.
+     */
+    let sincronizando = null;
+    async function sincronizar(forzar) {
+        if (sincronizando) return sincronizando;
+        sincronizando = (async () => {
+            const s = soporte();
+            if (!s.ok || Notification.permission !== 'granted') return { ok: false, motivo: s.motivo || 'sin_permiso' };
+            try {
+                const ultimo = Number(sessionStorage.getItem('aifa.push.sync') || 0);
+                if (!forzar && Date.now() - ultimo < 20 * 60 * 1000) return { ok: true, motivo: 'reciente' };
+            } catch (_) { }
+            const reg = await registro();
+            if (!reg) return { ok: false, motivo: 'sin_sw' };
+            let sub = await reg.pushManager.getSubscription().catch(() => null);
+            const clave = await clavePublica();
+            const llave = clave ? b64aBytes(clave) : null;
+            // Con otra llave (cambió la del servidor), no sirve: se rehace.
+            if (sub && llave && sub.options && sub.options.applicationServerKey && !mismosBytes(sub.options.applicationServerKey, llave)) {
+                await sub.unsubscribe().catch(() => { });
+                sub = null;
+            }
+            // Se perdió (o nunca se guardó) pero se habían activado: se vuelve a suscribir sin preguntar.
+            if (!sub && llave && marcado()) {
+                sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave }).catch(() => null);
+            }
+            if (!sub) return { ok: false, motivo: 'sin_suscripcion' };
+            const c = await sb();
+            if (!c) return { ok: false, motivo: 'sin_sesion' };
+            const { data: ses } = c.auth && c.auth.getSession ? await c.auth.getSession() : { data: null };
+            if (!ses || !ses.session) return { ok: false, motivo: 'sin_sesion' };
+            const k = sub.toJSON().keys || {};
+            const { error } = await c.rpc('push_registrar', {
+                p_endpoint: sub.endpoint, p_p256dh: k.p256dh || '', p_auth: k.auth || '', p_dispositivo: nombreDispositivo(),
+            });
+            if (error) return { ok: false, motivo: 'guardar', error: error.message };
+            marcar(true);
+            try { sessionStorage.setItem('aifa.push.sync', String(Date.now())); } catch (_) { }
+            return { ok: true };
+        })().catch(err => ({ ok: false, motivo: 'error', error: err && err.message }))
+            .finally(() => { sincronizando = null; });
+        return sincronizando;
+    }
+    const sincronizarLuego = () => setTimeout(() => { sincronizar().catch(() => { }); }, 4000);
+    window.addEventListener('aifa:login', () => { try { sessionStorage.removeItem('aifa.push.sync'); } catch (_) { } sincronizarLuego(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizarLuego(); });
+    if (document.readyState === 'complete') sincronizarLuego(); else window.addEventListener('load', sincronizarLuego);
+
+    window.AifaPush = { soporte, estado, activar, desactivar, probar, despachar, sincronizar, nombreDispositivo, esIOS, instalada };
 
     // Compatibilidad con el botón viejo de la Agenda.
     window.agNotificationsInit = function () { avisarCambio(); };

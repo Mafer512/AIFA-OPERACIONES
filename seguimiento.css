@@ -2405,3 +2405,119 @@ body.dark-mode .seg-cp-pie { background: #0f1828; }
 body.dark-mode .seg-aviso-vivo { background: #111a2b; color: #e2e8f0; border-color: rgba(255, 255, 255, .08); border-left-color: var(--c); }
 @media (prefers-reduced-motion: reduce) { .seg-campana.is-timbre i, .seg-aviso-vivo, .seg-campana-panel { animation: none; } }
 .seg-avisos-instalar { border-top: 1px dashed var(--seg-border); padding-top: 8px; }
+
+/* ==========================================================================
+   En el teléfono (≤ 640 px): todo a la mano con el pulgar.
+   · barra de abajo con Lista / Tablero / Nueva / Cronograma / Más
+   · cabecera compacta (sus botones van en «Más»)
+   · indicadores en una tira que se desliza
+   · cada tarea como tarjeta, sin tabla que se salga
+   · tablero columna por columna, menús como hojas desde abajo
+   ========================================================================== */
+.seg-nav-movil { display: none; }
+@media (max-width: 640px) {
+    .seg-root { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+    .seg-root input, .seg-root select, .seg-root textarea, .seg-menu input, .seg-menu textarea { font-size: 16px; }   /* sin zoom al escribir en iPhone */
+
+    /* Cabecera */
+    .seg-head { flex-wrap: wrap; gap: 8px; }
+    .seg-head-actions { display: none !important; }
+    .seg-head h1, .seg-head .seg-title, .seg-head-title h2 { font-size: 1.12rem !important; line-height: 1.25; }
+    .seg-logo { width: 38px !important; height: 38px !important; }
+
+    /* Indicadores: tira deslizable */
+    .seg-kpis { display: flex !important; overflow-x: auto; scroll-snap-type: x mandatory; gap: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .seg-kpis::-webkit-scrollbar { display: none; }
+    .seg-kpi { flex: 0 0 44%; scroll-snap-align: start; border-bottom: 0 !important; border-right: 1px solid var(--seg-border) !important; padding: 10px 12px !important; }
+    .seg-kpi:last-child { border-right: 0 !important; }
+    .seg-kpi small, .seg-kpi-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Barra de herramientas: la búsqueda a lo ancho; las vistas van abajo */
+    .seg-toolbar .seg-views { display: none !important; }
+    .seg-tools { flex-wrap: wrap; gap: 6px; width: 100%; }
+    .seg-toolbar { flex-direction: column; align-items: stretch; }
+    .seg-search { flex: 1 1 100%; order: -1; width: 100%; display: block; }
+    .seg-search input, .seg-search input:focus { width: 100% !important; max-width: none; height: 42px; }
+    .seg-search kbd { display: none; }
+    .seg-tool { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+    .seg-chips { flex-wrap: nowrap; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+    .seg-chips > * { scroll-snap-align: start; flex: 0 0 auto; }
+    .seg-alerta { flex-wrap: wrap; }
+    .seg-alerta .seg-btn { margin-left: auto; }
+
+    /* Lista: cada tarea es una tarjeta */
+    .seg-table { overflow: visible; }
+    .seg-th { display: none !important; }
+    .seg-tr { min-width: 0 !important; }
+    .seg-tr.seg-row {
+        grid-template-columns: 44px minmax(0, 1fr) auto auto auto !important;
+        grid-template-areas: "h n n n n" "h r r r f" "h e p c w";
+        align-items: center; row-gap: 2px; padding: 8px 4px 10px 0; min-height: 0;
+    }
+    .seg-tr.seg-row > .seg-td { padding: 2px 6px; }
+    .seg-tr.seg-row > .seg-td:nth-child(1) { grid-area: h; align-self: start; padding-top: 6px; }
+    .seg-tr.seg-row > .seg-td:nth-child(2) { grid-area: n; }
+    .seg-tr.seg-row > .seg-td:nth-child(3) { grid-area: c; }
+    .seg-tr.seg-row > .seg-td:nth-child(4) { grid-area: w; }
+    .seg-tr.seg-row > .seg-td:nth-child(5) { grid-area: r; }
+    .seg-tr.seg-row > .seg-td:nth-child(6) { grid-area: f; justify-self: end; }
+    .seg-tr.seg-row > .seg-td:nth-child(7) { grid-area: p; }
+    .seg-tr.seg-row > .seg-td:nth-child(8) { grid-area: e; }
+    .seg-tr.seg-row .seg-titulo { font-size: .95rem; font-weight: 700; white-space: normal; }
+    .seg-tr.seg-row .seg-sub-linea { flex-wrap: wrap; }
+    .seg-tr.seg-row .seg-cell-btn, .seg-tr.seg-row .seg-pill { min-height: 32px; }
+    .seg-tr.seg-row .seg-wa-cell small { display: none; }
+    .seg-group-head { flex-wrap: wrap; row-gap: 6px; }
+
+    /* Tablero: una columna a la vez, deslizando */
+    .seg-board { grid-auto-columns: 86%; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+    .seg-board > * { scroll-snap-align: start; }
+
+    /* Menús: hojas desde abajo, con renglones cómodos para el dedo */
+    .seg-menu {
+        left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+        min-width: 0 !important; max-width: none !important; width: auto !important; max-height: 72vh; border-radius: 18px !important; padding: 8px;
+        box-shadow: 0 -12px 40px -12px rgba(15, 23, 42, .45);
+    }
+    .seg-menu .seg-menu-item { min-height: 46px; }
+
+    /* Panel de la tarea: cabecera compacta y siempre a la vista */
+    .seg-drawer { width: 100vw !important; border-left: 0; }
+    .seg-dr-head { position: sticky; top: 0; z-index: 3; background: var(--seg-surface); padding: 10px 12px; gap: 6px; padding-top: calc(10px + env(safe-area-inset-top)); }
+    .seg-dr-folio { white-space: nowrap; }
+    .seg-dr-guardado { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .seg-dr-body { padding: 14px 14px 28px; }
+    .seg-dr-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+
+    /* La barra de abajo */
+    .seg-nav-movil {
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end;
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 2300;
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        background: color-mix(in srgb, var(--seg-surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        border-top: 1px solid var(--seg-border); box-shadow: 0 -10px 30px -18px rgba(15, 23, 42, .45);
+    }
+    .seg-nav-movil.is-diarias [data-mov="lista"], .seg-nav-movil.is-diarias [data-mov="tablero"], .seg-nav-movil.is-diarias [data-mov="cronograma"] { visibility: hidden; }
+    .seg-nav-btn {
+        display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-height: 52px; padding: 4px 0;
+        border: 0; border-radius: 14px; background: none; color: var(--seg-muted); font-size: .66rem; font-weight: 700; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .seg-nav-btn > i { font-size: 1.12rem; transition: transform .15s; }
+    .seg-nav-btn.is-on { color: var(--seg-accent); }
+    .seg-nav-btn.is-on > i { transform: translateY(-2px); }
+    .seg-nav-btn:active > i, .seg-nav-btn:active .seg-nav-mas { transform: scale(.9); }
+    .seg-nav-mas {
+        width: 52px; height: 52px; margin-top: -26px; border-radius: 18px; display: grid; place-items: center; color: #fff; font-size: 1.25rem;
+        background: linear-gradient(135deg, #6366f1, var(--seg-accent)); box-shadow: 0 10px 22px -8px rgba(79, 70, 229, .7), 0 0 0 4px var(--seg-surface);
+        transition: transform .12s;
+    }
+    .seg-nav-nueva { color: var(--seg-accent); }
+    .seg-nav-nueva[hidden] { visibility: hidden; display: flex; }
+
+    /* Avisos y campanita */
+    .seg-toasts { bottom: calc(96px + env(safe-area-inset-bottom)) !important; left: 8px !important; right: 8px !important; }
+    .seg-avisos-vivos { top: calc(10px + env(safe-area-inset-top)); right: 8px; left: 8px; width: auto; }
+    .seg-campana-panel { left: 8px !important; right: 8px; width: auto !important; max-height: calc(100vh - 100px); }
+    .seg-campana { width: 42px; height: 42px; }
+}

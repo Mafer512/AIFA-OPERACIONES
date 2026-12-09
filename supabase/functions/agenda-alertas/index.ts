@@ -134,7 +134,7 @@ export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | nu
 
 type Fila = {
     id: number; user_id: string; tipo: string; mensaje: string | null; reunion_id: string | null;
-    tarea_id?: string | null; datos?: DatosSeg | null;
+    tarea_id?: string | null; datos?: DatosSeg | null; intentos?: number | null;
     comite_siglas: string; comite_nombre: string | null; area: string | null; numero_sesion: string | null;
     fecha_sesion: string | null; hora_inicio: string | null; hora_fin: string | null;
     lugar: string | null; modalidad: string | null; estatus: string | null; enviado_por: string | null;
@@ -274,7 +274,7 @@ Deno.serve(async (req: Request) => {
         if (e2) throw new Error('agenda_alertas_tomar: ' + e2.message);
 
         const lista = (filas || []) as Fila[];
-        const res = { preparadas: preparadas || 0, enviadas: 0, entregados: 0, sin_dispositivo: 0, fallidas: 0 };
+        const res: Record<string, number> = { preparadas: preparadas || 0, enviadas: 0, entregados: 0, sin_dispositivo: 0, fallidas: 0 };
         if (!lista.length) return json(res);
 
         const usuarios = [...new Set(lista.map(f => f.user_id))];
@@ -294,6 +294,7 @@ Deno.serve(async (req: Request) => {
             }
             const aviso = JSON.stringify(armarAviso(f, ahora));
             let ok = 0;
+            let pasajeros = 0;          // fallas de red o del servidor de avisos: vale la pena reintentar
             const errores: string[] = [];
             await Promise.all(suyos.map(async s => {
                 try {
@@ -308,13 +309,25 @@ Deno.serve(async (req: Request) => {
                     const code = err?.statusCode;
                     // El teléfono ya no existe (desinstaló, borró datos o quitó el permiso).
                     if (code === 404 || code === 410) await sb.from('push_subscriptions').delete().eq('id', s.id);
+                    else if (!code || code === 429 || code >= 500) pasajeros++;
                     errores.push(code ? `${code}` : String(err?.message || err).slice(0, 80));
                 }
             }));
+            const intentos = Number(f.intentos) || 0;
+            // Ningún teléfono lo recibió por algo pasajero: vuelve a la fila (el reloj de cada minuto lo reintenta).
+            if (!ok && pasajeros && intentos < 5) {
+                res.reintentos = (res.reintentos || 0) + 1;
+                await sb.from('agenda_alertas_envios').update({
+                    // «intentos» existe con db/avisos_reintentos.sql (si no, el reloj lo vuelve a tomar igual).
+                    estado: 'pendiente', ...('intentos' in f ? { intentos: intentos + 1 } : {}), dispositivos: suyos.length, entregados: 0,
+                    error: errores.join(', ').slice(0, 300),
+                }).eq('id', f.id);
+                continue;
+            }
             if (ok) res.enviadas++; else res.fallidas++;
             res.entregados += ok;
             await sb.from('agenda_alertas_envios').update({
-                estado: ok ? 'enviada' : 'fallida', dispositivos: suyos.length, entregados: ok,
+                estado: ok ? 'enviada' : (errores.length && !pasajeros ? 'sin_dispositivo' : 'fallida'), dispositivos: suyos.length, entregados: ok,
                 error: errores.length ? errores.join(', ').slice(0, 300) : null, enviado_en: new Date().toISOString(),
             }).eq('id', f.id);
         }

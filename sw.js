@@ -6,7 +6,7 @@
    la raíz del dominio: la app vive en una subcarpeta (GitHub Pages).
    =================================================================== */
 
-const SW_VERSION = 'aifa-sw-v4';
+const SW_VERSION = 'aifa-sw-v5';
 
 try { importScripts('js/notif-arte.js?v=20261209'); } catch (_) { /* sin arte: avisos sencillos */ }
 
@@ -24,10 +24,19 @@ self.addEventListener('push', function (event) {
 });
 
 async function mostrar(data) {
-    // v2: avisos de la Agenda (supabase/functions/agenda-alertas)
+    // v2: avisos de la Agenda y de Seguimiento (supabase/functions/agenda-alertas)
     if (data && data.v === 2) {
-        const opciones = await opcionesAgenda(data);
-        return self.registration.showNotification(data.titulo || 'Agenda de Comités', opciones);
+        let opciones;
+        try { opciones = await opcionesAgenda(data); } catch (_) { opciones = null; }
+        // Si algo falla al armarlo, el aviso sale igual, sencillo: nunca se pierde.
+        if (!opciones) {
+            opciones = {
+                body: data.cuerpo || '', icon: ruta('images/icons/aifa-app-icon-192.png'), badge: ruta('images/icons/notif-badge.png'),
+                tag: data.tag || ('aifa-' + Date.now()), renotify: true, requireInteraction: !!data.insistente, timestamp: Date.now(),
+                data: Object.assign({ url: data.url || '#agenda', gcal: '', sesion: null }, data.tarea ? { tarea: data.tarea } : {}),
+            };
+        }
+        return self.registration.showNotification(data.titulo || 'AIFA Operaciones', opciones);
     }
     // v1: formato anterior (title / body)
     return self.registration.showNotification(data.title || 'AIFA Operaciones', {
@@ -47,8 +56,11 @@ async function opcionesAgenda(data) {
     let icono = ruta('images/icons/aifa-app-icon-192.png');
     let imagen;
     if (arte && s) {
-        try { icono = (await arte.icono(s, 192)) || icono; } catch (_) { }
-        try { imagen = (await arte.portada(data, 1024)) || undefined; } catch (_) { }
+        // El dibujo nunca detiene el aviso: si tarda más de 3 s, sale sin él.
+        const aTiempo = (p) => Promise.race([p, new Promise(r => setTimeout(() => r(null), 3000))]).catch(() => null);
+        const [ico, img] = await Promise.all([aTiempo(arte.icono(s, 192)), aTiempo(arte.portada(data, 1024))]);
+        icono = ico || icono;
+        imagen = img || undefined;
     }
     const acciones = [];
     // Seguimiento: «Revisar y validar» abre la tarea.

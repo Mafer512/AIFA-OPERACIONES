@@ -323,7 +323,15 @@
             '<div class="seg-chips" id="seg-chips" role="group" aria-label="Subdirecciones"></div>' +
             '<div class="seg-alerta is-validar" id="seg-validar"></div>' +
             '<div class="seg-alerta" id="seg-alerta"></div>' +
-            '<div id="seg-body" class="seg-body"></div>';
+            '<div id="seg-body" class="seg-body"></div>' +
+            // En el teléfono: barra de abajo con las vistas, «Nueva» y «Más» (seguimiento.css la muestra sólo en pantallas chicas).
+            '<nav class="seg-nav-movil" id="seg-nav-movil" aria-label="Navegación de Seguimiento">' +
+              '<button type="button" class="seg-nav-btn" data-mov="lista"><i class="fas fa-list-ul"></i><span>Lista</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="tablero"><i class="fas fa-table-columns"></i><span>Tablero</span></button>' +
+              '<button type="button" class="seg-nav-btn seg-nav-nueva" data-mov="nueva" aria-label="Nueva tarea"><span class="seg-nav-mas"><i class="fas fa-plus"></i></span><span>Nueva</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="cronograma"><i class="fas fa-chart-gantt"></i><span>Cronograma</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="mas" aria-haspopup="true"><i class="fas fa-ellipsis"></i><span>Más</span></button>' +
+            '</nav>';
         conectarEsqueleto();
     }
 
@@ -1108,8 +1116,13 @@
             sin_soporte: 'Este navegador no puede recibir notificaciones.',
             local: 'Las notificaciones sólo funcionan en la página publicada.',
         }[est];
+        // Dentro de la app instalada: «Volver a activar» le pide a Android el permiso de la app
+        // (si se activaron desde Chrome, Android los sigue mostrando como de Chrome).
+        const enApp = Boolean(P.instalada && P.instalada());
         const items = est === 'activo'
-            ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' }, { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
+            ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' }]
+                .concat(enApp ? [{ valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' }] : [])
+                .concat([{ valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }])
             : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
         abrirMenu(anchor, {
             titulo: 'Avisos al teléfono', ancho: 300,
@@ -1117,6 +1130,7 @@
                 ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en este teléfono: te llega aquí cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya.'
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
                 : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen la tuya.') + '</div>' +
+                (enApp ? '<div class="seg-avisos-txt seg-avisos-instalar"><i class="fas fa-mobile-screen"></i>Estás en la app instalada. Si los avisos se ven como de Chrome, toca «Volver a activar aquí, en la app» y acepta el permiso de <b>AIFA Ops</b>.</div>' : '') +
                 (P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
                     ? '<div class="seg-avisos-txt seg-avisos-instalar"><i class="fas fa-mobile-screen"></i>Instala la app en tu teléfono: los avisos llegan como de <b>AIFA Ops</b>, con su ícono, en lugar de verse como de Chrome.</div>' : ''),
             items: items.concat(P.instalada && !P.instalada() && typeof window.showInstallInstructions === 'function'
@@ -1126,6 +1140,11 @@
                     const r = await P.activar();
                     if (r.ok) { toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok'); P.probar().catch(() => {}); }
                     else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado'), 'error');
+                } else if (v === 'reactivar') {
+                    await P.desactivar();
+                    const r = await P.activar();
+                    if (r.ok) { toast('Listo: activados dentro de la app. Te mandamos una prueba.', 'ok'); P.probar().catch(() => {}); }
+                    else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado') + '. Revisa en Ajustes → Apps → AIFA Ops → Notificaciones.', 'error');
                 } else if (v === 'probar') {
                     const r = await P.probar();
                     toast(r.ok ? 'Prueba enviada: debe llegarte en unos segundos.' : 'La prueba no salió: ' + r.error, r.ok ? 'ok' : 'error');
@@ -1601,6 +1620,7 @@
 
     function pintarHerramientas() {
         const dia = enDiarias();
+        pintarNavMovil();
         if ($('seg-views')) $('seg-views').hidden = dia;
         document.querySelectorAll('#seg-views .seg-view').forEach(b => {
             const on = b.dataset.vista === state.vista;
@@ -5694,7 +5714,49 @@
     /* ==========================================================================
        Eventos
        ========================================================================== */
+    /* En el teléfono: la barra de abajo. */
+    function clicNavMovil(e) {
+        const b = e.target.closest('[data-mov]');
+        if (!b) return;
+        const m = b.dataset.mov;
+        if (m === 'nueva') { if (puedeEditar()) nuevaTarea(); else toast('Tu acceso a Seguimiento es de solo consulta.', 'info'); return; }
+        if (m === 'mas') { menuMasMovil(b); return; }
+        const tab = document.querySelector('#seg-views .seg-view[data-vista="' + m + '"]');
+        if (tab) tab.click();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function menuMasMovil(anchor) {
+        const dia = enDiarias();
+        const vistas = dia ? [] : VISTAS.filter(v => !['lista', 'tablero', 'cronograma'].includes(v.clave))
+            .map(v => ({ valor: 'vista:' + v.clave, texto: v.nombre, icono: v.icono, sel: state.vista === v.clave }));
+        const botones = [['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
+            ['seg-btn-historial', 'Historial', 'clock-rotate-left'], ['seg-btn-acceso', 'Quién puede ver Seguimiento', 'user-lock']]
+            .filter(([id]) => $(id) && !$(id).hidden)
+            .map(([id, texto, icono]) => ({ valor: 'btn:' + id, texto, icono }));
+        abrirMenu(anchor, {
+            titulo: 'Más', ancho: 260,
+            items: vistas.concat(vistas.length && botones.length ? [{ sep: true }] : [], botones),
+            alElegir: v => {
+                if (v.startsWith('vista:')) { const tab = document.querySelector('#seg-views .seg-view[data-vista="' + v.slice(6) + '"]'); if (tab) tab.click(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+                else if (v.startsWith('btn:')) { const btn = $(v.slice(4)); if (btn) btn.click(); }
+            },
+        });
+    }
+    function pintarNavMovil() {
+        const nav = $('seg-nav-movil');
+        if (!nav) return;
+        const dia = enDiarias();
+        nav.classList.toggle('is-diarias', dia);
+        nav.querySelectorAll('[data-mov]').forEach(b => {
+            const m = b.dataset.mov;
+            if (['lista', 'tablero', 'cronograma'].includes(m)) b.classList.toggle('is-on', !dia && state.vista === m);
+            if (m === 'mas') b.classList.toggle('is-on', !dia && ['calendario', 'resumen'].includes(state.vista));
+            if (m === 'nueva') b.hidden = !puedeEditar();
+        });
+    }
+
     function conectarEsqueleto() {
+        $('seg-nav-movil')?.addEventListener('click', clicNavMovil);
         $('seg-btn-nueva').addEventListener('click', () => nuevaTarea());
         $('seg-btn-guia').addEventListener('click', abrirGuiaCompleta);
         $('seg-btn-acceso').addEventListener('click', abrirAcceso);
