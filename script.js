@@ -2292,6 +2292,9 @@ function hideEmptySidebarGroups() {
 
 function isSectionAllowed(sectionKey) {
     if (!sectionKey) return true;
+    // El Calendario privado no depende de la lista de vistas: quién entra lo decide la
+    // base de datos (db/agenda_privada.sql), y a los demás no se les muestra nada.
+    if (sectionKey === 'agenda-privada') return true;
     if (!Array.isArray(userSectionWhitelist) || !userSectionWhitelist.length) return true;
     return userSectionWhitelist.includes(permisoDeSeccion(sectionKey));
 }

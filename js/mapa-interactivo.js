@@ -61,7 +61,10 @@
                 // medirla para que el mapa quede justo debajo.
                 document.body.classList.add('mapa-abierto');
                 var agBar = document.getElementById('ag-today-bar');
-                var topPx = agBar ? (agBar.getBoundingClientRect().bottom) : 160;
+                // En computadora la barra se disuelve en el panel del inicio (display: contents)
+                // y no tiene medidas propias: se mide el panel.
+                var caja = agBar && !agBar.getBoundingClientRect().height && agBar.closest('.ag-inicio') ? agBar.closest('.ag-inicio') : agBar;
+                var topPx = caja ? (caja.getBoundingClientRect().bottom) : 160;
                 section.style.top = topPx + 'px';
 
                 _mapaActiveSectionEl  = document.querySelector('.content-section.active');

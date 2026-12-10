@@ -323,6 +323,7 @@
             // Asignada a un cargo: sigue con quien lo ocupa (sólo si la base ya tiene la columna).
             ...('responsable_nombre' in t ? { responsable_nombre: t.responsable_nombre || null } : {}),
             ...('responsable_nota' in t ? { responsable_nota: t.responsable_nota || null } : {}),
+            ...('responsable_email' in t ? { responsable_email: t.responsable_email || null } : {}),
             // Y con los mismos responsables adicionales.
             ...('corresponsables' in t ? { corresponsables: corresponsablesDe(t).map(x => Object.assign({}, x)) } : {}),
             fecha_inicio: duracion != null ? sumarDias(limite, -duracion) : null,
@@ -769,6 +770,14 @@
     function asignadosDe(item, t) {
         const lista = new Set((Array.isArray(item && item.resp) ? item.resp : []).map(normalizar));
         return lista.size ? personasDe(t).filter(n => lista.has(normalizar(n))) : [];
+    }
+    /** Cómo va cada quien en una tarea repartida: [{ persona, total, faltan: [subtareas] }]. */
+    function repartoDe(t) {
+        const items = subtareasVistas(t).map(i => ({ i, quienes: asignadosDe(i, t) })).filter(x => x.quienes.length);
+        return items.length ? personasDe(t).map(persona => {
+            const suyas = items.filter(x => x.quienes.includes(persona)).map(x => x.i);
+            return { persona, total: suyas.length, faltan: suyas.filter(i => !i.hecho) };
+        }).filter(x => x.total) : [];
     }
     /** Las subtareas con esa persona puesta (o quitada) en una de ellas. */
     function asignarSubtarea(t, cid, persona, poner) {
@@ -1337,7 +1346,9 @@
         const faltan = subtareasVistas(t).filter(i => i && !i.hecho);
         // Si ya se repartieron las subtareas, a cada quien se le recuerdan las suyas.
         const suyas = faltan.filter(i => (Array.isArray(i.resp) ? i.resp : []).some(n => normalizar(n) === normalizar(persona)));
-        const pendientes = (suyas.length ? suyas : faltan).map(i => '   ▫️ ' + i.texto);
+        // Si ya entregó las suyas, no se le piden las de los demás.
+        const cumplio = !suyas.length && repartoDe(t).some(x => normalizar(x.persona) === normalizar(persona));
+        const pendientes = (suyas.length ? suyas : cumplio ? [] : faltan).map(i => '   ▫️ ' + i.texto);
         if (pendientes.length) lineas.push('', suyas.length ? '👉 *Lo que te toca a ti:*' : 'Pendiente por atender:', ...pendientes.slice(0, 8));
         lineas.push('', sit === 'vencida'
             ? 'La fecha ya pasó: por favor infórmame hoy el avance y la nueva fecha de cumplimiento.'
@@ -1410,7 +1421,7 @@
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
         normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
-        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas, personasDe, asignadosDe, asignarSubtarea,
+        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas, personasDe, asignadosDe, asignarSubtarea, repartoDe,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
         posiblesDuplicadas, bloqueaDuplicado,

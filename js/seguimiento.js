@@ -248,14 +248,17 @@
        se arrastra a la subtarea, o se elige en «Asignar» (en el teléfono). */
     const repartible = t => C.personasDe(t).length > 1;
     const puedeRepartirSubs = t => puedeEditar() && t.estatus !== 'completada' && repartible(t);
-    const soyYo = p => C.normalizar(p) === C.normalizar(usuario().nombre);
+    const normal = p => C.normalizar(p).replace(/\s+/g, ' ');
+    const soyYo = p => normal(p) === normal(usuario().nombre) || (state.mios || []).includes(normal(p));
     const chipPersona = (p, n) => '<span class="seg-persona" draggable="true" role="button" tabindex="0" data-ck-accion="persona" data-persona="' + esc(p) + '"' +
         tip(p, 'Arrastra a su subtarea, o haz clic para elegirla.', { ico: 'hand-pointer' }) + '>' + avatar(p) + '<span class="seg-persona-nom">' + esc(p) + '</span>' +
         (n ? '<span class="seg-persona-n">' + n + '</span>' : '') + '</span>';
     /** Lo elegido en la lista, con la forma de un responsable de la tarea. */
     function itemResponsable(p) {
         const cargo = state.conCargo ? String(p.cargo || '').trim() : '';
-        return { responsable: cargo || p.nombre, responsable_nombre: cargo ? p.nombre : null, responsable_tel: p.tel || null, responsable_num: p.num || null, responsable_nota: null };
+        return Object.assign({ responsable: cargo || p.nombre, responsable_nombre: cargo ? p.nombre : null, responsable_tel: p.tel || null, responsable_num: p.num || null, responsable_nota: null },
+            // Con su cuenta: los avisos le llegan a esa persona aunque haya otra con el mismo nombre.
+            state.conMejoras ? { responsable_email: (p.cuenta && p.email) || null } : {});
     }
 
     const linkify = html => html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -518,30 +521,79 @@
     /* ==========================================================================
        Datos
        ========================================================================== */
+    /* Al abrir no se traen las tareas cerradas de hace más de un año (con el
+       uso, serían la mayor parte): se piden al ver las cerradas o al descargar
+       un resumen de un periodo más viejo. */
+    const DIAS_HISTORIAL = 400;
+    const corteHistorial = () => C.sumarDias(hoy(), -DIAS_HISTORIAL);
+    function consultaTareas(c) {
+        let q = c.from('seguimiento_tareas').select('*');
+        if (!state.historialCompleto && typeof q.or === 'function') {
+            q = q.or('estatus.not.in.(completada,cancelada),actualizado_en.gte.' + corteHistorial());
+        } else {
+            state.historialCompleto = true;   // (sin filtro, ya viene todo)
+        }
+        return q.order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000);
+    }
+    /** Trae las cerradas de hace más de un año, si todavía no están. */
+    let historialPromesa = null;
+    function asegurarHistorial() {
+        if (state.historialCompleto) return Promise.resolve(true);
+        if (historialPromesa) return historialPromesa;
+        historialPromesa = (async () => {
+            const c = await sb();
+            const { data, error } = await c.from('seguimiento_tareas').select('*')
+                .in('estatus', ['completada', 'cancelada']).lt('actualizado_en', corteHistorial()).limit(20000);
+            if (error) { toast('No se pudieron traer las tareas más viejas: ' + errTxt(error), 'error'); return false; }
+            const ya = new Set(state.tareas.map(t => t.id));
+            (data || []).filter(x => !ya.has(x.id) && enMiArea(x.subdireccion, x.gerencia)).forEach(x => state.tareas.push(alCargo(x)));
+            state.historialCompleto = true;
+            renderPronto();
+            return true;
+        })().finally(() => { historialPromesa = null; });
+        return historialPromesa;
+    }
+
+    /* Mis nombres: además del mío, el de las tareas donde quedé asignado con mi
+       cuenta (db/seguimiento_mejoras.sql), aunque ahí se haya escrito distinto. */
+    function misNombres() {
+        const yo = usuario().email;
+        const base = (state.misosBase || state.mios || []).slice();
+        state.misosBase = base;
+        if (!yo) { state.mios = base; return; }
+        const extra = new Set(base);
+        state.tareas.forEach(t => todosResp(t).forEach(x => { if (String(x.responsable_email || '').toLowerCase() === yo) extra.add(normal(personaDe(x))); }));
+        state.mios = [...extra];
+    }
+
     function cargar() {
         if (state.cargando) return state.cargando;
         state.cargando = (async () => {
             const c = await sb();
             if (!c) throw new Error('Supabase no está disponible.');
-            const [t, cm, val, esp, car, cor, nta, ent, inc] = await Promise.all([
-                c.from('seguimiento_tareas').select('*').order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000),
-                c.from('seguimiento_comentarios').select('tarea_id').limit(50000),
-                // Si la columna existe, ya se corrió db/seguimiento_validacion.sql.
-                c.from('seguimiento_tareas').select('entregada_en').limit(1),
-                // Y si existe «clase», ya se corrió db/seguimiento_diarias.sql.
-                c.from('seguimiento_tareas').select('clase').limit(1),
-                // Y con «responsable_nombre», db/seguimiento_cargos.sql (tareas al cargo).
-                c.from('seguimiento_tareas').select('responsable_nombre').limit(1),
-                // Y con «corresponsables», varios responsables por tarea (mismo script).
-                c.from('seguimiento_tareas').select('corresponsables').limit(1),
-                // Y con «responsable_nota», la nota para el responsable principal.
-                c.from('seguimiento_tareas').select('responsable_nota').limit(1),
-                // Y con «entrega_nota», la entrega con nota y aviso al teléfono (db/seguimiento_entregas_push.sql).
-                c.from('seguimiento_tareas').select('entrega_nota').limit(1),
-                // Y con «incompleta_nota», el estatus Incompleta (db/seguimiento_incompleta.sql).
-                c.from('seguimiento_tareas').select('incompleta_nota').limit(1),
+            const llamar = (f, args) => Promise.resolve().then(() => c.rpc(f, args)).catch(e => ({ error: e }));
+            // Lo instalado se pregunta en una sola llamada (db/seguimiento_mejoras.sql) y el
+            // número de comentarios lo cuenta la base; sin ese script, como antes.
+            const [t, cmBase, capR] = await Promise.all([
+                consultaTareas(c), llamar('seguimiento_n_comentarios'), llamar('seguimiento_capacidades'),
             ]);
             if (t.error) throw t.error;
+            const cap = capR && !capR.error && capR.data && typeof capR.data === 'object' && capR.data.columnas ? capR.data : null;
+            const cm = cmBase && !cmBase.error && Array.isArray(cmBase.data) ? cmBase
+                : await c.from('seguimiento_comentarios').select('tarea_id').limit(50000);
+            const columna = col => (cap ? Promise.resolve(cap.columnas[col] ? {} : { error: { message: 'no existe' } }) : c.from('seguimiento_tareas').select(col).limit(1));
+            const [val, esp, car, cor, nta, ent, inc, mail, rep] = await Promise.all([
+                columna('entregada_en'),        // db/seguimiento_validacion.sql
+                columna('clase'),               // db/seguimiento_diarias.sql
+                columna('responsable_nombre'),  // db/seguimiento_cargos.sql (tareas al cargo)
+                columna('corresponsables'),     // varios responsables por tarea (mismo script)
+                columna('responsable_nota'),    // la nota para el responsable principal
+                columna('entrega_nota'),        // entrega con nota y aviso (db/seguimiento_entregas_push.sql)
+                columna('incompleta_nota'),     // estatus Incompleta (db/seguimiento_incompleta.sql)
+                columna('responsable_email'),   // cada responsable con su cuenta (db/seguimiento_mejoras.sql)
+                // Cada quien entrega su subtarea (db/seguimiento_entrega_subtareas.sql).
+                cap ? Promise.resolve({ data: cap.reparto }) : llamar('seguimiento_mi_reparto'),
+            ]);
             state.conValidacion = Boolean(val && !val.error);
             state.conDiarias = Boolean(esp && !esp.error);
             state.conCargo = Boolean(car && !car.error);
@@ -549,12 +601,20 @@
             state.conNota = Boolean(nta && !nta.error);
             state.conEntrega = Boolean(ent && !ent.error);
             state.conIncompleta = state.conValidacion && Boolean(inc && !inc.error);
+            state.conMejoras = Boolean(mail && !mail.error);
+            const rd = rep && !rep.error && rep.data && typeof rep.data === 'object' && Array.isArray(rep.data.con_cuenta) ? rep.data : null;
+            state.conEntregaSub = Boolean(rd);
+            state.mios = rd ? (rd.mios || []).map(normal) : [];
+            state.misosBase = state.mios.slice();
+            state.conCuenta = rd ? new Set(rd.con_cuenta.map(normal)) : null;
             if (!state.conDiarias) state.espacio = 'agenda';
             state.tareas = (t.data || []).filter(x => enMiArea(x.subdireccion, x.gerencia));
             state.tareas.forEach(alCargo);
+            misNombres();
             state.nComent = new Map();
-            (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + 1));
+            (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + (r.n != null ? Number(r.n) || 0 : 1)));
             state.cargado = true;
+            if (state.filtros.verCerradas && !state.historialCompleto) setTimeout(asegurarHistorial, 0);
             state.errorCarga = null;
             return true;
         })().catch(e => {
@@ -601,10 +661,14 @@
         state.personasCargadas = true;
         state.personasPromesa = (async () => {
             const mapa = new Map();
+            const porNombre1 = new Map();
+            // Cada cuenta es una persona aunque dos se llamen igual; lo demás se junta por nombre.
             const agregar = (nombre, extra) => {
                 const n = String(nombre || '').trim().replace(/\s+/g, ' ');
                 if (!n || /^vacante/i.test(n)) return;
-                const k = C.normalizar(n);
+                const kn = C.normalizar(n);
+                const k = extra && extra.cuenta && extra.email ? 'cta:' + extra.email : (porNombre1.get(kn) || 'n:' + kn);
+                if (!porNombre1.has(kn)) porNombre1.set(kn, k);
                 if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '', cargo: '' }, extra || {})); return; }
                 const p = mapa.get(k);
                 Object.keys(extra || {}).forEach(x => { if (!p[x] && extra[x]) p[x] = extra[x]; });
@@ -651,14 +715,17 @@
         if (!state.conNota) delete f.responsable_nota;
         if (!state.conEntrega) delete f.entrega_nota;
         if (!state.conIncompleta) { delete f.incompleta_nota; delete f.incompleta_por; }
+        if (!state.conMejoras) delete f.responsable_email;
+        else if ('responsable_email' in f) f.responsable_email = String(f.responsable_email || '').trim().toLowerCase() || null;
         // Sin la columna «corresponsables» tampoco se mandan los demás responsables.
         if (!state.conCorresp) delete f.corresponsables;
         else if ('corresponsables' in f) {
             const corto = (v, n) => (String(v == null ? '' : v).trim().slice(0, n) || null);
             f.corresponsables = (Array.isArray(f.corresponsables) ? f.corresponsables : []).slice(0, MAX_OTROS)
-                .map(x => ({ responsable: corto(x && x.responsable, C.LIMITES.responsable), responsable_nombre: corto(x && x.responsable_nombre, C.LIMITES.responsable),
+                .map(x => Object.assign({ responsable: corto(x && x.responsable, C.LIMITES.responsable), responsable_nombre: corto(x && x.responsable_nombre, C.LIMITES.responsable),
                     responsable_tel: corto(x && x.responsable_tel, C.LIMITES.telefono), responsable_num: corto(x && x.responsable_num, 40),
-                    responsable_nota: corto(x && x.responsable_nota, C.LIMITES.nota) }))
+                    responsable_nota: corto(x && x.responsable_nota, C.LIMITES.nota) },
+                    state.conMejoras && x && x.responsable_email ? { responsable_email: String(x.responsable_email).trim().toLowerCase() } : {}))
                 .filter(x => x.responsable);
         }
         TEXTOS_NULOS.forEach(k => { if (k in f) { const v = String(f[k] == null ? '' : f[k]).trim(); f[k] = v || null; } });
@@ -810,6 +877,11 @@
             && !['completada', 'por_validar'].includes(t.estatus) && C.claseDe(t) !== 'diaria') {
             return abrirEntrega(t, patchIn);
         }
+        if ('fecha_limite' in patchIn && (patchIn.fecha_limite || null) !== (t.fecha_limite || null) && !puedeCambiarLimite(t)) {
+            toast(NO_LIMITE, 'error');
+            pintarDrawerSi(id, true);
+            return false;
+        }
         // «Incompleta» siempre pasa por su ventana: el comentario y el aviso al responsable.
         if (patchIn.estatus === 'incompleta' && !o.incompleta) return marcarIncompleta(t);
         if (state.conValidacion && patchIn.estatus && patchIn.estatus !== t.estatus) {
@@ -927,11 +999,13 @@
     }
     // Lo que se escribió en el campo del último diálogo (o.campo).
     let ultimoCampo = '';
+    let ultimosArchivos = [];
 
     function cerrarConfirmar(valor) {
         const r = resolverConfirmar;
         resolverConfirmar = null;
         ultimoCampo = $('seg-cf-campo') ? $('seg-cf-campo').value : '';
+        ultimosArchivos = $('seg-cf-arch') ? Array.from($('seg-cf-arch').files || []) : [];
         const el = $('seg-confirm');
         if (el) { el.hidden = true; el.innerHTML = ''; }
         if (r) r(valor);
@@ -992,6 +1066,11 @@
     async function validadoresDe(t) {
         try {
             const c = await sb();
+            // Con db/seguimiento_mejoras.sql la lista de acceso sólo la lee un admin: los nombres se piden aparte.
+            if (state.conMejoras) {
+                const r = await c.rpc('seguimiento_validadores_nombres', { p_subdireccion: t.subdireccion, p_gerencia: t.gerencia || null });
+                if (!r.error && Array.isArray(r.data)) return r.data.map(x => (typeof x === 'string' ? x : x && x.seguimiento_validadores_nombres)).filter(Boolean);
+            }
             const { data, error } = await c.from('seguimiento_acceso').select('*');
             if (error || !Array.isArray(data)) return [];
             const ger = String(t.gerencia || '').trim().toLowerCase();
@@ -1479,8 +1558,8 @@
             const c = await sb().catch(() => null);
             if (!c) return;
             if (que !== 'avisos' && state.cargado) {
-                const { data, error } = await c.from('seguimiento_tareas').select('*')
-                    .order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000);
+                // Si ya se habían traído las cerradas viejas, la consulta las incluye.
+                const { data, error } = await consultaTareas(c);
                 if (!error && Array.isArray(data)) {
                     const porId = new Map(state.tareas.map(t => [t.id, t]));
                     const nuevas = data.filter(x => enMiArea(x.subdireccion, x.gerencia)).map(x => {
@@ -1492,6 +1571,7 @@
                     const ids = new Set(nuevas.map(t => t.id));
                     if (state.dr && state.dr.modo === 'editar' && !ids.has(state.dr.id)) { cerrarDrawer(true); toast('Esa tarea ya no está o ya no es de tu área.', 'info'); }
                     state.tareas = nuevas;
+                    misNombres();
                     renderPronto();
                     if (state.dr && state.dr.id) pintarDrawerSi(state.dr.id);
                 }
@@ -1569,6 +1649,8 @@
         regresada: { ico: 'reply', color: '#d97706', nombre: 'Regresada' },
         incompleta: { ico: 'circle-exclamation', color: '#e11d48', nombre: 'Incompleta' },
         subtarea: { ico: 'hand-point-right', color: '#7c3aed', nombre: 'Te toca' },
+        subentrega: { ico: 'box-archive', color: '#0891b2', nombre: 'Avance' },
+        subregreso: { ico: 'reply', color: '#e11d48', nombre: 'Te la regresaron' },
     };
     const campana = { lista: [], cargada: false, sinTabla: false, abierta: false };
 
@@ -1768,6 +1850,11 @@
        observaciones; también puede cerrar directo lo que él mismo palomea. */
     function alternarHecha(t) {
         if (!t) return false;
+        if (seEntregaSola(t)) {
+            toast('Esta tarea se entrega sola cuando cada quien entregue su subtarea. Ábrela para entregar la tuya.', 'info');
+            abrirTarea(t.id);
+            return false;
+        }
         if (t.estatus === 'por_validar') return puedeValidar() ? validarTarea(t) : retirarEntrega(t);
         if (t.estatus === 'completada') return actualizar(t.id, { estatus: 'pendiente' });
         return actualizar(t.id, { estatus: 'completada' });
@@ -2450,12 +2537,16 @@
         const ck = C.avanceChecklist(t);
         const nC = state.nComent.get(t.id) || 0;
         const cerrada = !C.estaAbierta(t);
-        const ed = puedeEditar();
+        const ed = puedeEditar() && !validadaParaMi(t);
         const dis = ed ? '' : ' disabled';
-        const meta = ['<span class="seg-tipo"><i class="fas fa-' + tipo.icono + '"></i>' + esc(tipo.nombre) + '</span>', '<span>' + C.folio(t) + '</span>'];
+        const meta =['<span class="seg-tipo"><i class="fas fa-' + tipo.icono + '"></i>' + esc(tipo.nombre) + '</span>', '<span>' + C.folio(t) + '</span>'];
         if (state.agrupar !== 'subdireccion' && sd) meta.push('<span style="color:' + sd.color + '">' + esc(sd.corto) + '</span>');
         if (t.gerencia) meta.push('<span>' + esc(t.gerencia) + '</span>');
         const tags = [];
+        const mp = miParte(t);
+        if (mp && C.estaAbierta(t) && t.estatus !== 'por_validar') tags.push(mp.faltan.length
+            ? '<span class="seg-tag is-mi-toca"' + tip('Te ' + (mp.faltan.length === 1 ? 'toca 1 subtarea' : 'tocan ' + mp.faltan.length + ' subtareas'), mp.faltan.map(i => '▫ ' + i.texto).slice(0, 4).join('  '), { ico: 'hand-point-right' }) + '><i class="fas fa-hand-point-right"></i>Te ' + (mp.faltan.length === 1 ? 'toca 1' : 'tocan ' + mp.faltan.length) + '</span>'
+            : '<span class="seg-tag is-mi-ok"' + tip('Ya entregaste lo tuyo', 'Falta lo de los demás para que la tarea se entregue.', { ico: 'circle-check' }) + '><i class="fas fa-circle-check"></i>Lo tuyo listo</span>');
         if (ck.total) tags.push('<span class="seg-tag' + (ck.hechos === ck.total ? ' is-ok' : '') + '"' + tipSubtareas(t) + '><i class="fas fa-list-check"></i>' + ck.hechos + '/' + ck.total + '</span>');
         if (C.seRepite(t)) tags.push('<span class="seg-tag"' + tipRepeticion(t) + '><i class="fas fa-repeat"></i>' + esc(C.nombreRecurrencia(t)) + '</span>');
         const nombresArch = (t.evidencias || []).map(e => e.nombre).concat((t.checklist || []).flatMap(i => (i.archivos || []).map(a => a.nombre)));
@@ -2495,7 +2586,7 @@
                   otrosDe(t).length ? 'Con ' + otrosDe(t).map(x => x.responsable).join(', ') : '', ed ? 'Clic para cambiar' : ''].filter(Boolean).join(' · '), { ico: t.responsable_nombre ? 'id-badge' : 'user' })
                 : tip('Sin responsable', ed ? 'Clic para asignar a alguien del directorio.' : '', { ico: 'user-plus' })) + '>' + avataresT(t) +
               '<span class="seg-resp-nombre">' + esc(t.responsable || 'Asignar') + '</span></button></div>' +
-            '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn" data-accion="fecha"' + dis + tipFecha + '>' + fecha + '</button></div>' +
+            '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn" data-accion="fecha"' + (puedeCambiarLimite(t) ? dis : ' disabled') + tipFecha + '>' + fecha + '</button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn seg-prio" style="--c:' + prio.color + '" data-accion="prioridad"' + dis +
               tip('Prioridad ' + prio.nombre.toLowerCase(), ed ? 'Clic para cambiarla.' : '', { c: prio.color }) + '>' + iconoPrioridad(t.prioridad) + prio.nombre + '</button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-pill" style="--c:' + est.color + '" data-accion="estatus"' + dis +
@@ -3179,6 +3270,16 @@
        «responsable» = cargo y «responsable_nombre» = quien lo ocupa (para el
        WhatsApp y para saber a quién se le asignó). */
     function patchResponsable(t, p) {
+        const base = patchResponsableSinCuenta(t, p);
+        if (!state.conMejoras) return base;
+        // La cuenta va con la persona: la elegida, la del que sube a principal, o ninguna.
+        const otros = state.conCorresp ? otrosDe(t) : [];
+        const cuenta = !p ? (otros[0] ? otros[0].responsable_email || null : null)
+            : C.normalizar(p.nombre) === C.normalizar(personaDe(t)) && !p.email ? t.responsable_email || null
+            : (p.cuenta && p.email) || null;
+        return Object.assign(base, { responsable_email: cuenta });
+    }
+    function patchResponsableSinCuenta(t, p) {
         const vacio = state.conCargo ? { responsable_nombre: null } : {};
         const otros = state.conCorresp ? otrosDe(t) : [];
         // Sin principal pero con otros: el primero de ellos pasa a ser el principal.
@@ -3691,16 +3792,9 @@
             ? ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', esc(C.fechaCorta(t.fecha_limite)),
                 abierta ? esc((sit === 'vencida' ? 'Venció ' : 'Vence ') + C.relativo(t.fecha_limite, h)) : '', abierta ? 'is-' + sit : '')
             : ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', 'Sin fecha', ed ? 'Clic para ponerla' : '', 'is-vacio');
-        // Con subtareas y varios responsables, desde aquí se arrastra a cada quien a la suya.
-        const personas = C.personasDe(t);
-        const equipo = ck.total && puedeRepartirSubs(t)
-            ? '<div class="seg-res-t is-equipo' + (personas.length > 2 ? ' is-varios' : '') + '" role="button" tabindex="0" data-dr="ver-datos" data-ir="responsable">' +
-                '<span class="seg-res-l"><i class="fas fa-user"></i>Responsables</span>' +
-                '<span class="seg-res-v">' + personas.slice(0, 4).map(p => chipPersona(p)).join('') + (personas.length > 4 ? '<span class="seg-avatar is-mas">+' + (personas.length - 4) + '</span>' : '') + '</span>' +
-                '<small>Arrástralos a su subtarea</small></div>'
-            : '';
+        // (Para repartir, las personas se arrastran desde «¿A quién le toca cada subtarea?», junto a la lista.)
         return '<div class="seg-resumen" role="group" aria-label="Resumen de la tarea">' +
-            (equipo || ficha(' data-dr="ver-datos" data-ir="responsable"', 'user', otros ? 'Responsables' : 'Responsable',
+            (ficha(' data-dr="ver-datos" data-ir="responsable"', 'user', otros ? 'Responsables' : 'Responsable',
                 t.responsable ? avataresT(t) + '<span class="seg-res-nom">' + esc(t.responsable) + '</span>' : 'Sin responsable',
                 t.responsable_nombre ? esc(t.responsable_nombre) + (otros ? ' · +' + otros : '') : otros ? 'y ' + plural(otros, 'persona más', 'personas más') : '',
                 t.responsable ? '' : 'is-vacio')) +
@@ -3768,6 +3862,8 @@
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="reabrir"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
         }
         if (!ed) return '';
+        // Repartida: se entrega sola con la última subtarea (lo de cada quien va abajo).
+        if (seEntregaSola(t)) return '';
         return '<button type="button" class="seg-barra-hecho" data-dr="completar">' +
             '<span class="seg-hecho" aria-hidden="true"><i class="fas fa-check"></i></span>' +
             '<span class="seg-barra-txt"><b>' + (requiereValidar() ? 'Marcar como hecha y entregar' : 'Marcar como hecha') + '</b><small>' +
@@ -3815,7 +3911,8 @@
         const t = tareaDelPanel();
         if (!t) { cerrarDrawer(true); return; }
         const creando = dr.modo === 'crear';
-        const ed = puedeEditar();
+        // Validada: sólo quien valida la cambia (db/seguimiento_cierre.sql); los demás la leen y comentan.
+        const ed = puedeEditar() && !validadaParaMi(t);
         const dis = ed ? '' : ' disabled';
         const h = hoy();
         const est = C.EST[t.estatus] || C.ESTATUS[0];
@@ -3866,8 +3963,8 @@
 
         const paso3 =
             campo('Fecha límite', 'calendar-check',
-                '<input type="date" class="seg-ctl" data-campo="fecha_limite" value="' + esc(t.fecha_limite || '') + '"' + dis + '>',
-                { rec: true, ayuda: ayudaLimite, ayudaClase: claseLimite }) +
+                '<input type="date" class="seg-ctl" data-campo="fecha_limite" value="' + esc(t.fecha_limite || '') + '"' + (puedeCambiarLimite(t) ? dis : ' disabled') + '>',
+                { rec: true, ayuda: puedeCambiarLimite(t) ? ayudaLimite : NO_LIMITE, ayudaClase: puedeCambiarLimite(t) ? claseLimite : '' }) +
             campo('Inicio', 'calendar-plus',
                 '<input type="date" class="seg-ctl" data-campo="fecha_inicio" value="' + esc(t.fecha_inicio || '') + '"' + dis + '>',
                 { opc: true, ayuda: 'Para verla como barra en el cronograma.' }) +
@@ -3912,7 +4009,7 @@
         el.innerHTML =
             '<div class="seg-dr-head">' +
               '<span class="seg-dr-folio">' + (creando ? 'Nueva tarea' : C.folio(t)) + '</span>' +
-              '<span class="seg-dr-guardado" id="seg-dr-guardado">' + (creando ? '' : esc('Creada por ' + (t.creado_por || '—') + ' · ' + hace(t.creado_en))) + '</span>' +
+              '<span class="seg-dr-guardado" id="seg-dr-guardado">' + (creando ? '' : esc([t.creado_por ? 'Creada por ' + t.creado_por : t.creado_en ? 'Creada' : '', hace(t.creado_en)].filter(Boolean).join(t.creado_por ? ' · ' : ' '))) + '</span>' +
               (creando ? '' : '<button type="button" class="seg-btn seg-btn-sm seg-btn-wa" data-dr="whatsapp"' + tipWhatsApp(t) + '><i class="fab fa-whatsapp"></i>Recordar</button>') +
               '<button type="button" class="seg-icon-btn' + (verGuia ? ' is-on' : '') + '" data-dr="guia"' + tip(verGuia ? 'Ocultar la guía' : 'Guía de llenado', 'Pasos sencillos para llenar la tarea.', { ico: 'lightbulb' }) + ' aria-label="Guía de llenado"><i class="far fa-circle-question"></i></button>' +
               (creando ? '' : '<button type="button" class="seg-icon-btn" data-dr="mas"' + tip('Más opciones', 'Copiar el mensaje, duplicar o cancelar' + (puedeEliminar() ? ' o eliminar.' : '.'), { ico: 'ellipsis' }) + ' aria-label="Más opciones"><i class="fas fa-ellipsis"></i></button>') +
@@ -3926,7 +4023,7 @@
                     '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (dr.detalles ? 'Ocultar detalles' : 'Más detalles') + '</b> <span class="seg-opc">opcional</span>' +
                     '<small>' + esc(resumenDetalles(t, dr)) + '</small></span></button>' +
                   (dr.detalles ? '<div class="seg-q-det"><div class="seg-campos seg-q-campos">' + htmlDetallesAlta(t, dis) + '</div>' : '')
-                : tituloCtl + htmlBarraHecho(t, ed) +
+                : tituloCtl + htmlBarraHecho(t, ed) + htmlMiParte(t) +
                   htmlResumenTarea(t, ed) + (verDatos ? '' : htmlResumenDescripcion(t)) + secSubtareas +
                   '<button type="button" class="seg-q-mas seg-datos-btn' + (verDatos ? ' is-open' : '') + '" data-dr="datos" aria-expanded="' + (verDatos ? 'true' : 'false') + '">' +
                     '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (!ed ? (verDatos ? 'Ocultar los datos de la tarea' : 'Ver los datos de la tarea') : verDatos ? 'Ocultar los datos de la tarea' : 'Ver y editar los datos de la tarea') + '</b>' +
@@ -3974,6 +4071,9 @@
     const textoDias = n => n === 1 ? '1 día' : n + ' días';
 
     function htmlPlanSubtareas(t, ed) {
+        // Sin ninguna subtarea con fecha no hay nada que dibujar: sólo ocuparía lugar
+        // (para ponérselas están «Ponerle fechas» y «Repartir en el periodo»).
+        if (!C.subtareasConFecha(t).length) return '';
         const p = C.periodoTarea(t);
         if (!t.fecha_limite || !p) {
             return '<div class="seg-ck-plan is-vacio"><i class="fas fa-calendar-plus"></i><div><b>Primero define el periodo de la tarea</b>' +
@@ -4112,7 +4212,9 @@
             const etiqueta = i.fecha
                 ? '<span class="seg-ck-dur' + (fuera ? ' is-fuera' : '') + '">' + (fuera ? '<i class="fas fa-triangle-exclamation"></i>Fuera del periodo · ' : '') + textoDias(dur) + '</span>'
                 : '<span class="seg-ck-dur is-sin">Sin fecha</span>';
-            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed && !cerrada ? '' : ' disabled') + '>' +
+            const ajena = ed && !cerrada && !puedeMarcar(i, t);
+            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed && !cerrada && !ajena ? '' : ' disabled') +
+                (ajena ? tip('Le toca a ' + C.asignadosDe(i, t).join(', '), 'Sólo esa persona (o quien valida) la entrega.', { ico: 'lock' }) : '') + '>' +
                 '<span class="seg-ck-num">' + (k + 1) + '</span>';
             // En una tarea ya creada, cada subtarea es un renglón: nombre, fechas y
             // días. Con un clic se abre para editarla (fechas, observaciones, archivos).
@@ -4130,14 +4232,14 @@
                         etiqueta +
                         '<i class="fas fa-chevron-down seg-ck-r-chev" aria-hidden="true"></i>' +
                       '</button>' + quien +
-                    '</div></div>';
+                    '</div>' + htmlRegreso(i) + '</div>';
             }
             return '<div class="seg-ck-item' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + (compactas ? ' is-abierta-ed' : '') + mia + '" data-ck="' + esc(i.id) + '">' +
                 '<div class="seg-ck-fila">' + marcar +
                   '<input type="text" value="' + esc(i.texto) + '" data-ck-accion="texto" maxlength="300" aria-label="Subtarea"' + (ed ? '' : ' disabled') + '>' + quien +
                   (ed ? '<button type="button" class="seg-icon-btn" data-ck-accion="borrar"' + tip('Quitar subtarea') + ' aria-label="Quitar subtarea"><i class="fas fa-xmark"></i></button>' : '') +
                   (compactas ? '<button type="button" class="seg-icon-btn seg-ck-contraer" data-ck-accion="contraer"' + tip('Cerrar', 'Vuelve a dejarla en un renglón.', { ico: 'chevron-up' }) + ' aria-label="Cerrar la subtarea"><i class="fas fa-chevron-up"></i></button>' : '') +
-                '</div>' +
+                '</div>' + htmlRegreso(i) +
                 (ed ? parFechas(C.inicioSubtarea(i), i.fecha, ' data-ck-accion="inicio" aria-label="Inicio de la subtarea"', ' data-ck-accion="fin" aria-label="Fin de la subtarea"', etiqueta)
                     : '<div class="seg-ck-fechas is-lectura"><i class="far fa-calendar"></i>' + (i.fecha ? esc(rangoSubtarea(i)) + ' · ' + textoDias(dur) : 'Sin fecha') + '</div>') +
                 htmlCkObs(i, ed) +
@@ -4171,10 +4273,161 @@
                 : (items.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin subtareas.</div>'));
     }
 
+    /* La fecha límite la mueve quien valida o quien creó la tarea; las Diarias, cualquiera
+       (db/seguimiento_mejoras.sql: la base lo exige igual). */
+    const NO_LIMITE = 'Sólo el Director, quien valida o quien creó la tarea puede cambiar la fecha límite.';
+    /** Ya validada y no la puedo validar: sólo lectura (y comentarios). */
+    const validadaParaMi = t => Boolean(t && t.estatus === 'completada' && state.conValidacion && requiereValidar());
+    const puedeCambiarLimite = t => !state.conMejoras || !t || !t.id || !buscar(t.id) || puedeValidar() || C.claseDe(t) === 'diaria'
+        || String(t.creado_por_email || '').toLowerCase() === usuario().email;
+
+    /* ---------- Cada quien entrega su subtarea (db/seguimiento_entrega_subtareas.sql) ---------- */
+    const conEntregaSub = t => Boolean(state.conEntregaSub && state.dr && state.dr.modo === 'editar' && t && repartible(t));
+    const tieneCuenta = p => !state.conCuenta || state.conCuenta.has(normal(p));
+    /** Repartida y sin poder validar: la tarea no se entrega a mano, sino con la última subtarea. */
+    const seEntregaSola = t => Boolean(state.conEntregaSub && t && !puedeValidar() && C.estaAbierta(t)
+        && !['por_validar', 'completada'].includes(t.estatus) && C.repartoDe(t).length);
+    /** ¿Puedo palomear (o despalomear) esta subtarea? La de otro, sólo quien valida. */
+    function puedeMarcar(i, t) {
+        if (!state.conEntregaSub || puedeValidar()) return true;
+        const quienes = C.asignadosDe(i, t);
+        return !quienes.length || quienes.some(soyYo) || !quienes.some(tieneCuenta);
+    }
+    /** Lo que me toca en esta tarea: { total, faltan, otros } o null si no me toca nada. */
+    function miParte(t) {
+        if (!state.conEntregaSub || !t) return null;
+        const reparto = C.repartoDe(t);
+        const mio = reparto.filter(x => soyYo(x.persona));
+        if (!mio.length) return null;
+        return { total: mio.reduce((n, x) => n + x.total, 0), faltan: [...new Set(mio.flatMap(x => x.faltan))], otros: reparto.filter(x => !soyYo(x.persona) && x.faltan.length) };
+    }
+
+    /** Arriba de la tarea: cómo va lo mío; a quien valida, cómo va cada quien. */
+    function htmlMiParte(t) {
+        if (!state.conEntregaSub || !C.estaAbierta(t) || t.estatus === 'por_validar') return '';
+        const mp = miParte(t);
+        const quienes = x => x.map(o => nombreCorto(o.persona) + ' (' + o.faltan.length + ')').join(', ');
+        if (mp && !mp.faltan.length) {
+            return '<div class="seg-mi-parte is-ok"><i class="fas fa-circle-check" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+                '<b>Ya entregaste lo tuyo</b><small>' + (mp.otros.length ? 'Falta: ' + esc(quienes(mp.otros)) + '. Cuando terminen, la tarea se entrega sola para validar.' : 'Ya están todas.') + '</small></div></div>';
+        }
+        if (mp) {
+            return '<div class="seg-mi-parte"><i class="fas fa-hand-point-right" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+                '<b>Te ' + (mp.faltan.length === 1 ? 'toca 1 subtarea' : 'tocan ' + mp.faltan.length + ' subtareas') + (mp.total > mp.faltan.length ? ' (de ' + mp.total + ')' : '') + '</b>' +
+                '<small>' + esc(mp.faltan.map(i => i.texto).slice(0, 3).join(' · ') + (mp.faltan.length > 3 ? '…' : '')) + '. Palomea cada una al terminarla: se le avisa a quien valida.</small></div></div>';
+        }
+        const reparto = C.repartoDe(t);
+        if (!reparto.length || !puedeValidar()) return '';
+        const listos = reparto.filter(x => !x.faltan.length).map(x => nombreCorto(x.persona));
+        const faltan = reparto.filter(x => x.faltan.length);
+        return '<div class="seg-mi-parte is-info"><i class="fas fa-users" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+            '<b>' + (faltan.length ? 'Falta: ' + esc(quienes(faltan)) : 'Todos entregaron lo suyo') + '</b>' +
+            (listos.length ? '<small>Ya entregaron: ' + esc(listos.join(', ')) + '</small>' : '') + '</div></div>';
+    }
+
+    /** Bajo la subtarea, si quien valida la regresó: qué falta. */
+    function htmlRegreso(i) {
+        const r = i && !i.hecho && i.regreso;
+        if (!r || typeof r !== 'object') return '';
+        return '<div class="seg-ck-regreso"><i class="fas fa-reply" aria-hidden="true"></i><span>' + esc((r.por ? r.por + ' la regresó' : 'La regresaron') + (r.nota ? ': ' + r.nota : '.')) + '</span></div>';
+    }
+
+    /* Al palomear una subtarea repartida: la mía, con nota y evidencia; la de
+       otro, sólo quien valida (y al quitarle la palomita, la regresa con su
+       comentario). Devuelve true si ya se encargó; false si sigue como siempre. */
+    function marcarSubtarea(t, cid, el) {
+        const item = t && (t.checklist || []).find(i => i.id === cid);
+        if (!item || !conEntregaSub(t)) return false;
+        const quienes = C.asignadosDe(item, t);
+        if (!quienes.length) return false;
+        const mia = quienes.some(soyYo);
+        el.checked = Boolean(item.hecho);   // lo decide el diálogo
+        if (!puedeMarcar(item, t)) { toast('«' + recortar(item.texto, 40) + '» le toca a ' + quienes.join(', ') + ': sólo esa persona (o quien valida) la entrega.', 'error'); return true; }
+        if (!item.hecho && mia) entregarSubtarea(t, item);
+        else if (!item.hecho) cambiarSubtarea(t, item, { hecho: true }, 'Marcaste «' + recortar(item.texto, 40) + '» como hecha.');
+        else if (mia) retirarSubtarea(t, item);
+        else regresarSubtarea(t, item, quienes);
+        return true;
+    }
+
+    async function cambiarSubtarea(t, item, cambio, aviso, extra) {
+        const actual = buscar(t.id);
+        if (!actual) return false;
+        const items = (actual.checklist || []).map(i => (i.id !== item.id ? i : Object.assign({}, i, cambio)));
+        estadoSubtareas('guardando');
+        const antes = actual.estatus;
+        const ok = await actualizar(t.id, { checklist: items }, { bitacora: false, sinPintar: true });
+        estadoSubtareas(ok ? 'ok' : 'error');
+        if (!ok) { repintarChecklist(); return false; }
+        if (extra) bitacora(t.id, extra.accion, extra.detalle);
+        if (window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+        const ahora = buscar(t.id).estatus;
+        toast(ahora === 'por_validar' && antes !== 'por_validar' ? 'Con ésa quedaron todas: la tarea pasó a «Por validar» y ya se le avisó a quien valida.'
+            : antes === 'por_validar' && ahora !== 'por_validar' ? aviso + ' La tarea volvió a «En proceso».' : aviso, 'ok');
+        pintarDrawerSi(t.id, true);
+        return true;
+    }
+
+    async function entregarSubtarea(t, item) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'box-archive', iconoAceptar: 'paper-plane',
+            titulo: 'Entregar tu subtarea',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>». Se le avisa a quien valida. Si tienes la evidencia, adjúntala.',
+            tarjeta: '<label class="seg-cf-archivos"><input type="file" id="seg-cf-arch" accept="' + ACEPTA + '" multiple>' +
+                '<span class="seg-btn seg-btn-sm"><i class="fas fa-paperclip"></i>Adjuntar evidencia</span><small>Opcional · PDF, Word, Excel o imagen</small></label>',
+            campo: { placeholder: '¿Qué se hizo? (opcional)', etiqueta: 'Nota de la entrega' },
+            aceptar: 'Entregar', cancelar: 'Cancelar',
+        });
+        if (ok !== 'si') return;
+        const nota = String(ultimoCampo || '').trim().slice(0, 1000);
+        const files = ultimosArchivos;
+        let nuevos = [];
+        if (files.length) {
+            const validos = await filtrarArchivos(files, { existentes: (item.archivos || []).map(a => ({ nombre: a.nombre, tam: a.tam })), max: C.LIMITES.archivosPorSubtarea, donde: 'La subtarea' });
+            nuevos = validos.length ? await subirArchivos(t, validos) : [];
+        }
+        const actual = ((buscar(t.id) || t).checklist || []).find(i => i.id === item.id) || item;
+        const obs = [String(actual.obs || '').trim(), nota].filter(Boolean).join('\n');
+        const cambio = Object.assign({ hecho: true }, obs ? { obs } : {}, nuevos.length ? { archivos: (actual.archivos || []).concat(nuevos) } : {});
+        const hecho = await cambiarSubtarea(t, item, cambio, 'Entregaste «' + recortar(item.texto, 40) + '». Ya se le avisó a quien valida.', { accion: 'subentrega', detalle: { subtarea: item.texto, nota } });
+        if (!hecho && nuevos.length) sb().then(c => c.storage.from(BUCKET).remove(nuevos.map(n => n.path))).catch(() => {});
+    }
+
+    async function retirarSubtarea(t, item) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'rotate-left', iconoAceptar: 'rotate-left', titulo: '¿Retirar tu entrega?',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>» vuelve a quedar pendiente.' + (t.estatus === 'por_validar' ? ' La tarea deja de estar «Por validar».' : ''),
+            aceptar: 'Retirar entrega', cancelar: 'Dejarla entregada',
+        });
+        if (ok !== 'si') return;
+        cambiarSubtarea(t, item, { hecho: false }, 'Retiraste la entrega de «' + recortar(item.texto, 40) + '».', { accion: 'subretiro', detalle: { subtarea: item.texto } });
+    }
+
+    async function regresarSubtarea(t, item, quienes) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'reply', iconoAceptar: 'reply', titulo: 'Regresar la subtarea',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>» vuelve a <b>' + esc(quienes.join(', ')) + '</b>, con tu comentario. A los demás no les afecta.' +
+                (t.estatus === 'por_validar' ? ' La tarea vuelve a «En proceso».' : ''),
+            campo: { placeholder: '¿Qué falta o qué hay que corregir? (opcional)', etiqueta: 'Comentario para ' + quienes.join(', ') },
+            aceptar: 'Regresar', cancelar: 'Cancelar',
+        });
+        if (ok !== 'si') return;
+        const nota = String(ultimoCampo || '').trim().slice(0, 1000);
+        const hecho = await cambiarSubtarea(t, item, { hecho: false, regreso: nota ? { nota } : {} },
+            'Se le regresó «' + recortar(item.texto, 40) + '» a ' + quienes.join(', ') + '.', { accion: 'subregreso', detalle: { subtarea: item.texto, a: quienes.join(', '), nota } });
+        if (hecho && nota) comentarEn(t, '↩ «' + item.texto + '» regresada a ' + quienes.join(', ') + ': ' + nota);
+    }
+
     /** A quién le toca la subtarea, en su renglón (y «Asignar» si todavía no es de nadie). */
     function htmlQuien(i, t, asignable) {
         const lista = C.asignadosDe(i, t);
         if (!lista.length && !asignable) return '';
+        // Ya entregada: quién y cuándo.
+        if (i.hecho && lista.length && i.entregado_por) {
+            const cuando = i.entregado_en ? C.fechaCorta(C.aISO(new Date(i.entregado_en))).replace(/ \d{2}$/, '') : '';
+            return '<span class="seg-ck-quien is-entregada"' + tip('Entregada por ' + i.entregado_por, (cuando ? 'El ' + fechaDe(i.entregado_en) + '. ' : '') + 'Le tocaba a ' + lista.join(', ') + '.', { ico: 'circle-check' }) + '>' +
+                '<i class="fas fa-circle-check"></i><span class="seg-ck-q-nom">' + esc((soyYo(i.entregado_por) ? 'La entregaste' : 'Entregó ' + nombreCorto(i.entregado_por)) + (cuando ? ' · ' + cuando : '')) + '</span></span>';
+        }
         const txt = !lista.length ? 'Asignar' : lista.some(soyYo) ? 'Te toca a ti' + (lista.length > 1 ? ' y ' + (lista.length - 1) + ' más' : '')
             : lista.length === 1 ? lista[0] : plural(lista.length, 'persona', 'personas');
         const dentro = (lista.length ? '<span class="seg-avatares">' + lista.slice(0, 3).map(p => avatar(p)).join('') + '</span>' : '<i class="fas fa-user-plus"></i>') +
@@ -4594,7 +4847,7 @@
 
     function iconoActividad(a) {
         return { creo: 'plus', cambio: 'pen', whatsapp: 'paper-plane', evidencia: 'paperclip', evidencia_borrada: 'trash', recurrencia: 'repeat',
-            entrego: 'share-from-square', valido: 'stamp', regreso: 'reply', incompleta: 'circle-exclamation', reparto: 'user-check', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
+            entrego: 'share-from-square', valido: 'stamp', regreso: 'reply', incompleta: 'circle-exclamation', reparto: 'user-check', subentrega: 'share-from-square', subregreso: 'reply', subretiro: 'rotate-left', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
     }
     function textoActividad(a) {
         const d = a.detalle || {};
@@ -4608,6 +4861,9 @@
             case 'valido': return 'validó la tarea: queda como <b>terminada</b>';
             case 'regreso': return 'la regresó para corrección' + (d.motivo ? ': «' + esc(d.motivo) + '»' : '');
             case 'reparto': return 'repartió subtareas: ' + esc((d.lista || []).join('; '));
+            case 'subentrega': return 'entregó su subtarea «' + esc(d.subtarea || '') + '»' + (d.nota ? ': «' + esc(d.nota) + '»' : '');
+            case 'subretiro': return 'retiró la entrega de «' + esc(d.subtarea || '') + '»';
+            case 'subregreso': return 'le regresó a ' + esc(d.a || 'su responsable') + ' la subtarea «' + esc(d.subtarea || '') + '»' + (d.nota ? ': «' + esc(d.nota) + '»' : '');
             case 'incompleta': return 'la marcó como <b>incompleta</b>' + (d.motivo ? ': «' + esc(d.motivo) + '»' : '');
             case 'archivo_subtarea': return 'adjuntó ' + esc((d.nombres || []).join(', ')) + ' a la subtarea «' + esc(d.subtarea || '') + '»';
             case 'archivo_subtarea_borrado': return 'quitó ' + esc(d.nombre || 'un archivo') + ' de la subtarea «' + esc(d.subtarea || '') + '»';
@@ -5070,7 +5326,7 @@
         nuevaTarea({
             titulo: t.titulo + ' (copia)', descripcion: t.descripcion || '', tipo: t.tipo, subdireccion: t.subdireccion, clase: C.claseDe(t),
             gerencia: t.gerencia || '', prioridad: t.prioridad, responsable: t.responsable || '', responsable_num: t.responsable_num || null, responsable_nombre: t.responsable_nombre || null,
-            corresponsables: otrosDe(t).map(x => Object.assign({}, x)), responsable_nota: t.responsable_nota || null,
+            corresponsables: otrosDe(t).map(x => Object.assign({}, x)), responsable_nota: t.responsable_nota || null, responsable_email: t.responsable_email || null,
             responsable_tel: t.responsable_tel || '', fecha_inicio: t.fecha_inicio, fecha_limite: t.fecha_limite,
             recurrencia: t.recurrencia, aviso_dias: t.aviso_dias, referencia: t.referencia || '', etiquetas: (t.etiquetas || []).slice(),
             checklist: (t.checklist || []).map(i => Object.assign({ id: C.idCorto(), texto: i.texto, hecho: false },
@@ -6288,9 +6544,12 @@
     }
 
     async function descargarResumen(formato, boton) {
-        const rep = armarReporte(state.reporte);
         if (boton) boton.disabled = true;
         try {
+            // Un periodo de hace más de un año necesita también las cerradas viejas.
+            const p = C.rangoPeriodo(state.reporte.periodo, hoy(), state.reporte.desde, state.reporte.hasta);
+            if (!p.desde || p.desde < corteHistorial()) await asegurarHistorial();
+            const rep = armarReporte(state.reporte);
             const ok = formato === 'pdf' ? await exportarPDF(rep) : await exportarExcel(rep);
             if (ok) { const m = $('seg-modal'); m.hidden = true; m.innerHTML = ''; }
         } finally {
@@ -6408,6 +6667,8 @@
             state.filtros.verCerradas = !state.filtros.verCerradas;
             guardarPrefs();
             renderTodo();
+            // Al ver las cerradas, también las de hace más de un año.
+            if (state.filtros.verCerradas) asegurarHistorial();
         });
         $('seg-kpis').addEventListener('click', e => { const k = e.target.closest('[data-kpi]'); if (k) clicKpi(k.dataset.kpi); });
         $('seg-espacios').addEventListener('click', e => { const b = e.target.closest('[data-espacio]'); if (b) cambiarEspacio(b.dataset.espacio); });
@@ -6707,6 +6968,7 @@
             if (el.dataset.ckAccion === 'marcar') {
                 const t = tareaDelPanel();
                 const cid = el.closest('[data-ck]').dataset.ck;
+                if (marcarSubtarea(t, cid, el)) return;
                 guardarChecklist((t.checklist || []).map(i => i.id !== cid ? i : Object.assign({}, i, { hecho: el.checked })));
             }
         });

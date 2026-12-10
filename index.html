@@ -129,11 +129,11 @@
         href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Roboto:wght@300;400;500;700&family=Roboto+Mono:wght@400;700&family=Roboto+Condensed:wght@400;500;700&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-    <link rel="stylesheet" href="style.css?v=20261208-gerencias-anim">
+    <link rel="stylesheet" href="style.css?v=20261210-inicio3">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
     <link rel="stylesheet" href="admin.css?v=20261208-cargos">
     <link rel="stylesheet" href="miscelanea.css?v=1">
-    <link rel="stylesheet" href="director-general.css?v=20261103-emblema-gsd-2">
+    <link rel="stylesheet" href="director-general.css?v=20261210-inicio2">
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
     <link rel="icon" type="image/png" sizes="512x512" href="images/icons/aifa-app-icon-512.png?v=20251126">
     <link rel="apple-touch-icon" sizes="180x180" href="images/icons/aifa-app-icon-512.png?v=20251126">
@@ -171,7 +171,7 @@
 
     <script src="js/supabase-client.js"></script>
     <!-- Deja rastro en change_history de toda escritura, la haga el modulo que la haga. -->
-    <script src="js/audit-supabase.js?v=20260901"></script>
+    <script src="js/audit-supabase.js?v=20261210"></script>
     <!-- Un solo nombre por aerolinea en todo el sistema (tabla airlines). -->
     <script src="js/airline-catalog.js?v=20260901"></script>
     <script src="js/realtime.js?v=20261030-operaciones-totales"></script>
@@ -1846,9 +1846,16 @@ FF
         </header>
 
         <!-- -- Barra de Agenda: Hoy / Mañana (siempre visible) -- -->
+        <div class="ag-inicio">
+        <!-- Hoy, en grande (computadora); lo pinta el mismo script de la barra. -->
+        <div class="ag-dia-hoy" aria-hidden="true"><span id="ag-dia-semana"></span><b id="ag-dia-num"></b><small id="ag-dia-mes"></small></div>
         <div id="ag-today-bar" class="ag-today-bar" aria-label="Agenda del día y mañana">
             <div class="ag-tb-inner">
-                <button class="ag-tb-icon" title="Ir al Calendario General de sesiones" aria-label="Ir al Calendario General de sesiones" onclick="_goToAgenda()"><i class="fas fa-calendar-check"></i></button>
+                <button class="ag-tb-icon" title="Ir al Calendario General de sesiones" aria-label="Ir al Calendario General de sesiones" onclick="_goToAgenda()"><i class="fas fa-users"></i></button>
+                <div class="ag-tb-quien" onclick="_goToAgenda()">
+                    <span class="ag-tb-nombre">Comités</span>
+                    <span class="ag-tb-hint" aria-hidden="true">Ver agenda <i class="fas fa-arrow-right"></i></span>
+                </div>
 
                 <!-- HOY -->
                 <div class="ag-tb-day-block ag-tb-day-clickable" onclick="_goToAgenda()" title="Abrir calendario de sesiones" role="button" tabindex="0">
@@ -1870,7 +1877,6 @@ FF
                     </span>
                 </div>
 
-                <span class="ag-tb-hint" aria-hidden="true"><i class="fas fa-calendar-alt"></i> Ver agenda</span>
             </div>
             <div class="ag-tb-actions ms-auto">
                 <!-- Fecha completa de hoy ("Jueves, 24 de septiembre de 2026"); la pinta el script de la barra. -->
@@ -1880,6 +1886,8 @@ FF
                     <span class="d-none d-md-inline">Mapa Interactivo</span>
                 </button>
             </div>
+        </div>
+        <!-- Aquí abajo pone js/agenda-privada.js el renglón del Calendario, a quien tiene acceso. -->
         </div>
         <!-- ------------------------------------------------------- -->
 
@@ -2047,6 +2055,11 @@ FF
                                                  Nace oculto; js/seguimiento.js lo muestra a quien tiene acceso. -->
                                             <a class="menu-item si-link si-link--l2" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">
                                                 <i class="fas fa-list-check si-ico"></i><span class="si-txt">Seguimiento</span>
+                                            </a>
+                                            <!-- Calendario (privado): sólo para quien su dueño autoriza (db/agenda_privada.sql).
+                                                 Nace oculto; js/agenda-privada.js lo muestra a quien tiene acceso. -->
+                                            <a class="menu-item si-link si-link--l2" href="#" data-section="agenda-privada" id="menu-agenda-privada" style="display:none;" aria-hidden="true">
+                                                <i class="fas fa-calendar-day si-ico"></i><span class="si-txt">Calendario</span>
                                             </a>
                                         </div>
                                     </div>
@@ -42187,11 +42200,13 @@ FF
     <script src="js/vehiculos.js?v=5"></script>
     <script src="js/muebles-bienes.js?v=9"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=41">
+    <link rel="stylesheet" href="seguimiento.css?v=42">
     <link rel="stylesheet" href="inicio-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
-    <script src="js/seguimiento-core.js?v=21"></script>
-    <script src="js/seguimiento.js?v=57"></script>
+    <script src="js/seguimiento-core.js?v=22"></script>
+    <script src="js/seguimiento.js?v=58"></script>
+    <link rel="stylesheet" href="agenda-privada.css?v=8">
+    <script src="js/agenda-privada.js?v=8"></script>
     <script src="js/email-analisis.js"></script>
     <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
@@ -42393,7 +42408,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261210-pdf" defer></script>
+    <script src="script.js?v=20261210-agpriv" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->
@@ -44673,7 +44688,12 @@ window.AeropuertosModule = (function () {
     }
     function _pintarFecha() {
         const el = document.getElementById('ag-tb-fecha');
-        if (el) el.textContent = _fechaLarga(new Date());
+        const d = new Date();
+        if (el) el.textContent = _fechaLarga(d);
+        const pon = function (id, t) { const x = document.getElementById(id); if (x) x.textContent = t; };
+        pon('ag-dia-semana', DIAS_LARGOS[d.getDay()]);
+        pon('ag-dia-num', d.getDate());
+        pon('ag-dia-mes', MESES_LARGOS[d.getMonth()] + ' ' + d.getFullYear());
     }
     _pintarFecha();
     setInterval(_pintarFecha, 60000);
@@ -45343,6 +45363,6 @@ window.AeropuertosModule = (function () {
         </div>
     </div>
 </div>
-<script src="js/mapa-interactivo.js?v=20261105-barra" defer></script>
+<script src="js/mapa-interactivo.js?v=20261210-panel" defer></script>
 </body>
 </html>

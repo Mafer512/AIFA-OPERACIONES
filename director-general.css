@@ -214,6 +214,14 @@
    box-shadow: none !important;
 }
 
+/* Comités y Calendario en un panel (style.css, «.ag-inicio»): sin el icono de
+   Comités, su nombre empieza al ras. */
+@media (min-width: 1200px) {
+   :root body.rol-director-general .ag-inicio .ag-tb-quien { padding-left: 20px; }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-day-label { width: auto; justify-self: start; }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-date { margin-left: 90px; }
+}
+
 :root body.rol-director-general .ag-tb-day-label {
    padding: 0;
    border: 0;

@@ -112,6 +112,10 @@
 
     function seAudita(tabla) {
         if (!tabla) return false;
+        // Agenda privada (db/agenda_privada.sql): este historial lo ven los
+        // administradores, y ni siquiera quién captura ni de qué día debe salir
+        // de ahí. Tiene su propia bitácora, que sólo ve el dueño.
+        if (/^agpriv_/.test(tabla)) return false;
         if (SIN_AUDITORIA.has(tabla)) return false;
         if (CON_REGISTRO_PROPIO.has(tabla)) return false;
         return true;

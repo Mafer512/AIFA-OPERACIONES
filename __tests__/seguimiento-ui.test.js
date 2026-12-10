@@ -304,8 +304,8 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
     await esperar();
     // Sin subtareas, agregarlas es un renglón plegado.
     document.querySelector('#seg-drawer [data-dr="subs"]').click();
-    // Sin inicio en la tarea, el panel explica que primero va el periodo.
-    expect(document.querySelector('#seg-ck .seg-ck-plan').textContent).toContain('Periodo de la tarea');
+    // Sin ninguna subtarea con fecha todavía, el plan no ocupa lugar.
+    expect(document.querySelector('#seg-ck .seg-ck-plan')).toBeNull();
     const agregar = (texto, ini, fin, conBoton) => {
         document.getElementById('seg-ck-nueva-ini').value = ini;
         document.getElementById('seg-ck-nueva-fin').value = fin;
@@ -806,7 +806,8 @@ test('varios responsables: se agregan desde el panel, se ven como «+N» y el Wh
     items.find(b => b.textContent.includes('Ana Ruiz Pérez')).click();
     await esperar(3);
     expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables).toEqual([
-        { responsable: 'Ana Ruiz Pérez', responsable_nombre: null, responsable_tel: null, responsable_num: null, responsable_nota: null },
+        // Con su cuenta: los avisos le llegan a ella aunque haya otra persona con el mismo nombre.
+        { responsable: 'Ana Ruiz Pérez', responsable_nombre: null, responsable_tel: null, responsable_num: null, responsable_nota: null, responsable_email: 'ana.ruiz@aifa.operaciones' },
     ]);
     expect(dr().querySelector('.seg-otros').textContent).toContain('Ana Ruiz Pérez');
     // Recién agregada, se ofrece escribirle su nota.

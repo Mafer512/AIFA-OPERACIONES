@@ -25017,6 +25017,350 @@ body.navdeck-mode:not(.dark-mode) .ndw-card-value {
    font-size: 1rem;
 }
 
+/* De quién es el renglón (abajo puede ir el del Calendario). */
+.ag-tb-quien {
+   display: flex;
+   flex: none;
+   align-items: center;
+   gap: 10px;
+   cursor: pointer;
+}
+
+.ag-tb-nombre {
+   color: #a5b4fc;
+   font-size: .95rem;
+   font-weight: 800;
+   white-space: nowrap;
+}
+
+body:not(.dark-mode) .ag-today-bar .ag-tb-icon i {
+   color: #fff;
+}
+
+.ag-tb-hint {
+   pointer-events: auto;
+   cursor: pointer;
+}
+
+/* Abajo de 1200 px el rótulo ya abre la agenda: el enlace cede su lugar. */
+@media (max-width: 1199.98px) {
+   .ag-tb-empty {
+      white-space: nowrap;
+   }
+
+   .ag-today-bar .ag-tb-hint {
+      display: none;
+   }
+}
+
+/* ── Inicio: Comités y Calendario en un mismo panel ── */
+body.navdeck-mode.navdeck-active:not(.mapa-abierto) .ag-inicio,
+body.conci-manifest-workspace .ag-inicio,
+body.conci-reportes-workspace .ag-inicio,
+body.conci-estadistica-workspace .ag-inicio {
+   display: none;
+}
+
+/* Colores del panel: azul marino y azul acero; el Calendario va en verde. */
+.ag-inicio {
+   --ini-marino: #12304f;
+   --ini-acero: #1f5f99;
+   --ini-txt: #14283c;
+   --ini-mut: #5d7086;
+   --ini-raya: #e1e8f0;
+   --ini-ficha: #f2f6fa;
+   --ini-ficha-b: #cbd9e6;
+}
+
+body.dark-mode .ag-inicio {
+   --ini-marino: #1c456f;
+   --ini-acero: #8fc0ea;
+   --ini-txt: #e6edf5;
+   --ini-mut: #9aacc0;
+   --ini-raya: #27374c;
+   --ini-ficha: #1a2a3f;
+   --ini-ficha-b: #35506d;
+}
+
+.ag-inicio .ag-tb-day-label.ag-tb-today-lbl {
+   background: var(--ini-marino);
+   box-shadow: none;
+   color: #fff !important;
+}
+
+.ag-inicio .ag-tb-day-label.ag-tb-tom-lbl {
+   background: #dde8f2;
+   box-shadow: none;
+   color: #1b4a78 !important;
+}
+
+body.dark-mode .ag-inicio .ag-tb-day-label.ag-tb-tom-lbl {
+   background: #24405e;
+   color: #cfe3f5 !important;
+}
+
+.ag-inicio .ag-today-bar .ag-tb-icon {
+   background: linear-gradient(135deg, #1f5f99, #12304f);
+   box-shadow: none;
+}
+
+body .ag-inicio .ag-today-bar .ag-tb-nombre {
+   color: var(--ini-txt);
+}
+
+.ag-inicio .ag-today-bar .ag-tb-hint {
+   color: var(--ini-acero) !important;
+}
+
+/* El color por área venía escrito en cada ficha; aquí todas van igual. */
+.ag-inicio .ag-tb-chip {
+   border: 1px solid var(--ini-ficha-b) !important;
+   border-radius: 10px;
+   background: var(--ini-ficha) !important;
+   box-shadow: none;
+   color: var(--ini-txt) !important;
+}
+
+.ag-inicio .ag-tb-chip .ag-tb-chip-time {
+   color: var(--ini-acero);
+   opacity: 1;
+}
+
+.ag-inicio .ag-tb-chip .ag-tb-chip-area {
+   background: var(--ini-marino);
+   color: #fff;
+   opacity: 1;
+}
+
+.ag-inicio #ag-today-bar {
+   border-top-color: var(--ini-marino);
+}
+
+.ag-dia-hoy {
+   display: none;
+}
+
+/* La fecha completa ya va en grande al inicio del panel (y en el banner). */
+#ag-today-bar .ag-tb-fecha {
+   display: none;
+}
+
+@media (min-width: 1200px) {
+   /* Los dos renglones se disuelven (display: contents) y todo se acomoda en una
+      sola cuadrícula: fecha · quién · hoy · mañana · acciones. */
+   .ag-inicio {
+      position: relative;
+      z-index: 1310;   /* por encima del encabezado, como la barra: los globos de las fichas abren hacia arriba */
+      display: grid;
+      grid-template-columns: 138px max-content minmax(0, 1fr) minmax(0, 1fr) max-content;
+      grid-template-rows: 32px minmax(48px, auto);
+      grid-auto-rows: minmax(48px, auto);
+      margin: 0 20px 14px;
+      border: 1px solid var(--ini-raya);
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 10px 28px -14px rgba(18, 48, 79, .35);
+   }
+
+   body.dark-mode .ag-inicio {
+      background: #131f30;
+   }
+
+   .ag-inicio > #ag-today-bar,
+   .ag-inicio .ag-tb-inner,
+   .ag-inicio .ag-tb-day-block {
+      display: contents;
+   }
+
+   .ag-inicio .ag-tb-sep {
+      display: none;
+   }
+
+   .ag-dia-hoy {
+      display: flex;
+      grid-row: 1 / span 2;
+      grid-column: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-radius: 15px 0 0 15px;
+      background: linear-gradient(160deg, #1b4a78 0%, #12304f 55%, #0c2138 100%);
+      color: #fff;
+      line-height: 1.1;
+   }
+
+   .ag-inicio:has(> .agp-barra) .ag-dia-hoy {
+      grid-row-end: span 3;
+   }
+
+   .ag-dia-hoy span {
+      font-size: .84rem;
+      font-weight: 600;
+      text-transform: capitalize;
+   }
+
+   .ag-dia-hoy b {
+      font-size: 1.7rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.08;
+   }
+
+   .ag-inicio:has(> .agp-barra) .ag-dia-hoy b {
+      font-size: 2.3rem;
+   }
+
+   .ag-dia-hoy small {
+      color: #f0cf8a;
+      font-size: .76rem;
+      font-weight: 600;
+   }
+
+   /* Encabezado de columnas */
+   .ag-inicio::before {
+      content: '';
+      grid-row: 1;
+      grid-column: 2 / -1;
+      border-bottom: 1px solid var(--ini-raya);
+      border-radius: 0 15px 0 0;
+      background: color-mix(in srgb, var(--ini-ficha) 75%, transparent);
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label {
+      grid-row: 1;
+      align-self: center;
+      justify-self: start;
+      justify-content: center;
+      width: 78px;
+      min-height: 0;
+      margin-left: 18px;
+      padding: 1px 0;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: .7rem;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-date {
+      grid-row: 1;
+      align-self: center;
+      justify-self: start;
+      margin-left: 108px;
+      color: var(--ini-txt) !important;
+      cursor: pointer;
+      font-size: .85rem;
+      font-weight: 700;
+   }
+
+   .ag-inicio .ag-tb-events {
+      grid-row: 2;
+      flex-wrap: wrap;
+      min-width: 0;
+      padding: 5px 18px;
+      border-left: 1px solid var(--ini-raya);
+      cursor: pointer;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-today-lbl,
+   .ag-inicio #ag-tb-date-today,
+   .ag-inicio #ag-tb-events-today {
+      grid-column: 3;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-tom-lbl,
+   .ag-inicio #ag-tb-date-tom,
+   .ag-inicio #ag-tb-events-tom {
+      grid-column: 4;
+   }
+
+   /* Quién */
+   .ag-inicio .ag-tb-icon {
+      z-index: 1;
+      grid-row: 2;
+      grid-column: 2;
+      align-self: center;
+      width: 32px;
+      height: 32px;
+      min-height: 0;
+      margin-left: 20px;
+      border-radius: 10px;
+      font-size: .84rem;
+   }
+
+   .ag-inicio .ag-tb-quien {
+      grid-row: 2;
+      grid-column: 2;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 1px;
+      padding: 0 24px 0 64px;
+   }
+
+   .ag-inicio .ag-tb-nombre {
+      font-size: .94rem;
+      line-height: 1.2;
+   }
+
+   .ag-inicio .ag-tb-hint {
+      gap: 5px;
+      margin: 0;
+      opacity: 1;
+      animation: none;
+      font-size: .76rem;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 0;
+   }
+
+   .ag-inicio .ag-tb-hint i {
+      font-size: .68rem;
+      transition: transform .15s;
+   }
+
+   .ag-inicio .ag-tb-quien:hover .ag-tb-hint i {
+      transform: translateX(3px);
+   }
+
+   .ag-inicio .ag-tb-chip {
+      min-height: 36px;
+      padding: 3px 12px;
+   }
+
+   .ag-inicio .ag-tb-actions {
+      grid-row: 2;
+      grid-column: 5;
+      justify-content: flex-end;
+      margin: 0 !important;
+      padding: 0 18px 0 12px;
+   }
+
+   .ag-inicio #btn-mapa-interactivo {
+      min-height: 34px;
+      padding: 0 13px;
+      border-color: var(--ini-ficha-b);
+      border-radius: 10px;
+      color: var(--ini-txt);
+      font-weight: 600;
+   }
+
+   .ag-inicio #btn-mapa-interactivo:hover,
+   .ag-inicio #btn-mapa-interactivo.active {
+      border-color: var(--ini-marino);
+      background: var(--ini-marino);
+      color: #fff;
+   }
+
+   .ag-inicio #btn-mapa-interactivo * {
+      color: inherit;
+   }
+
+   /* El menú de tarjetas es la portada a todo lo ancho: su sombra marcaba una
+      raya entre este panel y el banner. */
+   body.navdeck-mode:not(.navdeck-active) .sidebar.nav-deck {
+      box-shadow: none !important;
+   }
+}
+
 .ag-tb-day-block {
    gap: 10px;
 }

@@ -140,17 +140,17 @@ describe('repartir desde la tarea', () => {
         await esperar();
     });
 
-    test('con dos responsables y subtareas, se ven las personas para arrastrar, arriba y junto a la lista', async () => {
+    test('con dos responsables y subtareas, se ven las personas para arrastrar junto a la lista (no repetidas arriba)', async () => {
         await abrir('r1');
         const nombres = sel => [...document.querySelectorAll(sel)].map(x => x.dataset.persona);
-        expect(nombres('#seg-drawer .seg-resumen [data-persona]')).toEqual(['Karen Tovar', 'Luis García']);
+        expect(nombres('#seg-drawer .seg-resumen [data-persona]')).toEqual([]);
         expect(nombres('#seg-ck .seg-ck-equipo [data-persona]')).toEqual(['Karen Tovar', 'Luis García']);
         expect(item('a').querySelector('.seg-ck-quien').textContent).toBe('Asignar');
     });
 
     test('arrastrar a dos personas: se ve al momento y es un solo guardado (un aviso por persona)', async () => {
         db.guardados.length = 0;
-        const persona = n => document.querySelector('#seg-drawer .seg-resumen [data-persona="' + n + '"]');
+        const persona = n => document.querySelector('#seg-ck .seg-ck-equipo [data-persona="' + n + '"]');
         expect(arrastrar(persona('Karen Tovar'), item('a'))).toEqual({ permitido: true, marcada: true });
         expect(item('a').querySelector('.seg-ck-quien').textContent).toContain('Karen Tovar');
         arrastrar(document.querySelector('#seg-ck .seg-ck-equipo [data-persona="Luis García"]'), item('b'));
