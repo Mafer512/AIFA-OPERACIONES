@@ -5600,6 +5600,22 @@ body.dark-mode .section-icon {
    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35), 0 0 28px rgba(13, 45, 86, 0.42);
 }
 
+/* Arranque («Restaurando sesión…»): el mismo avión, sobre azul marino */
+.auth-boot {
+   background: radial-gradient(circle at 50% 42%, #1b4a78 0%, #12304f 45%, #0a1a2e 100%) !important;
+}
+
+.auth-boot .plane-icon {
+   line-height: 0;
+}
+
+@media (max-width: 576px) {
+   .auth-boot .plane-orbit {
+      margin-bottom: 0;
+      transform: scale(.85);
+   }
+}
+
 /* Loader de secciÃ³n (Manifiestos) */
 .section-loader {
    position: absolute;
@@ -25042,17 +25058,6 @@ body:not(.dark-mode) .ag-today-bar .ag-tb-icon i {
    cursor: pointer;
 }
 
-/* Abajo de 1200 px el rótulo ya abre la agenda: el enlace cede su lugar. */
-@media (max-width: 1199.98px) {
-   .ag-tb-empty {
-      white-space: nowrap;
-   }
-
-   .ag-today-bar .ag-tb-hint {
-      display: none;
-   }
-}
-
 /* ── Inicio: Comités y Calendario en un mismo panel ── */
 body.navdeck-mode.navdeck-active:not(.mapa-abierto) .ag-inicio,
 body.conci-manifest-workspace .ag-inicio,
@@ -25358,6 +25363,186 @@ body .ag-inicio .ag-today-bar .ag-tb-nombre {
       raya entre este panel y el banner. */
    body.navdeck-mode:not(.navdeck-active) .sidebar.nav-deck {
       box-shadow: none !important;
+   }
+}
+
+/* Teléfono y tableta: Hoy y Mañana en dos columnas; todo a la vista, sin
+   deslizar de lado. Renglones: días · Comités · sus sesiones · Calendario · sus tareas. */
+@media (max-width: 1199.98px) {
+   .ag-inicio {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: 38px;
+      margin: 0 10px 12px;
+      border: 1px solid var(--ini-raya);
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 8px 22px -14px rgba(18, 48, 79, .4);
+   }
+
+   body.dark-mode .ag-inicio {
+      background: #131f30;
+   }
+
+   .ag-inicio > #ag-today-bar,
+   .ag-inicio .ag-tb-inner,
+   .ag-inicio .ag-tb-day-block {
+      display: contents;
+   }
+
+   .ag-inicio .ag-tb-sep {
+      display: none;
+   }
+
+   .ag-inicio::before {
+      content: '';
+      grid-row: 1;
+      grid-column: 1 / -1;
+      border-radius: 15px 15px 0 0;
+      background: linear-gradient(115deg, #1b4a78 0%, #12304f 55%, #0c2138 100%);
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label {
+      grid-row: 1;
+      align-self: center;
+      justify-self: start;
+      justify-content: center;
+      width: 64px;
+      min-height: 0;
+      margin-left: 12px;
+      padding: 2px 0;
+      border-radius: 6px;
+      font-size: .66rem;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-today-lbl {
+      background: #f0cf8a;
+      color: #12304f !important;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-tom-lbl {
+      background: rgba(255, 255, 255, .18);
+      color: #fff !important;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-date {
+      grid-row: 1;
+      align-self: center;
+      justify-self: start;
+      margin-left: 84px;
+      color: #fff !important;
+      font-size: .82rem;
+      font-weight: 700;
+   }
+
+   .ag-inicio .ag-tb-icon {
+      z-index: 1;
+      grid-row: 2;
+      grid-column: 1;
+      align-self: center;
+      width: 32px;
+      height: 32px;
+      min-height: 0;
+      margin: 10px 0 8px 12px;
+      border-radius: 10px;
+      font-size: .84rem;
+   }
+
+   .ag-inicio .ag-tb-quien {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
+      padding: 10px 12px 8px 54px;
+   }
+
+   .ag-inicio .ag-tb-nombre {
+      font-size: .94rem;
+      line-height: 1.2;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-hint {
+      display: inline-flex;
+      gap: 5px;
+      margin: 0;
+      opacity: 1;
+      animation: none;
+      font-size: .78rem;
+      font-weight: 600;
+      letter-spacing: 0;
+      line-height: 1.25;
+   }
+
+   .ag-inicio .ag-tb-hint i {
+      font-size: .66rem;
+   }
+
+   .ag-inicio .ag-tb-actions {
+      z-index: 1;
+      grid-row: 2;
+      grid-column: 2;
+      align-self: center;
+      justify-self: end;
+      margin: 0 !important;
+      padding-right: 12px;
+   }
+
+   .ag-inicio #btn-mapa-interactivo {
+      min-width: 38px;
+      min-height: 36px;
+      justify-content: center;
+      border-color: var(--ini-ficha-b);
+      border-radius: 10px;
+      color: var(--ini-txt);
+   }
+
+   .ag-inicio #btn-mapa-interactivo * {
+      color: inherit;
+   }
+
+   .ag-inicio .ag-tb-events {
+      grid-row: 3;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      align-items: center;
+      min-width: 0;
+      padding: 0 12px 12px;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-today-lbl,
+   .ag-inicio #ag-tb-date-today,
+   .ag-inicio #ag-tb-events-today {
+      grid-column: 1;
+   }
+
+   .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-tom-lbl,
+   .ag-inicio #ag-tb-date-tom,
+   .ag-inicio #ag-tb-events-tom {
+      grid-column: 2;
+   }
+
+   .ag-inicio #ag-tb-events-tom {
+      border-left: 1px solid var(--ini-raya);
+   }
+
+   .ag-inicio .ag-tb-empty {
+      font-size: .82rem;
+   }
+
+   .ag-inicio .ag-tb-chip {
+      max-width: 100%;
+      min-height: 36px;
+      padding: 4px 10px;
+      overflow: hidden;
+      font-size: .8rem;
+   }
+
+   .ag-inicio .ag-tb-chip .ag-tb-chip-time,
+   .ag-inicio .ag-tb-chip .ag-tb-chip-area {
+      font-size: .7rem;
    }
 }
 

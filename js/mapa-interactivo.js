@@ -83,6 +83,9 @@
                     _mapaAddedNavdeckActive = true;
                     _mapaLog('navdeck-active enabled for map view');
                 }
+                // Con el módulo abierto el encabezado se compacta y del panel sólo queda
+                // Comités: se vuelve a medir para que no quede un hueco arriba del mapa.
+                if (caja) section.style.top = caja.getBoundingClientRect().bottom + 'px';
             }
         } catch (e) {
             _mapaErr('toggle threw', e);

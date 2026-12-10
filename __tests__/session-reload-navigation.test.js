@@ -9,6 +9,10 @@ describe('restauracion de sesion y apartado durante reload', () => {
     expect(html).toMatch(/id="login-screen"\s+class="login-screen hidden"/);
     expect(html).toMatch(/id="main-app"\s+class="main-app hidden"/);
     expect(html).toContain('id="auth-boot-screen"');
+    // El mismo logo con el avión que al iniciar sesión, dibujado ahí (los íconos llegan después).
+    const arranque = html.slice(html.indexOf('id="auth-boot-screen"'), html.indexOf('id="login-screen"'));
+    expect(arranque).toMatch(/plane-orbit[\s\S]*plane-icon"><svg[\s\S]*loader-aifa-logo/);
+    expect(arranque).not.toContain('fa-plane');
     expect(html).toMatch(/id="global-loader"\s+class="global-loader"/);
     expect(html).toContain('Restaurando sesión...');
   });

@@ -1028,9 +1028,11 @@
                   '<button type="button" class="agp-b-btn is-ojo" data-agb="ocultar" aria-pressed="' + oc + '" title="' + (oc ? 'Mostrar las tareas' : 'Ocultar las tareas (por si alguien ve tu pantalla)') + '" aria-label="' + (oc ? 'Mostrar las tareas' : 'Ocultar las tareas') + '"><i class="fas ' + (oc ? 'fa-eye-slash' : 'fa-eye') + '" aria-hidden="true"></i></button>' +
                 '</div>';
         };
-        const n = [Math.min(6, d.dHoy.length), Math.min(6, d.dManana.length)];
+        // En el teléfono y la tableta bajan de renglón: hasta tres por día y el resto en «+N».
+        const tope = apilada() ? 3 : 6;
+        const n = [Math.min(tope, d.dHoy.length), Math.min(tope, d.dManana.length)];
         pintarCon(n);
-        if (apilada()) return;   // teléfono y tableta: ahí cada día se desliza de lado
+        if (apilada()) return;
         // En cada día, las que quepan; el resto queda en «+N». Si sólo cabe una, se recorta su texto.
         [0, 1].forEach(i => {
             const lista = () => b.querySelectorAll('.agp-b-lista')[i];

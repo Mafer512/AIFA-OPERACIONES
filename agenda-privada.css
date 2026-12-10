@@ -397,6 +397,16 @@ body.navdeck-mode.navdeck-active .agp-barra,
 body.conci-manifest-workspace .agp-barra,
 body.conci-reportes-workspace .agp-barra,
 body.conci-estadistica-workspace .agp-barra { display: none !important; }
+/* Ficha de dos renglones: qué es y, abajo, la hora */
+.agp-barra .agp-b-t { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; max-width: 13.5rem; min-height: 38px; padding: 3px 12px 3px 4px; border-width: 1px; border-radius: 11px; text-align: left; line-height: 1.25; }
+.agp-barra .agp-b-t > i { display: grid; place-items: center; grid-row: 1 / span 2; align-self: center; width: 29px; height: 29px; border-radius: 8px; background: var(--t); color: #fff; font-size: .78rem; }
+body.dark-mode .agp-barra .agp-b-t > i { color: #0b1423; }
+.agp-b-t span { grid-row: 1; grid-column: 2; align-self: end; }
+.agp-b-t b { grid-row: 2; grid-column: 2; font-size: .75rem; line-height: 1.15; }
+.agp-b-t span:last-child:nth-child(2) { grid-row: 1 / span 2; align-self: center; }   /* sin hora */
+.agp-barra .agp-b-t.is-alta > i, body.dark-mode .agp-barra .agp-b-t.is-alta > i { background: #c8232c; color: #fff; }
+.agp-barra .agp-b-t.is-hecha > i { background: #16a34a; color: #fff; }
+.agp-barra .agp-b-mas { min-height: 38px; border-radius: 11px; }
 /* Computadora: tercer renglón del panel (la cuadrícula, en style.css «.ag-inicio») */
 @media (min-width: 1200px) {
     .ag-inicio > .agp-barra, .agp-b-dias, .agp-barra .agp-b-dia { display: contents; }
@@ -410,30 +420,29 @@ body.conci-estadistica-workspace .agp-barra { display: none !important; }
     .agp-b-dia:first-child .agp-b-lista { grid-column: 3; }
     .agp-b-dia:last-child .agp-b-lista { grid-column: 4; }
     .agp-b-acc { grid-row: 3; grid-column: 5; padding: 0 18px 0 12px; }
-    /* Ficha de dos renglones: qué es y, abajo, la hora */
-    .agp-barra .agp-b-t { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; max-width: 13.5rem; min-height: 38px; padding: 3px 12px 3px 4px; border-width: 1px; border-radius: 11px; text-align: left; line-height: 1.25; }
-    .agp-barra .agp-b-t > i { display: grid; place-items: center; grid-row: 1 / span 2; align-self: center; width: 29px; height: 29px; border-radius: 8px; background: var(--t); color: #fff; font-size: .78rem; }
-    body.dark-mode .agp-barra .agp-b-t > i { color: #0b1423; }
-    .agp-b-t span { grid-row: 1; grid-column: 2; align-self: end; }
-    .agp-b-t b { grid-row: 2; grid-column: 2; font-size: .75rem; line-height: 1.15; }
-    .agp-b-t span:last-child:nth-child(2) { grid-row: 1 / span 2; align-self: center; }   /* sin hora */
-    .agp-barra .agp-b-t.is-alta > i, body.dark-mode .agp-barra .agp-b-t.is-alta > i { background: #c8232c; color: #fff; }
-    .agp-barra .agp-b-t.is-hecha > i { background: #16a34a; color: #fff; }
-    .agp-barra .agp-b-mas { min-height: 38px; border-radius: 11px; }
 }
-/* Teléfono, tableta y pantallas chicas: nombre y botones arriba; cada día en su línea. */
+/* Teléfono y tableta: abajo de Comités, en las mismas dos columnas (style.css «.ag-inicio») */
 @media (max-width: 1199.98px) {
-    .agp-barra { flex-wrap: wrap; gap: 6px 8px; min-height: 0; padding: 8px 10px; }
-    .agp-b-quien { flex: 1 1 0; gap: 10px; }
-    .agp-b-ico { width: 34px; height: 34px; border-radius: 10px; font-size: .9rem; }
-    .agp-b-nom b { font-size: .95rem; }
-    .agp-b-dias { display: flex; order: 3; flex: 1 0 100%; flex-direction: column; gap: 6px; min-width: 0; }
-    .agp-barra .ag-tb-day-block { display: flex; gap: 8px; padding: 0; }
-    .agp-barra .ag-tb-date { display: none; }
-    .agp-barra .ag-tb-day-label { justify-content: center; width: 4.6rem; min-height: 30px; padding: 4px 0; font-size: .66rem; }
-    .agp-b-lista { flex: 1 1 0; overflow-x: auto; scrollbar-width: none; }
-    .agp-b-lista::-webkit-scrollbar { display: none; }
-    .agp-b-t { max-width: 15rem; min-height: 34px; padding: 4px 11px; font-size: .82rem; }
+    .ag-inicio > .agp-barra, .agp-b-dias, .agp-barra .agp-b-dia { display: contents; }
+    .agp-barra .ag-tb-day-label, .agp-barra .ag-tb-date { display: none; }
+    .ag-inicio > .agp-barra::before { content: ''; grid-row: 4; grid-column: 1 / -1; align-self: start; height: 1px; background: var(--ini-raya); }
+    .agp-barra .agp-b-quien { grid-row: 4; grid-column: 1 / -1; gap: 10px; padding: 10px 12px 8px; }
+    .agp-b-ico { width: 32px; height: 32px; border-radius: 10px; font-size: .84rem; box-shadow: none; }
+    .agp-b-nom b { color: var(--ini-txt); font-size: .94rem; line-height: 1.2; }
+    .agp-b-nom small { font-size: .78rem; line-height: 1.25; }
+    .agp-b-acc { z-index: 1; grid-row: 4; grid-column: 2; align-self: center; justify-self: end; gap: 2px; padding-right: 8px; }
+    .agp-barra .agp-b-btn { min-height: 36px; }
+    .agp-b-lista { grid-row: 5; flex-wrap: wrap; align-content: flex-start; align-items: stretch; padding: 0 12px 12px; }
+    .agp-b-dia:first-child .agp-b-lista { grid-column: 1; }
+    .agp-b-dia:last-child .agp-b-lista { grid-column: 2; border-left: 1px solid var(--ini-raya); }
+    .agp-barra .agp-b-t { flex: 0 1 auto; max-width: 100%; }
+}
+@media (max-width: 599.98px) {
+    .ag-inicio .agp-b-lista { gap: 5px; padding-right: 10px; padding-left: 10px; }
+    .agp-barra .agp-b-t, .agp-barra .agp-b-mas { flex: 1 0 100%; width: 100%; }
+    .agp-barra .agp-b-mas { min-height: 30px; }
+    /* El nombre completo en dos renglones antes que recortarlo. */
+    .agp-barra .agp-b-t span { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: .82rem; }
 }
 
 /* Computadora y tableta */
