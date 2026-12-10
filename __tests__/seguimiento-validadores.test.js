@@ -126,13 +126,13 @@ describe('un editor con «Valida»', () => {
         expect(db.seguimiento_tareas.find(t => t.id === 'p1').estatus).toBe('completada');
     });
 
-    test('en el detalle tiene «Validar» y «Regresar»', async () => {
+    test('en el detalle tiene «Validar» e «Incompleta»', async () => {
         window.seguimientoModule.abrir('p2');
         await esperar(4);
         const barra = document.querySelector('#seg-drawer .seg-barra-hecho');
         expect(barra.textContent).toContain('falta tu validación');
         expect(barra.querySelector('[data-dr="validar"]')).not.toBeNull();
-        expect(barra.querySelector('[data-dr="regresar"]')).not.toBeNull();
+        expect(barra.querySelector('[data-dr="incompleta"]')).not.toBeNull();
         document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
         await esperar();
     });

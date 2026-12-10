@@ -18,6 +18,8 @@ function fakeSupabase(db) {
         from(tabla) {
             const q = { tabla, op: 'select', filtros: [], datos: null, uno: false };
             const correr = () => {
+                // Sin db/seguimiento_incompleta.sql: sigue el botón «Regresar» (con él, seguimiento-incompleta.test.js).
+                if (q.op === 'select' && q.columnas === 'incompleta_nota') return { data: null, error: { message: 'column does not exist' } };
                 const filas = db[tabla] || (db[tabla] = []);
                 const coincide = r => q.filtros.every(([c, v]) => r[c] === v);
                 if (q.op === 'insert') {
@@ -38,7 +40,7 @@ function fakeSupabase(db) {
                 return { data: q.uno ? data[0] || null : data, error: null };
             };
             const api = {
-                select() { return api; }, order() { return api; }, limit() { return api; },
+                select(c) { q.columnas = c; return api; }, order() { return api; }, limit() { return api; },
                 eq(c, v) { q.filtros.push([c, v]); return api; },
                 insert(d) { q.op = 'insert'; q.datos = d; return api; },
                 update(d) { q.op = 'update'; q.datos = d; return api; },

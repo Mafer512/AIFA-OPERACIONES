@@ -6,8 +6,9 @@
 //   · los que un administrador mandó con «Enviar alerta»
 //   · las pruebas de «Enviarme una prueba»
 // y los de Seguimiento: «tarea entregada, lista para validar» a quien valida
-// (db/seguimiento_entregas_push.sql) y «tienes una tarea nueva», «validada» y
-// «regresada» (db/seguimiento_notificaciones.sql), en la misma fila.
+// (db/seguimiento_entregas_push.sql), «tienes una tarea nueva», «validada»,
+// «regresada» (db/seguimiento_notificaciones.sql), «incompleta» (db/seguimiento_incompleta.sql)
+// y «te toca una subtarea» (db/seguimiento_subtareas_responsables.sql), en la misma fila.
 //
 // La llama el reloj de la base cada 10 minutos (db/agenda_alertas_push.sql) y la
 // app justo después de «Enviar alerta». Sólo manda lo que está en la fila de la
@@ -102,6 +103,8 @@ const SEG_AVISO: Record<string, { etiqueta: string; accion: string; icono: strin
     seg_asignada: { etiqueta: 'NUEVA TAREA', accion: 'Ver la tarea', icono: 'nueva' },
     seg_validada: { etiqueta: 'VALIDADA', accion: 'Ver la tarea', icono: 'validar' },
     seg_regresada: { etiqueta: 'REGRESADA', accion: 'Ver observaciones', icono: 'regresada' },
+    seg_incompleta: { etiqueta: 'INCOMPLETA', accion: 'Ver qué falta', icono: 'regresada' },
+    seg_subtarea: { etiqueta: 'TE TOCA', accion: 'Ver mi subtarea', icono: 'nueva' },
 };
 type DatosSeg = DatosEntrega & { de?: string | null; aviso_titulo?: string | null; aviso_cuerpo?: string | null };
 

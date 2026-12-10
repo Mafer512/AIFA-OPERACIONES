@@ -35,13 +35,16 @@
     // En el orden en que avanza una tarea. "cancelada" queda al final y fuera
     // de los conteos de pendientes. "por_validar": quien la hizo la entregó y
     // falta que el Director (admin de Seguimiento) la valide para darla por
-    // terminada (db/seguimiento_validacion.sql).
+    // terminada (db/seguimiento_validacion.sql). "incompleta": quien valida la
+    // revisó y le falta algo; la base le avisa al responsable con su comentario
+    // (db/seguimiento_incompleta.sql).
     const ESTATUS = Object.freeze([
         { clave: 'pendiente',   nombre: 'Pendiente',   color: '#64748b', icono: 'circle' },
         { clave: 'en_proceso',  nombre: 'En proceso',  color: '#2563eb', icono: 'circle-half-stroke' },
         { clave: 'en_revision', nombre: 'En revisión', color: '#9333ea', icono: 'magnifying-glass' },
         { clave: 'detenida',    nombre: 'Detenida',    color: '#ea580c', icono: 'circle-pause' },
         { clave: 'por_validar', nombre: 'Por validar', color: '#0891b2', icono: 'stamp' },
+        { clave: 'incompleta',  nombre: 'Incompleta',  color: '#e11d48', icono: 'circle-exclamation' },
         { clave: 'completada',  nombre: 'Completada',  color: '#16a34a', icono: 'circle-check' },
         { clave: 'cancelada',   nombre: 'Cancelada',   color: '#94a3b8', icono: 'circle-xmark' },
     ]);
@@ -107,7 +110,7 @@
     const RECU = Object.freeze(Object.assign({}, porClave(RECURRENCIAS),
         { [PERSONALIZADA]: { clave: PERSONALIZADA, nombre: 'Personalizado', meses: null } }));
 
-    const ABIERTOS = Object.freeze(['pendiente', 'en_proceso', 'en_revision', 'detenida', 'por_validar']);
+    const ABIERTOS = Object.freeze(['pendiente', 'en_proceso', 'en_revision', 'detenida', 'por_validar', 'incompleta']);
     const estaAbierta = t => ABIERTOS.includes(t && t.estatus);
 
     /* ---------- Fechas (siempre en días calendario, hora local) ---------- */
@@ -303,7 +306,8 @@
         const checklist = Array.isArray(t.checklist)
             ? t.checklist.map(i => Object.assign({ id: i.id, texto: i.texto, hecho: false },
                 i.fecha_inicio ? { fecha_inicio: sumarDias(limite, -diasEntre(i.fecha_inicio, t.fecha_limite)) } : {},
-                i.fecha ? { fecha: sumarDias(limite, -diasEntre(i.fecha, t.fecha_limite)) } : {}))
+                i.fecha ? { fecha: sumarDias(limite, -diasEntre(i.fecha, t.fecha_limite)) } : {},
+                Array.isArray(i.resp) && i.resp.length ? { resp: i.resp.slice() } : {}))
             : [];
         return {
             titulo: t.titulo,
@@ -443,7 +447,7 @@
         }
         if (por === 'estatus') {
             return ESTATUS.map(e => ({ clave: e.clave, nombre: e.nombre, color: e.color, icono: e.icono, tareas: lista.filter(t => t.estatus === e.clave) }))
-                .filter(g => g.tareas.length || (ABIERTOS.includes(g.clave) && g.clave !== 'por_validar'));
+                .filter(g => g.tareas.length || (ABIERTOS.includes(g.clave) && !['por_validar', 'incompleta'].includes(g.clave)));
         }
         if (por === 'prioridad') {
             return PRIORIDADES.map(p => ({ clave: p.clave, nombre: p.nombre, color: p.color, icono: 'flag', tareas: lista.filter(t => t.prioridad === p.clave) }))
@@ -750,6 +754,33 @@
         return { hechos, total: items.length, pct: items.length ? Math.round(hechos * 100 / items.length) : 0 };
     }
 
+    /* ---------- A quién le toca cada subtarea ----------
+       Cada subtarea puede llevar «resp»: los nombres de los responsables de la
+       tarea a quienes les toca. La base les avisa (db/seguimiento_subtareas_responsables.sql). */
+
+    /** Las personas de la tarea (con cargo, quien lo ocupa): el principal primero, sin repetir. */
+    function personasDe(t) {
+        const vistos = new Set();
+        return [t].concat(corresponsablesDe(t))
+            .map(x => String((x && (x.responsable_nombre || x.responsable)) || '').trim())
+            .filter(n => n && !vistos.has(normalizar(n)) && vistos.add(normalizar(n)));
+    }
+    /** A quiénes les toca una subtarea. Quien ya no es responsable de la tarea no cuenta. */
+    function asignadosDe(item, t) {
+        const lista = new Set((Array.isArray(item && item.resp) ? item.resp : []).map(normalizar));
+        return lista.size ? personasDe(t).filter(n => lista.has(normalizar(n))) : [];
+    }
+    /** Las subtareas con esa persona puesta (o quitada) en una de ellas. */
+    function asignarSubtarea(t, cid, persona, poner) {
+        return (Array.isArray(t && t.checklist) ? t.checklist : []).map(i => {
+            if (!i || i.id !== cid) return i;
+            const resp = asignadosDe(i, t).filter(n => normalizar(n) !== normalizar(persona)).concat(poner ? [persona] : []);
+            const nueva = Object.assign({}, i, { resp });
+            if (!resp.length) delete nueva.resp;
+            return nueva;
+        });
+    }
+
     /* ---------- Subtareas con fecha ----------
        Una subtarea ocupa un tramo del periodo de la tarea: del día de inicio
        (fecha_inicio, opcional) al día en que debe quedar (fecha). Si sólo trae
@@ -948,7 +979,7 @@
         const sit = situacion(t, hoy);
         if (sit === 'vencida') return 0;
         if (sit === 'vence_hoy') return 1;
-        if (t.estatus === 'detenida') return 2;
+        if (t.estatus === 'detenida' || t.estatus === 'incompleta') return 2;
         if (sit === 'por_vencer') return 3;
         return null;
     }
@@ -974,6 +1005,7 @@
             vencidas: est.vencidas,
             semana: abiertas.filter(t => dias(t) != null && dias(t) >= 0 && dias(t) <= 7).length,
             detenidas: abiertas.filter(t => t.estatus === 'detenida').length,
+            incompletas: abiertas.filter(t => t.estatus === 'incompleta').length,
             porValidar: abiertas.filter(t => t.estatus === 'por_validar').length,
             cumplimiento: est.cumplimiento,
             atencion,
@@ -1302,8 +1334,11 @@
         // La nota para quien recibe el recordatorio (cada responsable tiene la suya).
         const nota = String(t.responsable_nota || '').trim();
         if (nota) lineas.push('', '📝 *Nota para ti:* ' + nota);
-        const pendientes = subtareasVistas(t).filter(i => i && !i.hecho).map(i => '   ▫️ ' + i.texto);
-        if (pendientes.length) lineas.push('', 'Pendiente por atender:', ...pendientes.slice(0, 8));
+        const faltan = subtareasVistas(t).filter(i => i && !i.hecho);
+        // Si ya se repartieron las subtareas, a cada quien se le recuerdan las suyas.
+        const suyas = faltan.filter(i => (Array.isArray(i.resp) ? i.resp : []).some(n => normalizar(n) === normalizar(persona)));
+        const pendientes = (suyas.length ? suyas : faltan).map(i => '   ▫️ ' + i.texto);
+        if (pendientes.length) lineas.push('', suyas.length ? '👉 *Lo que te toca a ti:*' : 'Pendiente por atender:', ...pendientes.slice(0, 8));
         lineas.push('', sit === 'vencida'
             ? 'La fecha ya pasó: por favor infórmame hoy el avance y la nueva fecha de cumplimiento.'
             : 'Por favor compárteme el avance. Gracias.');
@@ -1375,7 +1410,7 @@
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
         normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
-        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas,
+        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas, personasDe, asignadosDe, asignarSubtarea,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
         posiblesDuplicadas, bloqueaDuplicado,

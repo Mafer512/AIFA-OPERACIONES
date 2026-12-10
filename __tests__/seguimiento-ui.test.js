@@ -1094,7 +1094,7 @@ test('tablero y calendario se pintan con las mismas tareas', async () => {
     await esperar();
     const cols = [...document.querySelectorAll('#seg-body .seg-col-head .seg-pill')].map(p => p.textContent.trim());
     // Con la validación del Director instalada, «Por validar» va antes de Completada.
-    expect(cols).toEqual(['Pendiente', 'En proceso', 'En revisión', 'Detenida', 'Por validar', 'Completada']);
+    expect(cols).toEqual(['Pendiente', 'En proceso', 'En revisión', 'Detenida', 'Por validar', 'Incompleta', 'Completada']);
     expect(document.querySelector('#seg-body .seg-card[data-id="a1"]')).not.toBeNull();
     // Las tarjetas también se pueden palomear.
     expect(document.querySelector('#seg-body .seg-card[data-id="a1"] .seg-hecho[data-accion="completar"]')).not.toBeNull();

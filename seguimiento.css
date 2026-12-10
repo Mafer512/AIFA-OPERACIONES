@@ -1181,6 +1181,7 @@ body.navdeck-active #seg-mando,
 .seg-mando-fila:hover { background: var(--seg-hover); }
 .seg-mando-fila.is-rojo { --l: var(--seg-danger); }
 .seg-mando-fila.is-naranja, .seg-mando-fila.is-detenida { --l: #ea580c; }
+.seg-mando-fila.is-incompleta { --l: #e11d48; }
 .seg-mando-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .seg-mando-nom { font-size: .84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg-mando-info:hover .seg-mando-nom { color: var(--seg-accent); }
@@ -1820,6 +1821,23 @@ body.dark-mode .seg-barra-hecho.is-validar .seg-barra-txt b { color: #67e8f9; }
 
 /* Indicador del Inicio para el Director. */
 .seg-mando-chip.is-cian { --k: #0e7490; }
+.seg-mando-chip.is-rosa { --k: #be123c; }
+body.dark-mode .seg-mando-chip.is-rosa { --k: #fb7185; }
+
+/* Incompleta: quien valida la revisó y le falta algo. */
+.seg-barra-hecho.is-incompleta { flex-wrap: wrap; border-style: solid; cursor: default; border-color: color-mix(in srgb, #e11d48 34%, var(--seg-border)); background: linear-gradient(90deg, color-mix(in srgb, #e11d48 9%, var(--seg-surface)), var(--seg-surface) 85%); }
+.seg-barra-hecho.is-incompleta > i { font-size: 1.6rem; color: #e11d48; }
+/* En el teléfono el texto usa todo el ancho y los botones bajan a su propia línea. */
+.seg-barra-hecho.is-incompleta .seg-barra-txt, .seg-barra-hecho.is-validar .seg-barra-txt { flex: 1 1 220px; min-width: 0; }
+body.dark-mode .seg-entrega-nota { background: rgba(8, 145, 178, .16); color: #a5f3fc; }
+.seg-barra-hecho.is-incompleta .seg-barra-txt b { color: #be123c; }
+body.dark-mode .seg-barra-hecho.is-incompleta .seg-barra-txt b { color: #fda4af; }
+.seg-incompleta-nota { margin-top: 6px; padding: 8px 11px; border-left: 3px solid #e11d48; border-radius: 6px; background: #fff1f2; color: #9f1239; font-size: .86rem; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+body.dark-mode .seg-incompleta-nota { background: rgba(225, 29, 72, .16); color: #fecdd3; }
+.seg-btn.seg-btn-incompleta { color: #be123c; border-color: color-mix(in srgb, #e11d48 40%, var(--seg-border)); }
+.seg-btn.seg-btn-incompleta:hover { background: #fff1f2; border-color: #e11d48; }
+body.dark-mode .seg-btn.seg-btn-incompleta { color: #fda4af; }
+body.dark-mode .seg-btn.seg-btn-incompleta:hover { background: rgba(225, 29, 72, .18); }
 
 /* Campo de texto en un diálogo (regresar con observaciones). */
 .seg-confirm-campo {
@@ -2593,3 +2611,69 @@ button.seg-res-t:disabled { cursor: default; opacity: 1; }
 .seg-subs-btn { margin: 4px 0 10px; }
 .seg-ck-item input[type="checkbox"]:disabled { cursor: default; }
 @media (max-width: 640px) { .seg-res-t.is-area { grid-column: 1 / -1; } }
+
+/* ==========================================================================
+   A quién le toca cada subtarea: personas que se arrastran a su renglón
+   ========================================================================== */
+.seg-persona {
+    display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 3px 11px 3px 4px; border: 1px solid var(--seg-border-strong);
+    border-radius: 999px; background: var(--seg-surface); color: var(--seg-text); font-size: .8rem; font-weight: 600; cursor: grab; user-select: none;
+    -webkit-user-select: none; touch-action: manipulation; transition: border-color .12s, box-shadow .12s;
+}
+.seg-persona:hover { border-color: var(--seg-accent); box-shadow: 0 2px 8px color-mix(in srgb, var(--seg-accent) 18%, transparent); }
+.seg-persona:active { cursor: grabbing; }
+.seg-persona:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+.seg-persona .seg-avatar { width: 24px; height: 24px; font-size: .58rem; flex: none; }
+.seg-persona-nom { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seg-persona-n { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--seg-accent-soft); color: var(--seg-accent); font-size: .7rem; font-weight: 800; line-height: 18px; text-align: center; }
+
+.seg-ck-equipo {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 10px; padding: 10px 14px;
+    border: 1px dashed color-mix(in srgb, var(--seg-accent) 38%, var(--seg-border)); border-radius: 12px; background: color-mix(in srgb, var(--seg-accent) 4%, var(--seg-surface));
+}
+.seg-ck-equipo-t { display: flex; flex-direction: column; flex: 1 1 260px; min-width: 0; }
+.seg-ck-equipo-t b { font-size: .86rem; }
+.seg-ck-equipo-t small { color: var(--seg-muted); font-size: .76rem; }
+.seg-ck-equipo-l { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+
+/* En el recuadro «Responsables» de arriba. */
+.seg-res-t.is-equipo { cursor: pointer; }
+.seg-res-t.is-equipo:hover { border-color: color-mix(in srgb, var(--seg-accent) 40%, var(--seg-border)); box-shadow: var(--seg-shadow); }
+.seg-res-t.is-equipo .seg-res-v { flex-wrap: wrap; gap: 5px; }
+.seg-res-t.is-equipo .seg-persona { padding: 2px 9px 2px 3px; font-size: .76rem; }
+.seg-res-t.is-equipo .seg-persona .seg-avatar { width: 22px; height: 22px; font-size: .54rem; }
+
+/* En el renglón de la subtarea. */
+.seg-ck-quien {
+    display: inline-flex; align-items: center; gap: 7px; flex: none; max-width: 220px; min-height: 30px; padding: 2px 11px 2px 4px; border: 1px solid var(--seg-border);
+    border-radius: 999px; background: var(--seg-surface); color: var(--seg-text); font: inherit; font-size: .78rem; font-weight: 600;
+}
+button.seg-ck-quien { cursor: pointer; }
+button.seg-ck-quien:hover { border-color: var(--seg-accent); }
+button.seg-ck-quien:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 1px; }
+.seg-ck-quien.is-vacio { padding-left: 11px; border-style: dashed; border-color: var(--seg-border-strong); background: transparent; color: var(--seg-muted); }
+.seg-ck-quien .seg-avatar { width: 24px; height: 24px; font-size: .58rem; }
+.seg-ck-q-nom { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.seg-ck-item.is-mia { box-shadow: inset 3px 0 0 var(--seg-accent); }
+.seg-ck-item.is-mia .seg-ck-quien { border-color: var(--seg-accent); background: var(--seg-accent-soft); color: var(--seg-accent); }
+
+/* Mientras se arrastra, las subtareas se ofrecen como destino. */
+#seg-drawer.is-repartiendo .seg-ck-lista .seg-ck-item { border-style: dashed; border-color: color-mix(in srgb, var(--seg-accent) 55%, var(--seg-border)); }
+#seg-drawer.is-repartiendo .seg-ck-lista .seg-ck-item.is-soltar { border-style: solid; border-color: var(--seg-accent); background: var(--seg-accent-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--seg-accent) 22%, transparent); }
+
+@media (max-width: 640px) {
+    .seg-res-t.is-equipo { grid-column: 1 / -1; }
+    .seg-ck-equipo-t { flex-basis: 100%; }
+    .seg-persona { padding-block: 5px; }
+    /* A quién le toca va en su propia línea: el nombre de la subtarea usa todo el ancho. */
+    .seg-ck-fila:has(> .seg-ck-quien) { flex-wrap: wrap; }
+    .seg-ck-fila:has(> .seg-ck-quien) > .seg-ck-resumen { flex: 1 1 calc(100% - 64px); }
+    .seg-ck-fila > .seg-ck-quien { order: 9; margin: 0 0 6px 56px; }
+    .seg-ck-plan-h { flex-wrap: wrap; }
+    .seg-ck-plan-h > div { flex: 1 1 200px; }
+}
+/* Con tres o más, en el recuadro de arriba van sólo las iniciales (el nombre, en el globo). */
+@media (min-width: 641px) {
+    .seg-res-t.is-varios .seg-persona { padding: 2px; }
+    .seg-res-t.is-varios .seg-persona-nom { display: none; }
+}
