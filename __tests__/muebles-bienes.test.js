@@ -27,7 +27,7 @@ describe('modulo Muebles y Bienes', () => {
     expect(moduleSource).toContain(".from('muebles_bienes')");
   });
   test('inicia el inventario al entrar directamente por hash o restaurar la sección activa', () => {
-    expect(html).toContain('js/muebles-bienes.js?v=8');
+    expect(html).toContain('js/muebles-bienes.js?v=9');
     expect(moduleSource).toContain("document.addEventListener('DOMContentLoaded',activateOnEntry,{once:true})");
     const start=moduleSource.indexOf('function activateOnEntry()');
     const end=moduleSource.indexOf('function populateFilters()',start);

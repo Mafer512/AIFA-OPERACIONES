@@ -11,6 +11,8 @@
     <meta http-equiv="Expires" content="0" />
     <title>Operaciones AIFA</title>
     <meta name="theme-color" content="#f5f7fb" />
+    <!-- Antes que todo lo demás: en Android evita que se descarguen solos los PDF de los recuadros. -->
+    <script src="js/pdf-movil.js?v=1"></script>
     <script>
         // ── Arranque seguro / auto-recuperación ────────────────────────────────
         // Motivo: una PWA instalada puede "quedar inservible" tras semanas si el
@@ -4928,7 +4930,7 @@ FF
                                                 <div class="col-md-6">
                                                     <h6 class="text-muted mb-2">Vista Previa Actual</h6>
                                                     <div class="ratio ratio-16x9 border rounded bg-light">
-                                                        <iframe id="preview-comparativa-admin" src="" title="Vista previa comparativa"></iframe>
+                                                        <iframe data-es-pdf id="preview-comparativa-admin" src="" title="Vista previa comparativa"></iframe>
                                                     </div>
                                                 </div>
                                             </div>
@@ -11974,7 +11976,7 @@ FF
                                             <span class="text-muted"><i class="fas fa-file-pdf text-danger me-1"></i>Vista previa del CV</span>
                                             <button type="button" class="btn-close" style="font-size:.65rem;" onclick="colabToggleCvPreview()" aria-label="Cerrar"></button>
                                         </div>
-                                        <iframe id="colab-cv-iframe-ficha" src="" title="CV" style="width:100%;height:520px;border:none;display:block;" loading="lazy"></iframe>
+                                        <iframe data-es-pdf id="colab-cv-iframe-ficha" src="" title="CV" style="width:100%;height:520px;border:none;display:block;" loading="lazy"></iframe>
                                     </div>
 
                                     <!-- -- SECCIÓN: CURSOS Y CAPACITACIONES -- -->
@@ -12498,7 +12500,7 @@ FF
                                                         <span class="text-muted"><i class="fas fa-file-pdf text-danger me-1"></i>Vista previa</span>
                                                         <button type="button" class="btn-close btn-close-sm" style="font-size:.65rem;" onclick="colabToggleEditCvPreview()" aria-label="Cerrar"></button>
                                                     </div>
-                                                    <iframe id="cedit-cv-iframe" src="" title="Vista previa CV" style="width:100%;height:430px;border:none;display:block;"></iframe>
+                                                    <iframe data-es-pdf id="cedit-cv-iframe" src="" title="Vista previa CV" style="width:100%;height:430px;border:none;display:block;"></iframe>
                                                 </div>
                                                 <!-- Subir nuevo -->
                                                 <div class="text-center py-2">
@@ -25486,7 +25488,7 @@ FF
                                                     el
                                                     PDF.</p>
                                             </div>
-                                            <iframe id="operations-pdf-frame" class="ops-pdf-iframe d-none"
+                                            <iframe data-es-pdf id="operations-pdf-frame" class="ops-pdf-iframe d-none"
                                                 title="PDF del parte de operaciones" loading="lazy"></iframe>
                                         </div>
                                     </div>
@@ -37465,7 +37467,7 @@ FF
                         </div>
                         <div class="card-body pdf-container">
                             <iframe id="pdf-itinerario-mensual" title="Itinerario Mensual" loading="lazy"
-                                src="pdfs/itinerario_mensual.pdf" width="100%" height="800px" class="border-0"></iframe>
+                                data-pdf-src="pdfs/itinerario_mensual.pdf" width="100%" height="800px" class="border-0"></iframe>
                             <button class="btn btn-outline-primary w-100 mt-2"
                                 data-fullscreen-target="#pdf-itinerario-mensual"><i class="fas fa-expand me-2"></i>Ver
                                 en Pantalla Completa</button>
@@ -42150,7 +42152,7 @@ FF
 
 
     <!-- Modular JS (non-invasive): delegates to existing functions in script.js -->
-    <script src="js/core.js"></script>
+    <script src="js/core.js?v=2"></script>
     <script src="js/navigation.js?v=20261208-una-gerencia"></script>
     <script src="js/historial-navegador.js?v=20261027"></script>
     <script src="js/inicio.js"></script>
@@ -42183,12 +42185,13 @@ FF
     <link rel="stylesheet" href="js/combustibles/combustibles.css?v=1">
     <script src="js/combustibles/combustibles.js?v=1"></script>
     <script src="js/vehiculos.js?v=5"></script>
-    <script src="js/muebles-bienes.js?v=8"></script>
+    <script src="js/muebles-bienes.js?v=9"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=40">
+    <link rel="stylesheet" href="inicio-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=20"></script>
-    <script src="js/seguimiento.js?v=55"></script>
+    <script src="js/seguimiento.js?v=56"></script>
     <script src="js/email-analisis.js"></script>
     <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
@@ -42390,7 +42393,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261209-inst2" defer></script>
+    <script src="script.js?v=20261210-pdf" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->
@@ -42855,7 +42858,7 @@ FF
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body p-0">
-                    <iframe id="pdf-preview-frame" src="" style="width: 100%; height: 100%; border: none;"></iframe>
+                    <iframe data-es-pdf id="pdf-preview-frame" src="" style="width: 100%; height: 100%; border: none;"></iframe>
                 </div>
                 <div class="modal-footer">
                     <a href="#" id="btn-full-screen-pdf-modal" class="btn btn-outline-primary" target="_blank">

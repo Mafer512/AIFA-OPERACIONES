@@ -1,0 +1,124 @@
+/* ==========================================================================
+   Pantalla de inicio en el teléfono: encabezado compacto, accesos parejos y la
+   tarjeta de Pendientes. Sólo aplica en el inicio (body.navdeck-mode sin
+   navdeck-active) y hasta 767 px; los módulos y la computadora no cambian.
+   Se carga después de style.css y seguimiento.css.
+   ========================================================================== */
+@media (max-width: 767.98px) {
+    /* Sin el espacio que se reserva para la barra de abajo del módulo. */
+    #sidebar-nav .seg-root.seg-mando { padding-bottom: 0; min-height: 0; }
+
+    /* Accesos directos: botones del mismo tamaño, con el ícono arriba. */
+    body.navdeck-mode:not(.navdeck-active) #sidebar-nav { gap: 10px; }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick {
+        position: relative; flex: 1 1 calc((100% - 20px) / 3); min-width: 0; min-height: 92px; align-self: stretch;
+        flex-direction: column; justify-content: flex-start; gap: 8px; padding: 12px 6px 10px !important; border-radius: 16px;
+        text-align: center; font-size: .78rem; line-height: 1.22;
+    }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick .si-ico { width: 38px; height: 38px; border-radius: 12px; font-size: 1.02rem; }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick .si-txt { display: block; width: 100%; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick .fa-external-link-alt { position: absolute; top: 9px; right: 10px; margin: 0 !important; }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick:hover { transform: none; }
+    body.navdeck-mode:not(.navdeck-active) .si-nav > a.si-link.si-quick:active { transform: scale(.97); }
+
+    /* Pendientes: cada dato en su recuadro, con la cifra grande. */
+    .seg-mando-barra { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 10px; padding: 12px; border-radius: 16px; }
+    .seg-mando-cabeza { grid-area: 1 / 1; min-width: 0; }
+    .seg-mando-logo { width: 40px; height: 40px; border-radius: 12px; }
+    .seg-mando-titulo { min-width: 0; line-height: 1.25; }
+    .seg-mando-titulo b { font-size: 1rem; }
+    .seg-mando-titulo small { overflow: hidden; text-overflow: ellipsis; }
+    .seg-mando-toggle { grid-area: 1 / 2; height: 40px; margin-left: 0; padding: 0 12px; border-color: transparent; background: var(--seg-accent-soft); }
+    .seg-mando-chips { order: 0; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; }
+    .seg-mando-chip {
+        display: grid; grid-template-columns: 32px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 10px; height: auto; min-height: 60px;
+        padding: 9px 10px; border-radius: 13px; text-align: left; white-space: normal; font-size: .75rem; font-weight: 600; line-height: 1.2;
+    }
+    .seg-mando-chip i { grid-row: 1 / 3; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--k) 15%, var(--seg-surface)); font-size: .84rem; }
+    .seg-mando-chip b { font-size: 1.25rem; font-weight: 800; line-height: 1.1; }
+    /* Si queda uno solo en la última línea, la ocupa completa. */
+    .seg-mando-chip:last-of-type:nth-child(odd) { grid-column: 1 / -1; }
+    .seg-mando-ok { grid-column: 1 / -1; justify-content: center; height: 44px; border-radius: 13px; font-size: .86rem; }
+    .seg-mando-dato { grid-column: 1 / -1; margin: 0; padding-top: 10px; border-top: 1px solid var(--seg-border); text-align: center; font-size: .8rem; white-space: normal; }
+
+    /* El detalle, a lo ancho y con botones cómodos para el dedo. */
+    .seg-mando-pop { padding: 14px 12px; border-radius: 16px; }
+    .seg-mando-pop-h { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .seg-mando-alcance, .seg-mando-corte, .seg-mando-pop-t { grid-column: 1 / -1; }
+    .seg-mando-alcance button { flex: 1; min-height: 38px; }
+    .seg-mando-corte { order: -1; margin: 0; }
+    .seg-mando-pop-h .seg-btn { justify-content: center; min-height: 42px; padding: 0 8px; white-space: normal; line-height: 1.2; }
+    .seg-mando-pop-h .seg-btn:last-child:nth-last-child(1):nth-child(3) { grid-column: 1 / -1; }
+    .seg-mando-fila { padding: 10px 2px; align-items: flex-start; flex-wrap: wrap; gap: 4px 10px; }
+    .seg-mando-fila .seg-mando-luz { margin-top: 6px; }
+    .seg-mando-info { flex: 1 1 calc(100% - 70px); }
+    .seg-mando-nom { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+    .seg-mando-estado { order: 3; flex: 1 1 100%; padding-left: 18px; }
+    .seg-mando-wa, .seg-mando-wa-vacio { width: 40px; height: 40px; }
+    .seg-mando-wa-vacio { display: none; }
+    .seg-mando-sem, .seg-mando-ren { min-height: 42px; }
+}
+@media (max-width: 359.98px) { .seg-mando-chip { grid-template-columns: minmax(0, 1fr); } .seg-mando-chip i { display: none; } }
+
+/* ---------- Encabezado: una línea de botones y el nombre debajo ---------- */
+@media (max-width: 767.98px) {
+    body.navdeck-mode:not(.navdeck-active) .header { padding: 10px 12px !important; }
+    body.navdeck-mode:not(.navdeck-active) .header > .container-fluid { padding: 0; }
+    body.navdeck-mode:not(.navdeck-active) .header-content {
+        position: relative; display: flex; flex-flow: row wrap !important; align-items: center; justify-content: flex-start !important; gap: 8px !important;
+    }
+    /* Los contenedores se disuelven: todo se acomoda en la misma línea. */
+    body.navdeck-mode:not(.navdeck-active) .header-center-content,
+    body.navdeck-mode:not(.navdeck-active) .header-center-content .header-title-row,
+    body.navdeck-mode:not(.navdeck-active) .header-right-content { display: contents !important; }
+    body.navdeck-mode:not(.navdeck-active) .header-brand-block { order: 1; flex: 0 1 auto; width: auto !important; min-width: 0; margin: 0 auto 0 0 !important; gap: 8px; }
+    body.navdeck-mode:not(.navdeck-active) .header-brand-block .aifa-logo { width: 62px; height: auto; margin: 0 !important; }
+    body.navdeck-mode:not(.navdeck-active) .sidebar-toggler-btn { width: 40px; height: 40px; min-height: 40px; padding: 0; margin: 0 !important; border-radius: 12px; }
+    body.navdeck-mode:not(.navdeck-active) .header-title-row > .header-logo,
+    body.navdeck-mode:not(.navdeck-active) .clocks-wrapper { display: none !important; }
+    body.navdeck-mode:not(.navdeck-active) .seg-campana { order: 2; width: 40px; height: 40px; margin: 0; }
+    body.navdeck-mode:not(.navdeck-active) .hdr-user { order: 3; position: static; width: auto; margin: 0; }
+    body.navdeck-mode:not(.navdeck-active) .hdr-user-btn { width: 40px; height: 40px; min-height: 0; padding: 3px; justify-content: center; }
+    body.navdeck-mode:not(.navdeck-active) .hdr-user-btn .hdr-user-icono { width: 32px; height: 32px; font-size: .9rem; }
+    body.navdeck-mode:not(.navdeck-active) .hdr-user-menu { top: 48px; left: auto; right: 0; width: min(17.5rem, calc(100vw - 24px)); }
+    body.navdeck-mode:not(.navdeck-active) .header-right-content .btn:not(#btn-mapa-header):not(.d-none) { order: 4; display: inline-flex !important; line-height: 1; width: 40px; height: 40px; min-height: 0; margin: 0; padding: 0; align-items: center; justify-content: center; border-radius: 12px; }
+    body.navdeck-mode:not(.navdeck-active) .header-center-content .main-title { order: 10; flex: 1 0 100%; width: 100%; max-width: none; margin: 0; padding: 0; text-align: center !important; justify-content: center; font-size: clamp(.78rem, 3.7vw, 1.05rem) !important; line-height: 1.2; letter-spacing: 0; white-space: nowrap; }
+    body.navdeck-mode:not(.navdeck-active) .header-subtext { order: 11; flex: 1 0 100%; margin: -5px 0 0 !important; padding: 0 !important; text-align: center; }
+    body.navdeck-mode:not(.navdeck-active) .header-subtext .current-user-display:empty { display: none; }
+    body.navdeck-mode:not(.navdeck-active) .header-subtext .current-date-display { margin: 0 !important; line-height: 1.2; }
+    body.navdeck-mode:not(.navdeck-active) .header-subtext .current-date-display { font-size: .78rem !important; font-weight: 600 !important; letter-spacing: 0; opacity: .72; }
+
+    /* Agenda de hoy y mañana en una línea; se desliza con el dedo. */
+    body.navdeck-mode:not(.navdeck-active) .ag-today-bar { flex-wrap: nowrap; align-items: center; gap: 8px; }
+    body.navdeck-mode:not(.navdeck-active) .ag-tb-inner { flex: 1 1 auto; min-width: 0; padding-bottom: 0; scrollbar-width: none; }
+    body.navdeck-mode:not(.navdeck-active) .ag-tb-inner::-webkit-scrollbar { display: none; }
+    body.navdeck-mode:not(.navdeck-active) .ag-tb-actions { flex: none; }
+
+    /* La marca repetida (y en blanco sobre blanco) sobra: ya está arriba. */
+    body.navdeck-mode:not(.navdeck-active) .sidebar.nav-deck:not(.visible) > .si-brand { display: none !important; }
+    body.navdeck-mode:not(.navdeck-active) .header-right-content .btn i { margin: 0; }
+
+    /* Subdirecciones: ícono y nombre en la misma línea. */
+    body.navdeck-mode:not(.navdeck-active) .sidebar.nav-deck .si-grp-btn--sub { min-height: 72px; padding: 12px 14px !important; align-items: center !important; }
+    body.navdeck-mode:not(.navdeck-active) .sidebar.nav-deck .si-grp-btn--sub .si-grp-lbl { align-self: center; margin: 0; padding: 0; min-height: 0; }
+}
+/* Teléfonos angostos: los seis botones siguen cabiendo en una línea. */
+@media (max-width: 384.98px) {
+    body.navdeck-mode:not(.navdeck-active) .header-content { gap: 8px 6px !important; }
+    body.navdeck-mode:not(.navdeck-active) .header-brand-block { gap: 4px; }
+    body.navdeck-mode:not(.navdeck-active) .header-brand-block .aifa-logo { width: 46px; }
+    body.navdeck-mode:not(.navdeck-active) .sidebar-toggler-btn,
+    body.navdeck-mode:not(.navdeck-active) .seg-campana,
+    body.navdeck-mode:not(.navdeck-active) .hdr-user-btn,
+    body.navdeck-mode:not(.navdeck-active) .header-right-content .btn:not(#btn-mapa-header):not(.d-none) { width: 37px; height: 37px; min-height: 37px; }
+    body.navdeck-mode:not(.navdeck-active) .hdr-user-btn .hdr-user-icono { width: 29px; height: 29px; }
+}
+@media (max-width: 767.98px) { body.dark-mode .seg-mando-toggle { color: #a5b4fc; } }
+/* En oscuro, las cifras de Pendientes en tonos que sí se leen. */
+@media (max-width: 767.98px) {
+    body.dark-mode .seg-mando-chip.is-rojo { --k: #f87171; }
+    body.dark-mode .seg-mando-chip.is-ambar { --k: #fbbf24; }
+    body.dark-mode .seg-mando-chip.is-naranja { --k: #fb923c; }
+    body.dark-mode .seg-mando-chip.is-cian { --k: #22d3ee; }
+    body.dark-mode .seg-mando-chip.is-sol { --k: #fcd34d; }
+}

@@ -1115,12 +1115,55 @@
     const PREF_SONIDO = 'aifa.seg.sonido';
     const sonidoActivo = () => { try { return localStorage.getItem(PREF_SONIDO) !== 'no'; } catch (_) { return true; } };
     let ultimoTono = 0;
+
+    /* iPhone y iPad no dejan sonar nada que no salga de un toque. El primer toque
+       en la pantalla habilita el audio y deja el tono cargado; después ya puede
+       sonar solo. Al volver de otra app iOS lo suspende: el siguiente toque lo
+       reanuda. En los demás equipos no hace falta. */
+    const esIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const audioIOS = { ctx: null, tono: null, cargando: false };
+    function habilitarAudioIOS() {
+        const Contexto = window.AudioContext || window.webkitAudioContext;
+        if (!Contexto || !sonidoActivo()) return;
+        try {
+            if (!audioIOS.ctx) {
+                audioIOS.ctx = new Contexto();
+                // Un sonido vacío dentro del toque: es lo que iOS toma como permiso.
+                const s = audioIOS.ctx.createBufferSource();
+                s.buffer = audioIOS.ctx.createBuffer(1, 1, 22050);
+                s.connect(audioIOS.ctx.destination);
+                s.start(0);
+            }
+            if (audioIOS.ctx.state !== 'running') { const p = audioIOS.ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+        } catch (_) { audioIOS.ctx = null; return; }
+        if (audioIOS.tono || audioIOS.cargando) return;
+        audioIOS.cargando = true;
+        fetch(TONO).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+            .then(b => new Promise((ok, mal) => audioIOS.ctx.decodeAudioData(b, ok, mal)))
+            .then(t => { audioIOS.tono = t; })
+            .catch(() => { /* se intenta de nuevo con el siguiente toque */ })
+            .then(() => { audioIOS.cargando = false; });
+    }
+    if (esIOS()) ['touchend', 'click', 'keydown'].forEach(e => document.addEventListener(e, habilitarAudioIOS, { capture: true, passive: true }));
+
+    function sonarIOS() {
+        const { ctx, tono } = audioIOS;
+        if (!ctx || !tono || ctx.state !== 'running') return false;
+        const s = ctx.createBufferSource(), v = ctx.createGain();
+        s.buffer = tono;
+        v.gain.value = .8;
+        s.connect(v); v.connect(ctx.destination);
+        s.start(0);
+        return true;
+    }
+
     function sonarAviso(forzar) {
         if (!forzar && (!sonidoActivo() || document.visibilityState === 'hidden')) return;
         // Varios avisos juntos suenan una sola vez.
         if (!forzar && Date.now() - ultimoTono < 2500) return;
         ultimoTono = Date.now();
         try {
+            if (sonarIOS()) return;
             const a = new Audio(TONO);
             a.volume = .8;
             const p = a.play();

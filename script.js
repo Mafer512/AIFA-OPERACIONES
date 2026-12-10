@@ -12940,7 +12940,7 @@ function setupLightboxListeners() {
             const container = btn.closest('.pdf-container');
             const frame = container && container.querySelector('iframe');
             if (frame) {
-                content.innerHTML = `<iframe src="${frame.src}" width="100%" height="100%" class="border-0"></iframe>`;
+                content.innerHTML = `<iframe ${window.AifaPdf ? AifaPdf.atributos(frame.src, true) : `src="${frame.src}"`} width="100%" height="100%" class="border-0"></iframe>`;
                 lb.classList.remove('hidden');
                 return;
             }
@@ -12948,7 +12948,7 @@ function setupLightboxListeners() {
             const viewer = container && container.querySelector('.pdf-singlepage-viewer[data-src]');
             const url = viewer && viewer.getAttribute('data-src');
             if (url) {
-                content.innerHTML = `<iframe src="${url}" width="100%" height="100%" class="border-0"></iframe>`;
+                content.innerHTML = `<iframe ${window.AifaPdf ? AifaPdf.atributos(url, true) : `src="${url}"`} width="100%" height="100%" class="border-0"></iframe>`;
                 lb.classList.remove('hidden');
             }
         });
