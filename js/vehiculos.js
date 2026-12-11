@@ -1100,7 +1100,7 @@
             if (error) throw error;
             if (!window.pdfjsLib?.getDocument) throw new Error('El visor PDF no está disponible en este momento.');
 
-            pdf = await window.pdfjsLib.getDocument({ url: data.signedUrl }).promise;
+            pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, url: data.signedUrl }).promise;
             if (request !== state.viewerRequest) { pdf.destroy?.(); return; }
             if (!pdf?.numPages) throw new Error('El archivo no contiene páginas PDF legibles.');
 
@@ -1311,7 +1311,7 @@
                 .createSignedUrl(v.resguardo_pdf_path, 120);
             if (error) throw error;
 
-            const pdf   = await window.pdfjsLib.getDocument({ url: data.signedUrl }).promise;
+            const pdf   = await window.pdfjsLib.getDocument({ isEvalSupported: false, url: data.signedUrl }).promise;
             const page  = await pdf.getPage(1);
             const base  = page.getViewport({ scale: 1 });
             const scale = 200 / base.width;

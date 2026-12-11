@@ -34,7 +34,7 @@ const semilla = leer('039_estadistica_reglas_semilla.sql');
 // pruebas de orden de borrado.
 const prep      = leer('040_estadistica_v2_preparacion.sql');
 const reglasV2  = leer('041_estadistica_v2_reglas.sql');
-const vista     = leer('042_estadistica_v2_vista.sql');
+const vista     = leer('042_estadistica_v2_vista_CORREGIDO.sql');
 const agregado  = leer('043_estadistica_v2_agregado.sql');
 const funciones = leer('044_estadistica_v2_funciones.sql');
 const poblar    = leer('045_estadistica_v2_poblar.sql');
@@ -75,7 +75,7 @@ describe('Numeración y forma de las migraciones', () => {
     const nuevos = ['036_estadistica_clasificacion_reglas.sql', '037_estadistica_carga_transito.sql',
       '038_estadistica_motor.sql', '039_estadistica_reglas_semilla.sql',
       '040_estadistica_v2_preparacion.sql', '041_estadistica_v2_reglas.sql',
-      '042_estadistica_v2_vista.sql', '043_estadistica_v2_agregado.sql',
+      '042_estadistica_v2_vista_CORREGIDO.sql', '043_estadistica_v2_agregado.sql',
       '044_estadistica_v2_funciones.sql', '045_estadistica_v2_poblar.sql'];
     nuevos.forEach((f) => expect(archivos).toContain(f));
     // 035 era la última antes de esta entrega; no existe ninguna 036-039 previa

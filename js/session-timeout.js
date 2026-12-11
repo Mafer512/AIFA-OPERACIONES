@@ -151,10 +151,20 @@
         'touchstart', 'scroll', 'click'
     ];
 
+    // Mover el mouse dispara decenas de eventos por segundo. Reiniciar en cada
+    // uno escribía en localStorage (y avisaba a las demás pestañas) sin parar,
+    // y al arrastrar el organigrama o una tabla se sentía trabado. Con diez
+    // minutos de margen, reiniciar como mucho una vez por segundo es igual.
+    const ACTIVITY_MIN_GAP_MS = 1000;
+    let _lastActivity = 0;
+
     function onActivity() {
+        const t = now();
+        if (t - _lastActivity < ACTIVITY_MIN_GAP_MS) return;
         // No reiniciar si el modal de advertencia ya está visible
         const el = document.getElementById(MODAL_ID);
         if (el && el.classList.contains(STATE_WARN_CLS)) return;
+        _lastActivity = t;
         resetTimers();
     }
 

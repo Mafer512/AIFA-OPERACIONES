@@ -6,7 +6,7 @@
    la raíz del dominio: la app vive en una subcarpeta (GitHub Pages).
    =================================================================== */
 
-const SW_VERSION = 'aifa-sw-v5';
+const SW_VERSION = 'aifa-sw-v6';
 
 try { importScripts('js/notif-arte.js?v=20261209'); } catch (_) { /* sin arte: avisos sencillos */ }
 
@@ -32,8 +32,8 @@ async function mostrar(data) {
         if (!opciones) {
             opciones = {
                 body: data.cuerpo || '', icon: ruta('images/icons/aifa-app-icon-192.png'), badge: ruta('images/icons/notif-badge.png'),
-                tag: data.tag || ('aifa-' + Date.now()), renotify: true, requireInteraction: !!data.insistente, timestamp: Date.now(),
-                data: Object.assign({ url: data.url || '#agenda', gcal: '', sesion: null }, data.tarea ? { tarea: data.tarea } : {}),
+                tag: data.tag || ('aifa-' + Date.now()), renotify: true, requireInteraction: !!data.insistente, silent: false, timestamp: Date.now(),
+                data: Object.assign({ url: data.url || '#agenda', gcal: '', sesion: null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}),
             };
         }
         return self.registration.showNotification(data.titulo || 'AIFA Operaciones', opciones);
@@ -44,6 +44,7 @@ async function mostrar(data) {
         icon: ruta('images/icons/aifa-app-icon-192.png'),
         badge: ruta('images/icons/notif-badge.png'),
         tag: data.tag || ('aifa-notif-' + Date.now()),
+        silent: false,
         vibrate: [200, 100, 200],
         timestamp: data.timestamp || Date.now(),
         data: { url: data.url || '#agenda' },
@@ -64,7 +65,7 @@ async function opcionesAgenda(data) {
     }
     const acciones = [];
     // Seguimiento: «Revisar y validar» abre la tarea.
-    if (data.tarea) acciones.push({ action: 'ver', title: data.accion || 'Abrir la tarea' });
+    if (data.tarea || data.calendario) acciones.push({ action: 'ver', title: data.accion || 'Abrir la tarea' });
     else if (s && s.id) acciones.push({ action: 'ver', title: 'Ver la sesión' });
     if (data.gcal) acciones.push({ action: 'calendario', title: 'A mi calendario' });
 
@@ -77,10 +78,10 @@ async function opcionesAgenda(data) {
         renotify: true,
         requireInteraction: !!data.insistente,
         silent: false,
-        vibrate: data.tipo === 'hora_antes' ? [300, 120, 300, 120, 300] : [180, 90, 180],
+        vibrate: data.tipo === 'hora_antes' || data.tipo === 'cal_aviso' ? [300, 120, 300, 120, 300] : [180, 90, 180],
         timestamp: Date.now(),
         actions: acciones,
-        data: Object.assign({ url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null }, data.tarea ? { tarea: data.tarea } : {}),
+        data: Object.assign({ url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}),
     };
 }
 
@@ -104,6 +105,7 @@ self.addEventListener('notificationclick', function (event) {
             // Ya está abierta: se trae al frente y la app abre la sesión (o la tarea) sin recargar.
             try { await mia.focus(); } catch (_) { }
             if (d.tarea) mia.postMessage({ tipo: 'aifa-abrir-tarea', url: destino, tarea: d.tarea });
+            else if (d.calendario) mia.postMessage({ tipo: 'aifa-abrir-calendario', url: destino, calendario: d.calendario });
             else mia.postMessage({ tipo: 'aifa-abrir', url: destino, sesion: d.sesion || null });
             return;
         }

@@ -32,12 +32,9 @@
   "homepage": "https://mafer512.github.io/AIFA-OPERACIONES/",
   "dependencies": {
     "@supabase/supabase-js": "^2.100.1",
-    "bcryptjs": "^3.0.2",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
-    "dotenv": "^17.2.3",
     "express": "^5.3.0",
-    "jsonwebtoken": "^9.0.2",
     "jszip": "^3.10.1",
     "multer": "^2.5.0",
     "pdf-lib": "^1.17.1"

@@ -1385,6 +1385,7 @@ async function syncStaticDataFromDB(targetYear = null, options = {}) {
 
         window.dispatchEvent(new CustomEvent('static-data-synced', { detail: { year: staticData.mensualYear } }));
     } catch (err) {
+        if (err && err.sinSesion) return;   // antes de iniciar sesión: se reintenta al entrar
         console.error('syncStaticDataFromDB error:', err);
     }
 }
@@ -10180,6 +10181,7 @@ function renderOperacionesTotales() {
             if (state.autoPosition && state.parent) {
                 state.parent.style.position = state.parentOriginalPosition;
             }
+            if (state.io) { try { state.io.disconnect(); } catch (_) { } }
             delete chart.$traveler;
         }
         function ensureTravelerState(chart, opts) {
@@ -10223,10 +10225,35 @@ function renderOperacionesTotales() {
                     start: null,
                     stop: null
                 };
+                /* Sólo se anima la gráfica que se ve. Antes el avioncito seguía
+                   dibujándose cuadro por cuadro aunque la sección estuviera oculta
+                   (por ejemplo, mientras se trabaja en Colaboradores), y le
+                   quitaba tiempo a todo lo demás: el zoom del organigrama se
+                   sentía trabado por esto. */
+                state.visible = true;
+                state.paused = false;
+                if (typeof IntersectionObserver === 'function') {
+                    state.visible = false;
+                    state.io = new IntersectionObserver((entries) => {
+                        const e = entries[entries.length - 1];
+                        state.visible = !!(e && e.isIntersecting);
+                        if (state.visible && state.running && state.paused) {
+                            state.paused = false;
+                            state.raf = requestAnimationFrame(state.loop);
+                        }
+                    });
+                    state.io.observe(canvas);
+                }
                 state.loop = function loop(ts) {
                     if (!state.running) return;
                     if (!chart.canvas || !chart.canvas.isConnected) {
                         state.stop();
+                        return;
+                    }
+                    if (!state.visible) {
+                        // En pausa: se reanuda sola cuando la gráfica vuelve a verse.
+                        state.paused = true;
+                        state.raf = 0;
                         return;
                     }
                     resizeTravelerOverlay(chart, state);

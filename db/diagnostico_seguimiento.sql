@@ -21,11 +21,12 @@ WITH revision AS (
          CASE WHEN f = '_seguimiento_subtareas_nuevas' THEN 'Falta correr db/seguimiento_subtareas_responsables.sql'
               WHEN f IN ('seguimiento_mi_reparto', '_seguimiento_entrega_subtareas') THEN 'Falta correr db/seguimiento_entrega_subtareas.sql'
               WHEN f IN ('_seguimiento_cuenta_de', '_seguimiento_autor', 'seguimiento_capacidades', 'seguimiento_n_comentarios', 'seguimiento_validadores_nombres') THEN 'Falta correr db/seguimiento_mejoras.sql'
+              WHEN f IN ('agpriv_avisos_tomar', 'agpriv_mis_avisos') THEN 'Recordatorios del Calendario: falta correr db/calendario_avisos.sql'
               WHEN f = 'seguimiento_ruta_editable' THEN 'Falta correr db/seguimiento_cierre.sql' ELSE 'Falta correr su script' END
     FROM unnest(ARRAY['seguimiento_mi_rol', 'seguimiento_responsables', 'seguimiento_cuentas', 'seguimiento_acceso_estado', 'seguimiento_notif_leer',
                       'seguimiento_puede_validar', 'seguimiento_validadores_de', 'seguimiento_cuentas_por_nombre', 'seguimiento_estado_cuenta',
                       '_seguimiento_validacion', '_seguimiento_notificar', '_seguimiento_personas', '_seguimiento_despachar',
-                      '_seguimiento_subtareas_nuevas', 'seguimiento_mi_reparto', '_seguimiento_entrega_subtareas', '_seguimiento_cuenta_de', '_seguimiento_autor', 'seguimiento_capacidades', 'seguimiento_n_comentarios', 'seguimiento_validadores_nombres', 'seguimiento_ruta_editable', 'agenda_alertas_tomar', 'avisos_hay_pendientes', 'app_avisos']) f
+                      '_seguimiento_subtareas_nuevas', 'seguimiento_mi_reparto', '_seguimiento_entrega_subtareas', '_seguimiento_cuenta_de', '_seguimiento_autor', 'seguimiento_capacidades', 'seguimiento_n_comentarios', 'seguimiento_validadores_nombres', 'seguimiento_ruta_editable', 'agpriv_avisos_tomar', 'agpriv_mis_avisos', 'agenda_alertas_tomar', 'avisos_hay_pendientes', 'app_avisos']) f
   UNION ALL
   SELECT 4, 'Disparador ' || g, EXISTS (SELECT 1 FROM pg_trigger x WHERE x.tgname = g AND x.tgrelid = to_regclass('public.seguimiento_tareas') AND x.tgenabled <> 'D'),
          'No está o está apagado'

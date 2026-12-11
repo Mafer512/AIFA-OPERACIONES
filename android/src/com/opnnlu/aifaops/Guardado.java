@@ -25,6 +25,14 @@ final class Guardado {
         if (!llave.equals(llave())) e.putString("llave", llave).putLong("desde", -1).putString("vistos", "").remove("revisado").remove("pausa").remove("pausaFin");
         e.apply();
     }
+    /** Bitácora de las últimas revisiones, para saber qué hace cada teléfono con la app. */
+    synchronized void anotar(String t) {
+        String[] l = p.getString("bitacora", "").split("\n");
+        StringBuilder s = new StringBuilder(new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date())).append("  ").append(t);
+        for (int i = 0; i < l.length && i < 119; i++) if (!l[i].isEmpty()) s.append('\n').append(l[i]);
+        p.edit().putString("bitacora", s.toString()).apply();
+    }
+    String bitacora() { return p.getString("bitacora", ""); }
     void quitar() { p.edit().clear().apply(); }
     void revisado(long ultimo) {
         long ahora = System.currentTimeMillis(), hueco = revisado() > 0 ? ahora - revisado() : 0;

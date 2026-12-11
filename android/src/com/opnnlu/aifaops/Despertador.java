@@ -11,7 +11,7 @@ import android.content.Intent;
 public class Despertador extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         PendingResult p = goAsync();
-        AvisosService.revisar(c, p::finish);
+        AvisosService.revisar(c, AvisosService.REVISAR.equals(i.getAction()) ? "alarma" : i.getAction() == null ? "vigilante" : "arranque", p::finish);
         AvisosService.iniciar(c);
     }
 }

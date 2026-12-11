@@ -50,16 +50,24 @@ final class Avisos {
         return (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, canal) : new Notification.Builder(c))
                 .setSmallIcon(R.drawable.ic_aviso).setColor(0xFF1E3A8A);
     }
-    private static PendingIntent abrir(Context c, String tarea, int codigo) {
+    static PendingIntent abrir(Context c, String tarea, int codigo) {
         Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (tarea != null && !tarea.isEmpty()) i.putExtra("tarea", tarea).setData(Uri.parse("aifaops:tarea/" + Uri.encode(tarea)));
         return PendingIntent.getActivity(c, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     static Notification servicio(Context c) {
-        return base(c, SERVICIO).setContentTitle("AIFA Ops").setContentText("Lista para recibir avisos")
-                .setOngoing(true).setShowWhen(false).setContentIntent(abrir(c, null, 1)).build();
+        return base(c, SERVICIO).setContentTitle("AIFA Ops").setContentText(ultima(c))
+                .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true).setContentIntent(abrir(c, null, 1))
+                .addAction(new Notification.Action.Builder(null, "Diagnóstico", PendingIntent.getActivity(c, 3,
+                        new Intent(c, MainActivity.class).setAction("diagnostico").putExtra("diagnostico", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build()).build();
     }
+    private static String ultima(Context c) {
+        long r = new Guardado(c).revisado();
+        return r == 0 ? "Lista para recibir avisos" : "Avisos revisados a las " + android.text.format.DateFormat.getTimeFormat(c).format(new java.util.Date(r));
+    }
+    static void actualizarServicio(Context c) { try { gestor(c).notify(1, servicio(c)); } catch (Exception e) { /* nada */ } }
 
     @SuppressWarnings("deprecation")
     static void mostrar(Context c, int id, String tipo, String tarea, String titulo, String cuerpo) {

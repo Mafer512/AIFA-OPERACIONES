@@ -340,6 +340,65 @@ button.agp-libre:hover > span { border-color: transparent; background: linear-gr
 .agp-btn-borrar { border-color: transparent; background: transparent; color: var(--agp-mut); }
 .agp-btn-borrar:hover, .agp-btn-borrar.is-seguro { border-color: transparent; background: var(--agp-alta-s); color: var(--agp-alta); }
 
+/* Recordatorios */
+.agp-ed-aviso { display: flex; flex-direction: column; gap: 7px; }
+.agp-ed-l i { margin-right: 3px; color: var(--agp-acc); }
+.agp-av-l { display: flex; flex-wrap: wrap; gap: 6px; }
+.agp-av-l label { position: relative; cursor: pointer; }
+.agp-av-l input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.agp-av-l span { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border: 1.5px solid var(--agp-bor); border-radius: 10px; color: var(--agp-txt); font-size: .84rem; font-weight: 600; }
+.agp-av-l label:hover span { border-color: var(--agp-acc); }
+.agp-av-l input:checked + span { border-color: var(--agp-acc); background: var(--agp-acc-s); color: var(--agp-acc); font-weight: 700; }
+.agp-av-l input:focus-visible + span { outline: 2px solid var(--agp-acc); outline-offset: 2px; }
+.agp-av-p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.agp-av-p[hidden] { display: none; }
+.agp-modal .agp-av-p > input { width: 76px; height: 42px; min-height: 0; padding: 0 10px; border: 1px solid var(--agp-bor); border-radius: 11px; outline: none; background: var(--agp-sup); color: var(--agp-txt); font: inherit; font-size: 1rem; font-weight: 700; text-align: center; }
+.agp-modal .agp-av-p > input:focus { border-color: var(--agp-acc); box-shadow: 0 0 0 3px var(--agp-acc-s); }
+.agp-av-p .agp-seg { width: auto; }
+.agp-av-p .agp-seg input:checked + span { background: #0f766e; }
+.agp-av-p em { color: var(--agp-mut); font-style: normal; font-weight: 600; }
+.agp .agp-cb { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 42px; min-height: 0; padding: 0 13px; border: 1px solid transparent; border-radius: 11px; background: var(--agp-sup2); color: var(--agp-mut); font: inherit; font-size: .92rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.agp .agp-cb:hover { border-color: var(--agp-acc); }
+.agp .agp-cb.is-on { background: var(--agp-acc-s); color: var(--agp-acc); }
+.agp-btn-ico { min-width: 42px; padding: 0 12px; }
+.agp-sw-f { justify-content: space-between; gap: 16px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--agp-bor-s); }
+.agp-sw-f > span { display: flex; flex-direction: column; min-width: 0; }
+.agp-sw-f small { color: var(--agp-mut); font-size: .8rem; font-weight: 500; }
+.agp-sw-f > i { flex: none; }
+.agp-sw-f input:checked + i { background: #0f766e; }
+.agp-av-tel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 13px; background: var(--agp-sup2); font-size: .88rem; font-weight: 600; }
+.agp-av-tel > span { flex: 1 1 180px; }
+.agp-av-tel > i { color: var(--agp-mut); font-size: 1.1rem; }
+.agp-av-tel.is-ok > i { color: var(--agp-ok); }
+.agp-av-tono { width: 100%; margin-top: 10px; }
+
+/* El tono de AIFA en el iPhone (js/tono-iphone.js) */
+.tono-ip { position: fixed; inset: 0; z-index: 2900; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 23, 42, .55); }
+.tono-ip-caja { width: 100%; max-height: 92vh; overflow: auto; border-radius: 20px 20px 0 0; background: #fff; color: #14283c; font-size: .93rem; line-height: 1.45; }
+.tono-ip-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 20px; background: linear-gradient(115deg, #0b1b33, #11365a 55%, #0f766e); color: #fff; }
+.tono-ip button { min-height: 42px; border: 1px solid #dfe6ee; border-radius: 11px; background: #fff; color: #14283c; font: inherit; font-weight: 700; cursor: pointer; }
+.tono-ip .tono-ip-h button { width: 38px; min-height: 38px; border: 0; background: transparent; color: #fff; }
+.tono-ip button:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+.tono-ip-c { padding: 16px 20px 24px; }
+.tono-ip-c > p { margin: 0 0 14px; }
+.tono-ip-b { display: flex; gap: 8px; }
+.tono-ip-b button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; }
+.tono-ip .es-pri { border-color: transparent; background: linear-gradient(135deg, #0f766e, #0d9488); color: #fff; }
+.tono-ip ol { display: flex; flex-direction: column; gap: 12px; margin: 18px 0; padding: 0; list-style: none; }
+.tono-ip li { display: flex; gap: 12px; }
+.tono-ip li > span { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: 50%; background: #12304f; color: #fff; font-size: .82rem; font-weight: 800; }
+.tono-ip li p { margin: 2px 0 0; }
+.tono-ip small { color: #5d7086; }
+.tono-ip-c > .tono-ip-n { margin: 0; padding: 10px 13px; border-radius: 11px; background: #f2f6fa; color: #5d7086; font-size: .84rem; }
+.tono-ip-n i { margin-right: 6px; }
+body.dark-mode .tono-ip-caja { background: #131d2e; color: #e6edf5; }
+body.dark-mode .tono-ip button { border-color: #2c3a4f; background: #1a2a3f; color: #e6edf5; }
+body.dark-mode .tono-ip .tono-ip-h button { background: transparent; }
+body.dark-mode .tono-ip .es-pri { background: linear-gradient(135deg, #0f766e, #0d9488); }
+body.dark-mode .tono-ip-c > .tono-ip-n { background: #1a2a3f; color: #9aacc0; }
+body.dark-mode .tono-ip small { color: #9aacc0; }
+@media (min-width: 700px) { .tono-ip { align-items: center; } .tono-ip-caja { max-width: 500px; border-radius: 20px; } }
+
 /* La lista bonita de la plataforma (js/combo-bonito.js), con los colores de aquí */
 .agp, .agp-modal { --cb-acento: #0f766e; --cb-acento-sombra: rgba(15, 118, 110, .18); --cb-hover: #0f766e; --cb-suave: #e6f6f4; --cb-borde: #dfe6ee; }
 body.dark-mode .agp, body.dark-mode .agp-modal { --cb-acento: #2dd4bf; --cb-suave: #17343a; }
@@ -520,7 +579,10 @@ body.dark-mode .agp-barra .agp-b-t > i { color: #0b1423; }
     .agp-captura { flex-wrap: wrap; margin-bottom: 10px; padding: 4px 8px 8px; }
     .agp #agp-captura { flex: 1 0 100%; padding: 0 6px; }
     .agp-captura .agp-hc { flex: 1 1 0; width: auto; }
-    .agp-captura .agp-fc { flex: 1.4 1 0; }
+    .agp-captura .agp-fc { flex: 1.5 1 0; }
+    .agp-captura .agp-fc button { padding: 0 8px; gap: 6px; }
+    .agp .agp-cb { padding: 0 11px; }
+    .agp .agp-cb:not(.is-on) span { display: none; }
     .agp-ed-cuando { grid-template-columns: 1fr; }
     .agp-seg { display: flex; width: 100%; }
     .agp-seg label { flex: 1; }

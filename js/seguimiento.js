@@ -1350,6 +1350,8 @@
                 'Bórralo, abre esta página en Chrome e instálala con «Instalar».</span></div>' + html;
             if (puedeInstalar) items = [{ valor: 'pasos', texto: 'Ver cómo instalarla bien', icono: 'download', color: '#d97706' }].concat(items);
         }
+        // En iPhone el sonido lo pone el teléfono: se explica cómo dejar ahí el de AIFA (js/tono-iphone.js).
+        if (enApp && esIOS() && window.AifaTonoIphone) items = items.concat({ valor: 'tonoiphone', texto: 'Ponerle el sonido de AIFA a mi iPhone', icono: 'music', color: '#0f766e' });
         items = items.concat({ valor: 'sonido', texto: sonidoActivo() ? 'Silenciar el tono dentro de la app' : 'Activar el tono dentro de la app', icono: sonidoActivo() ? 'volume-xmark' : 'volume-high' });
         abrirMenu(anchor, {
             titulo: 'Avisos al teléfono', ancho: 310,
@@ -1370,6 +1372,8 @@
                         cancelar: 'Ahora no', aceptar: 'Abrir ajustes',
                     });
                     if (r === 'si') app.ajustes('arranque');
+                } else if (v === 'tonoiphone') {
+                    window.AifaTonoIphone.abrir();
                 } else if (v === 'pantalla') {
                     await guiaEnPantalla();
                 } else if (v === 'sonido') {

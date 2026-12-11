@@ -149,7 +149,13 @@
         async function exigirSesion(c) {
             if (!c.auth || typeof c.auth.getSession !== 'function') return;
             const { data } = await c.auth.getSession();
-            if (!data || !data.session) throw new Error('Sin sesión iniciada.');
+            if (!data || !data.session) {
+                // Marcado para que quien llama no lo pinte de rojo: antes de iniciar
+                // sesión es lo esperado, y al entrar se vuelve a pedir.
+                const e = new Error('Sin sesión iniciada.');
+                e.sinSesion = true;
+                throw e;
+            }
         }
 
         function cacheado(clave, fn) {

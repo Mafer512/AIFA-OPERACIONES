@@ -37,7 +37,8 @@ import java.util.concurrent.Executors;
  *
  * Con la pantalla apagada lo despierta una alarma del sistema y suelta el procesador en
  * segundos. NO se debe mantener despierto: Huawei cierra a la fuerza las apps que lo
- * hacen más de una hora (dontkillmyapp.com/huawei).
+ * hacen más de una hora (dontkillmyapp.com/huawei). En Huawei y Honor la alarma es la del
+ * reloj despertador: la otra la retrasan con el teléfono bloqueado.
  */
 public class AvisosService extends Service {
     private static final String TAG = "AifaAvisos";
@@ -48,7 +49,7 @@ public class AvisosService extends Service {
     private static volatile long ultimoIntento;
     private static volatile boolean enFila;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final Runnable ciclo = () -> revisar(this, null);
+    private final Runnable ciclo = () -> revisar(this, "reloj", null);
     private ConnectivityManager.NetworkCallback red;
     private BroadcastReceiver pantalla;
     private static volatile AvisosService vivo;
@@ -56,7 +57,7 @@ public class AvisosService extends Service {
     static void iniciar(Context c) {
         if (!new Guardado(c).activo()) return;
         vigilar(c);
-        if (vivo != null) { revisar(c, null); return; }
+        if (vivo != null) { revisar(c, "app", null); return; }
         try {
             Intent i = new Intent(c, AvisosService.class);
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
@@ -83,9 +84,16 @@ public class AvisosService extends Service {
         long cuando = SystemClock.elapsedRealtime() + ms + (encendida(c) ? 20_000 : 0);
         PendingIntent p = despertar(c, 8, REVISAR);
         try {
-            if (Build.VERSION.SDK_INT >= 31 && !alarma(c).canScheduleExactAlarms()) alarma(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, cuando, p);
+            if (despertador() && !encendida(c) && (Build.VERSION.SDK_INT < 31 || alarma(c).canScheduleExactAlarms()))
+                alarma(c).setAlarmClock(new AlarmManager.AlarmClockInfo(System.currentTimeMillis() + ms, Avisos.abrir(c, null, 2)), p);
+            else if (Build.VERSION.SDK_INT >= 31 && !alarma(c).canScheduleExactAlarms()) alarma(c).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, cuando, p);
             else alarma(c).setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, cuando, p);
         } catch (Exception e) { Log.w(TAG, "Sin alarma: " + e.getMessage()); }
+    }
+    /** Marcas que retrasan las alarmas normales con el teléfono bloqueado. */
+    static boolean despertador() {
+        String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        return m.contains("huawei") || m.contains("honor");
     }
     private static PowerManager energia(Context c) { return (PowerManager) c.getSystemService(POWER_SERVICE); }
     static boolean encendida(Context c) { return energia(c).isInteractive(); }
@@ -101,7 +109,12 @@ public class AvisosService extends Service {
         };
         try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(red); } catch (Exception e) { red = null; }
         pantalla = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { fallas = 0; revisar(c, null); }
+            @Override public void onReceive(Context c, Intent i) {
+                fallas = 0;
+                // Aunque se haya revisado hace un instante: desde ya, con la alarma para teléfono bloqueado.
+                if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) programar(c, APAGADA);
+                revisar(c, Intent.ACTION_SCREEN_OFF.equals(i.getAction()) ? "se apagó" : Intent.ACTION_USER_PRESENT.equals(i.getAction()) ? "desbloqueo" : "se encendió", null);
+            }
         };
         IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_PRESENT);
@@ -110,7 +123,7 @@ public class AvisosService extends Service {
     }
     @Override public int onStartCommand(Intent i, int banderas, int id) {
         if (!new Guardado(this).activo()) { stopSelf(); return START_NOT_STICKY; }
-        revisar(this, null);
+        revisar(this, "inicio", null);
         return START_STICKY;
     }
     @Override public void onDestroy() {
@@ -126,7 +139,7 @@ public class AvisosService extends Service {
      * Una revisión a la vez y nunca pegadas (5 s entre una y otra), venga de la alarma,
      * de la pantalla, de la red o del reloj. alTerminar siempre se llama.
      */
-    static synchronized void revisar(Context c0, Runnable alTerminar) {
+    static synchronized void revisar(Context c0, String motivo, Runnable alTerminar) {
         Context c = c0.getApplicationContext();
         Guardado g = new Guardado(c);
         long falta = ultimoIntento + 5000 - SystemClock.elapsedRealtime();
@@ -142,18 +155,25 @@ public class AvisosService extends Service {
         final WifiManager.WifiLock wf = wifi;
         UNO.execute(() -> {
             try {
-                ultimoIntento = SystemClock.elapsedRealtime();
+                long empezo = SystemClock.elapsedRealtime();
+                ultimoIntento = empezo;
                 boolean sigue = true;
+                String como = "ok";
                 try {
                     sigue = consultar(c, g);
                     fallas = 0;
                 } catch (Exception e) {
                     fallas = Math.min(fallas + 1, 6);
+                    como = "FALLA " + e.getClass().getSimpleName();
                     Log.w(TAG, "Sin respuesta (" + fallas + "): " + e);
                 }
+                g.anotar(motivo + (encendida(c) ? " · encendido" : " · bloqueado") + " · " + como + " en " + (SystemClock.elapsedRealtime() - empezo) / 1000.0 + " s");
+                if (fallas == 0 && vivo != null) Avisos.actualizarServicio(c);
                 if (!sigue) { Log.w(TAG, "La llave ya no sirve"); g.quitar(); detener(c); return; }
                 long normal = encendida(c) ? ENCENDIDA : APAGADA;
-                programar(c, fallas == 0 ? normal : Math.min(Math.max(normal, 30_000L * fallas), MAXIMO));
+                // Recién desbloqueado la red tarda en volver: se insiste a los 3, 6, 9 y 12 segundos.
+                if (fallas > 0 && fallas <= 4 && encendida(c)) { ultimoIntento = 0; programar(c, 3000L * fallas); }
+                else programar(c, fallas == 0 ? normal : Math.min(Math.max(normal, 30_000L * fallas), MAXIMO));
             } finally {
                 enFila = false;
                 if (wf != null && wf.isHeld()) wf.release();
@@ -169,8 +189,9 @@ public class AvisosService extends Service {
         if (g.desde() >= 0) cuerpo.put("p_desde", g.desde());
         HttpURLConnection x = (HttpURLConnection) new URL(g.url() + "/rest/v1/rpc/app_avisos").openConnection();
         try {
-            x.setConnectTimeout(15000);
-            x.setReadTimeout(20000);
+            boolean viendo = encendida(c);   // a la vista se prefiere insistir pronto que esperar
+            x.setConnectTimeout(viendo ? 6000 : 15000);
+            x.setReadTimeout(viendo ? 8000 : 20000);
             x.setRequestMethod("POST");
             x.setDoOutput(true);
             x.setRequestProperty("Content-Type", "application/json");

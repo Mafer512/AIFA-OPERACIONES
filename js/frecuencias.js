@@ -174,7 +174,7 @@
       const canvas = container.querySelector('canvas');
       const linksLayer = container.querySelector('.links-layer');
       const assetBase = window._pdfJsAssetBase || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-      const pdfDoc = await pdfjsLib.getDocument({
+      const pdfDoc = await pdfjsLib.getDocument({ isEvalSupported: false,
         url: src,
         cMapUrl: assetBase + 'cmaps/',
         cMapPacked: true,

@@ -94,7 +94,13 @@ beforeAll(async () => {
   });
   const cliente = {
     from: () => consulta,
-    rpc: () => consulta,
+    // Las fechas de corte siempre traen una fecha en producción; con [] la capa
+    // de totales (js/totales-service.js) se queja con razón y ensucia la prueba.
+    rpc: (nombre) => (/^fn_fecha_corte_/.test(String(nombre))
+      ? Object.assign(Promise.resolve({ data: '2025-01-31', error: null }), {
+        range: () => Promise.resolve({ data: '2025-01-31', error: null }),
+      })
+      : consulta),
     channel: () => ({
       on() { return this; },
       subscribe() { return this; },

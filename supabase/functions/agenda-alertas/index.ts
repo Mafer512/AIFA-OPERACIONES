@@ -10,6 +10,8 @@
 // «regresada» (db/seguimiento_notificaciones.sql), «incompleta» (db/seguimiento_incompleta.sql)
 // y «te toca una subtarea» (db/seguimiento_subtareas_responsables.sql) y las entregas de subtareas
 // (db/seguimiento_entrega_subtareas.sql), en la misma fila.
+// Los recordatorios del Calendario privado van aparte, en su propia fila que nadie puede leer
+// (db/calendario_avisos.sql).
 //
 // La llama el reloj de la base cada 10 minutos (db/agenda_alertas_push.sql) y la
 // app justo después de «Enviar alerta». Sólo manda lo que está en la fila de la
@@ -17,6 +19,7 @@
 //
 //   POST { modo: 'clave' }   → { clave }  la llave pública para suscribir teléfonos
 //   POST { modo: 'enviar' }  → { preparadas, enviadas, entregados, sin_dispositivo, fallidas }
+//   POST { modo: 'calendario' } → sólo los recordatorios del Calendario (su reloj de cada minuto)
 //
 // Secretos (Edge Functions → Secrets):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:…)
@@ -138,6 +141,47 @@ export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | nu
     };
 }
 
+/* Calendario privado: «empieza en 5 min». Sin título si la persona pidió ocultarlo. */
+type FilaCal = {
+    id: number; user_id: string; intentos: number; agenda_id: string; agenda: string | null; fecha: string; hora: string; hora_fin: string | null;
+    titulo: string | null; lugar: string | null; tipo: string | null; faltan: number;
+};
+
+/** «5 minutos», «1 hora», «2 h 30 min», «1 día». */
+export function enCuanto(min: number) {
+    if (min < 60) return min === 1 ? '1 minuto' : `${min} minutos`;
+    if (min < 1440) {
+        const h = Math.floor(min / 60), m = min % 60;
+        return m ? `${h} h ${m} min` : h === 1 ? '1 hora' : `${h} horas`;
+    }
+    const d = Math.round(min / 1440);
+    return d === 1 ? '1 día' : `${d} días`;
+}
+
+export function avisoCalendario(f: FilaCal) {
+    const nombre = (f.titulo || '').trim();
+    const faltan = Math.max(0, Number(f.faltan) || 0);
+    const hora = hhmm(f.hora);
+    const cuanto = faltan < 1 ? 'Empieza ahora' : `Empieza en ${enCuanto(faltan)}`;
+    const lineas = [`${cuanto} · ${faltan >= 720 ? fechaLarga(f.fecha) + ', ' : ''}${hora}${f.hora_fin ? ' a ' + hhmm(f.hora_fin) : ''}`];
+    if (f.lugar) lineas.push(`📍 ${f.lugar}`);
+    return {
+        v: 2,
+        tipo: 'cal_aviso',
+        titulo: `⏰ ${nombre || 'Tienes una actividad'}`,
+        cuerpo: lineas.join('\n'),
+        tag: `cal-${f.id}`,
+        insistente: true,
+        url: `?cal_fecha=${f.fecha}&cal_id=${f.agenda_id}#agenda-privada`,
+        accion: 'Ver mi calendario',
+        calendario: { fecha: f.fecha, id: f.agenda_id },
+        sesion: {
+            siglas: nombre || 'Calendario', nombre: nombre ? 'Calendario' : '', color: '#0f766e', fecha: f.fecha, hora, lugar: f.lugar || '',
+            etiqueta: faltan < 1 ? 'AHORA' : faltan < 60 ? `EN ${faltan} MIN` : 'RECORDATORIO', marca: 'AIFA · CALENDARIO',
+        },
+    };
+}
+
 type Fila = {
     id: number; user_id: string; tipo: string; mensaje: string | null; reunion_id: string | null;
     tarea_id?: string | null; datos?: DatosSeg | null; intentos?: number | null;
@@ -253,6 +297,43 @@ export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     };
 }
 
+/** Los recordatorios del Calendario que ya tocan. Si falta su script en la base, no hace nada. */
+async function enviarCalendario(sb: any) {
+    const res: Record<string, number> = { enviadas: 0, sin_dispositivo: 0, fallidas: 0 };
+    const { data, error } = await sb.rpc('agpriv_avisos_tomar', { p_limite: 200 });
+    if (error) {
+        if (!/agpriv_avisos_tomar/.test(error.message || '')) console.error('[calendario]', error.message);
+        return res;
+    }
+    const filas = (data || []) as FilaCal[];
+    if (!filas.length) return res;
+    const { data: subs } = await sb.from('push_subscriptions').select('*').in('user_id', [...new Set(filas.map(f => f.user_id))]);
+    for (const f of filas) {
+        const todos = (subs || []).filter((s: any) => s.user_id === f.user_id);
+        // Si tiene la app instalada, sólo ahí: sale como de «AIFA Ops» y no se repite en el navegador.
+        const enApp = todos.filter((s: any) => s.en_app === true);
+        const suyos = enApp.length ? enApp : todos;
+        let ok = 0, pasajeros = 0;
+        const aviso = JSON.stringify(avisoCalendario(f));
+        await Promise.all(suyos.map(async (s: any) => {
+            try {
+                // Un recordatorio que llega tarde ya no sirve: caduca poco después de la hora.
+                await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, aviso,
+                    { TTL: Math.min(86400, Math.max(300, (Number(f.faltan) || 0) * 60 + 300)), urgency: 'high' });
+                ok++;
+            } catch (err: any) {
+                const code = err?.statusCode;
+                if (code === 404 || code === 410) await sb.from('push_subscriptions').delete().eq('id', s.id);
+                else if (!code || code === 429 || code >= 500) pasajeros++;
+            }
+        }));
+        const estado = ok ? 'enviada' : pasajeros ? (f.intentos < 5 ? 'pendiente' : 'fallida') : 'sin_dispositivo';
+        if (ok) res.enviadas++; else if (estado === 'sin_dispositivo') res.sin_dispositivo++; else res.fallidas++;
+        await sb.rpc('agpriv_avisos_cerrar', { p_id: f.id, p_estado: estado, p_entregados: ok });
+    }
+    return res;
+}
+
 Deno.serve(async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
     if (req.method !== 'POST') return json({ error: 'Usa POST' }, 405);
@@ -272,6 +353,10 @@ Deno.serve(async (req: Request) => {
     const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
         auth: { persistSession: false },
     });
+
+    // El Calendario nunca detiene a los demás avisos, ni al revés.
+    const calendario = await enviarCalendario(sb).catch(err => { console.error('[calendario]', err); return null; });
+    if (modo === 'calendario') return json({ calendario });
 
     try {
         const { data: preparadas, error: e1 } = await sb.rpc('agenda_alertas_preparar');

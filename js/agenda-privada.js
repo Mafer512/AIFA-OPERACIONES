@@ -10,7 +10,9 @@
    · En el inicio, quien tiene acceso ve lo de hoy y mañana en su propio renglón,
      abajo del de comités. Con el ojo se ocultan las tareas (al proyectar la
      pantalla, por ejemplo) y sólo queda cuántas son.
-   · Sin avisos al teléfono y sin tiempo real: se relee al entrar y cada minuto.
+   · Sin tiempo real: se relee al entrar y cada minuto.
+   · Recordatorios al teléfono sólo si la tarea lo pide, por su propia fila privada
+     (db/calendario_avisos.sql); cada quien puede ocultar el nombre de la tarea.
    ========================================================================== */
 (function () {
     'use strict';
@@ -82,7 +84,7 @@
     /* ---------- Estado (sólo en memoria) ---------- */
     const st = {
         listo: false, email: '', super: false, agendas: [], actual: null,
-        vista: 'dia', fecha: hoy(), tareas: [], atrasadas: [], rango: null, cargando: false, error: null, barra: null,
+        vista: 'dia', fecha: hoy(), tareas: [], atrasadas: [], rango: null, cargando: false, error: null, barra: null, avisoNuevo: null,
     };
     const agenda = () => st.agendas.find(a => a.id === st.actual) || null;
     const rol = () => (agenda() || {}).rol || null;
@@ -133,7 +135,7 @@
 
     /** Se borra todo lo de la cuenta anterior: memoria, pantalla, barra y menú. */
     function olvidar() {
-        Object.assign(st, { listo: false, email: '', super: false, agendas: [], actual: null, tareas: [], atrasadas: [], rango: null, error: null, barra: null });
+        Object.assign(st, { listo: false, email: '', super: false, agendas: [], actual: null, tareas: [], atrasadas: [], rango: null, error: null, barra: null, avisoNuevo: null });
         const raiz = $('agp-root');
         if (raiz) raiz.innerHTML = '';
         cerrarModal();
@@ -266,6 +268,7 @@
             '</div>' +
             (ag.rol ? '<div class="agp-resumen" id="agp-resumen"></div>' : '') +
             '<div class="agp-cab-acc">' +
+              (ag.rol ? '<button type="button" class="agp-btn agp-btn-ico" data-agp="avisos" title="Mis avisos" aria-label="Mis avisos"><i class="fas fa-bell" aria-hidden="true"></i></button>' : '') +
               (puedeAdministrar() ? '<button type="button" class="agp-btn" data-agp="acceso" title="Quién tiene acceso"><i class="fas fa-user-shield" aria-hidden="true"></i><span>Acceso</span></button>' : '') +
               (st.super ? '<button type="button" class="agp-btn" data-agp="nueva-agenda" title="Nuevo calendario"><i class="fas fa-plus" aria-hidden="true"></i><span>Nuevo calendario</span></button>' : '') +
             '</div>' +
@@ -337,6 +340,7 @@
             '<input id="agp-captura" type="text" maxlength="220" enterkeyhint="done" placeholder="Nueva tarea… Ej. 10:30 Junta con SENEAM" aria-label="Nueva tarea" title="Con la hora al principio («10:30 …», «9 a 11am …») queda en su horario. Con «!» al inicio, es importante.">' +
             htmlHora('agp-captura-hora', '', 'aria-label="Hora (opcional)"', 'Hora') +
             htmlFecha('agp-captura-dia', st.fecha) +
+            '<button type="button" class="agp-cb' + (st.avisoNuevo == null ? '' : ' is-on') + '" data-agp="aviso-nuevo" title="Avisarme antes" aria-label="Recordatorio: ' + esc(textoAviso(st.avisoNuevo)) + '"><i class="' + (st.avisoNuevo == null ? 'far' : 'fas') + ' fa-bell" aria-hidden="true"></i><span>' + (st.avisoNuevo == null ? 'Aviso' : esc(textoAviso(st.avisoNuevo))) + '</span></button>' +
             '<button type="submit" class="agp-btn agp-btn-pri"><i class="fas fa-plus" aria-hidden="true"></i><span>Agregar</span></button>' +
             '</form>';
     }
@@ -366,7 +370,7 @@
         const o = opc || {};
         const ed = puedeCapturar();
         const hecha = t.estado === 'hecha', cancelada = t.estado === 'cancelada';
-        const meta = [o.fecha ? ['fa-calendar', fechaCorta(t.fecha)] : null, t.lugar ? ['fa-location-dot', t.lugar] : null, t.notas ? ['fa-note-sticky', t.notas] : null].filter(Boolean);
+        const meta = [o.fecha ? ['fa-calendar', fechaCorta(t.fecha)] : null, t.avisar_min != null && t.hora && t.estado === 'pendiente' ? ['fa-bell', textoAviso(t.avisar_min) + (t.avisar_min ? ' antes' : '')] : null, t.lugar ? ['fa-location-dot', t.lugar] : null, t.notas ? ['fa-note-sticky', t.notas] : null].filter(Boolean);
         const tipo = TIPOS[tipoDe(t)];
         return '<article class="agp-t ' + claseT(t) + '" data-id="' + esc(t.id) + '">' +
             '<button type="button" class="agp-t-cuerpo" data-agp="editar">' +
@@ -474,12 +478,29 @@
        ========================================================================== */
     const buscarT = id => st.tareas.find(t => t.id === id) || st.atrasadas.find(t => t.id === id) || null;
 
+    /** Columnas que la base todavía no tiene (falta correr un script): se guarda lo demás. */
+    const NUEVAS = { tipo: 'el tipo', avisar_min: 'el aviso' };
+    async function guardarSinFaltantes(datos, guardar) {
+        let d = datos, r = await guardar(d);
+        const sin = [];
+        for (let i = 0; i < 2 && r.error; i++) {
+            const k = Object.keys(NUEVAS).find(x => x in d && new RegExp('\\b' + x + '\\b').test(errTxt(r.error)) && /column|schema/i.test(errTxt(r.error)));
+            if (!k) break;
+            d = Object.assign({}, d);
+            delete d[k];
+            sin.push(NUEVAS[k]);
+            r = await guardar(d);
+        }
+        return Object.assign({}, r, { faltante: !r.error && sin.length ? 'Se guardó, menos ' + sin.join(' y ') + ': falta actualizar la base de datos.' : null });
+    }
+
     async function crear(datos) {
         const ag = agenda();
         if (!ag || !puedeCapturar()) return false;
         const c = await sb();
-        const { error } = await c.from('agpriv_tareas').insert(Object.assign({ agenda_id: ag.id }, datos)).select().single();
+        const { error, faltante } = await guardarSinFaltantes(datos, d => c.from('agpriv_tareas').insert(Object.assign({ agenda_id: ag.id }, d)).select().single());
         if (error) { toast('No se guardó: ' + errTxt(error), 'error'); return false; }
+        if (faltante) toast(faltante, 'error');
         await cargar(true);
         refrescarBarra();
         return true;
@@ -492,15 +513,8 @@
         const antes = t ? Object.assign({}, t) : null;
         if (t) { copias.forEach(x => Object.assign(x, patch)); st.conserva = true; pintar(); }
         const c = await sb();
-        const guardar = p => c.from('agpriv_tareas').update(p).eq('id', id).select().maybeSingle();
-        let { data, error } = await guardar(patch);
-        // La base todavía no tiene la columna «tipo» (falta correr el script): lo demás sí se guarda.
-        if (error && 'tipo' in patch && /\btipo\b/.test(errTxt(error))) {
-            const sin = Object.assign({}, patch);
-            delete sin.tipo;
-            ({ data, error } = await guardar(sin));
-            if (!error) aviso = 'Guardado, menos el tipo: falta actualizar la base de datos.';
-        }
+        const { data, error, faltante } = await guardarSinFaltantes(patch, p => c.from('agpriv_tareas').update(p).eq('id', id).select().maybeSingle());
+        if (faltante) aviso = faltante;
         if (error || !data) {
             if (antes) copias.forEach(x => Object.assign(x, antes));
             pintar();
@@ -535,10 +549,13 @@
             datos.hora = ch.value;
         }
         const dia = ($('agp-captura-dia') && $('agp-captura-dia').value) || st.fecha;
+        const problema = problemaAviso(st.avisoNuevo, dia, datos.hora);
+        if (st.avisoNuevo != null) datos.avisar_min = st.avisoNuevo;
         i.disabled = true;
         const ok = await crear(Object.assign(datos, { fecha: dia }));
         const i2 = $('agp-captura');
         if (i2) { i2.disabled = false; if (ok) { i2.value = ''; if ($('agp-captura-hora')) $('agp-captura-hora').value = ''; } i2.focus(); }
+        if (ok && problema) toast(problema, 'info');
         if (ok && dia !== st.fecha && st.vista === 'dia') toast('Quedó para el ' + fechaLarga(dia) + '.', 'ok');
     }
 
@@ -713,6 +730,125 @@
     /** Los selectores que quedan (calendario, papel) con la lista bonita de la plataforma. */
     const embellecer = raiz => { if (raiz && window.ComboBonito) raiz.querySelectorAll('select').forEach(s => window.ComboBonito.mejorar(s)); };
 
+    /* ---------- Recordatorio: cuántos minutos antes (null = sin aviso) ---------- */
+    const AVISOS = [[null, 'Sin aviso'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [30, '30 min'], [60, '1 hora'], [1440, '1 día']];
+    const UNIDADES = { min: [1, 'minutos'], h: [60, 'horas'], d: [1440, 'días'] };
+    const AVISO_MAX = 10080;   // 7 días: lo mismo que acepta la base
+    function textoAviso(n) {
+        if (n == null) return 'Sin aviso';
+        if (n === 0) return 'A la hora';
+        if (n % 1440 === 0) return n / 1440 + (n === 1440 ? ' día' : ' días');
+        if (n % 60 === 0) return n / 60 + (n === 60 ? ' hora' : ' horas');
+        return n > 60 ? Math.floor(n / 60) + ' h ' + n % 60 + ' min' : n + ' min';
+    }
+    /** Las opciones y, si se quiere otra, «Personalizado» con su número y su unidad. */
+    function htmlAviso(valor, dis) {
+        const v = valor == null ? null : Number(valor);
+        const propio = v != null && !AVISOS.some(([n]) => n === v);
+        const u = !v ? 'min' : v % 1440 === 0 ? 'd' : v % 60 === 0 ? 'h' : 'min';
+        return '<div class="agp-av" data-aviso><div class="agp-av-l" role="radiogroup" aria-label="Avisarme antes">' +
+            AVISOS.map(([n, t]) => '<label><input type="radio" name="aviso" value="' + (n == null ? '' : n) + '"' + (!propio && n === v ? ' checked' : '') + (dis || '') + '><span>' + t + '</span></label>').join('') +
+            '<label><input type="radio" name="aviso" value="otro"' + (propio ? ' checked' : '') + (dis || '') + '><span>Personalizado</span></label></div>' +
+            '<div class="agp-av-p"' + (propio ? '' : ' hidden') + '><input type="number" inputmode="numeric" min="0" max="999" value="' + (propio ? v / UNIDADES[u][0] : 20) + '" aria-label="Cuánto antes"' + (dis || '') + '>' +
+              '<div class="agp-seg" role="radiogroup" aria-label="Unidad">' + Object.keys(UNIDADES).map(k => '<label><input type="radio" name="aviso-u" value="' + k + '"' + (k === u ? ' checked' : '') + (dis || '') + '><span>' + UNIDADES[k][1] + '</span></label>').join('') + '</div><em>antes</em></div>' +
+            '</div>';
+    }
+    /** Lo elegido, en minutos; null sin aviso; NaN si lo personalizado no es válido. */
+    function leerAviso(raiz) {
+        const caja = raiz.querySelector('[data-aviso]');
+        const m = caja && caja.querySelector('[name="aviso"]:checked');
+        if (!m || m.value === '') return null;
+        if (m.value !== 'otro') return Number(m.value);
+        const texto = caja.querySelector('input[type="number"]').value.trim();
+        const n = Number(texto) * UNIDADES[(caja.querySelector('[name="aviso-u"]:checked') || { value: 'min' }).value][0];
+        return texto !== '' && Number.isInteger(n) && n >= 0 && n <= AVISO_MAX ? n : NaN;
+    }
+    function conectarAviso(raiz) {
+        const caja = raiz.querySelector('[data-aviso]');
+        if (!caja) return;
+        caja.addEventListener('change', () => {
+            const otro = (caja.querySelector('[name="aviso"]:checked') || {}).value === 'otro';
+            const p = caja.querySelector('.agp-av-p');
+            if (otro && p.hidden) setTimeout(() => { const i = p.querySelector('input'); i.focus(); i.select(); }, 0);
+            p.hidden = !otro;
+        });
+    }
+    /** Por qué no llegaría (o null si todo bien). */
+    function problemaAviso(min, fecha, h) {
+        if (min == null) return null;
+        if (!h) return 'Ponle hora a la tarea para poder avisarte.';
+        const inicio = new Date(fecha + 'T' + h.slice(0, 5) + ':00');
+        if (inicio <= new Date()) return null;
+        return inicio - min * 60000 < Date.now() - 14 * 60000 ? 'Ese aviso ya no alcanza a salir: falta menos tiempo del que elegiste.' : null;
+    }
+    const AVISO_INVALIDO = 'El aviso puede ser de 0 minutos a 7 días antes.';
+
+    /** En la captura rápida: con cuánto tiempo se avisará de las que se agreguen. */
+    function elegirAvisoNuevo() {
+        const m = modal(
+            '<div class="agp-modal-h"><b><i class="fas fa-bell" aria-hidden="true"></i> Avisarme antes</b><button type="button" class="agp-ico" data-agm="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+            '<form class="agp-form agp-ed" id="agp-aviso-nuevo">' + htmlAviso(st.avisoNuevo) +
+              '<p class="agp-quien">Se usará en las tareas con hora que agregues ahora. En cada tarea lo puedes cambiar.</p>' +
+              '<div class="agp-modal-pie"><span></span><button type="button" class="agp-btn" data-agm="cerrar">Cancelar</button><button type="submit" class="agp-btn agp-btn-pri">Listo</button></div></form>');
+        conectarAviso(m);
+        m.querySelector('form').addEventListener('submit', e => {
+            e.preventDefault();
+            const v = leerAviso(e.target);
+            if (Number.isNaN(v)) { toast(AVISO_INVALIDO, 'error'); return; }
+            st.avisoNuevo = v;
+            st.conserva = true;
+            cerrarModal();
+            pintar();
+            const i = $('agp-captura');
+            if (i) i.focus();
+        });
+    }
+
+    /* ---------- Mis avisos: cada quien decide si los recibe en su teléfono ---------- */
+    async function misAvisos() {
+        const ag = agenda();
+        if (!ag || !ag.rol) return;
+        const c = await sb();
+        const { data: yo, error } = await c.from('agpriv_miembros').select('*').eq('agenda_id', ag.id).eq('email', st.email).maybeSingle();
+        const falta = error || !yo || !('avisos_titulo' in yo);
+        const P = window.AifaPush;
+        const est = P ? await P.estado().catch(() => 'inactivo') : 'sin_soporte';
+        const activo = est === 'activo';
+        const prende = falta ? false : yo.avisos == null ? ag.rol !== 'consulta' : yo.avisos;
+        const porque = { ios_instalar: 'En iPhone, primero agrega la app a la pantalla de inicio (Compartir → «Agregar a inicio») y ábrela desde ahí.', bloqueado: 'Las notificaciones están bloqueadas para esta app: permítelas en los ajustes del teléfono.', sin_soporte: 'Este navegador no puede recibir avisos.', local: 'Los avisos sólo funcionan en la página publicada.' }[est];
+        const sw = (n, t, d, on) => '<label class="agp-sw agp-sw-f"><span><b>' + t + '</b><small>' + d + '</small></span><input type="checkbox" role="switch" name="' + n + '"' + (on ? ' checked' : '') + '><i aria-hidden="true"></i></label>';
+        const m = modal(
+            '<div class="agp-modal-h"><b><i class="fas fa-bell" aria-hidden="true"></i> Mis avisos</b><button type="button" class="agp-ico" data-agm="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+            (falta ? '<p class="agp-nota"><i class="fas fa-triangle-exclamation"></i>Los recordatorios todavía no están listos: falta actualizar la base de datos (db/calendario_avisos.sql).</p>' :
+            '<p class="agp-nota">El tiempo se elige en cada tarea: 5 minutos, 1 hora o lo que quieras. Esto es sólo para ti.</p>' +
+            sw('avisos', 'Avisarme en mi teléfono', 'De las tareas que tengan recordatorio.', prende) +
+            sw('titulo', 'Mostrar el nombre de la tarea', 'Si lo apagas, el aviso sólo dice «Tienes una actividad» y la hora. Útil si otros ven tu pantalla bloqueada.', yo.avisos_titulo) +
+            '<div class="agp-av-tel' + (activo ? ' is-ok' : '') + '"><i class="fas ' + (activo ? 'fa-circle-check' : 'fa-mobile-screen') + '" aria-hidden="true"></i><span>' + (activo ? 'Este dispositivo ya recibe avisos.' : esc(porque || 'Este dispositivo todavía no recibe avisos.')) + '</span>' +
+              (activo ? '<button type="button" class="agp-btn agp-btn-sm" data-agm="probar">Mandarme una prueba</button>' : porque ? '' : '<button type="button" class="agp-btn agp-btn-pri agp-btn-sm" data-agm="activar">Activar aquí</button>') + '</div>') +
+            (window.AifaTonoIphone && window.AifaTonoIphone.esIOS() ? '<button type="button" class="agp-btn agp-av-tono" data-agm="tono"><i class="fas fa-music" aria-hidden="true"></i>Ponerle el sonido de AIFA a mi iPhone</button>' : ''));
+        m.addEventListener('change', async e => {
+            const s = e.target;
+            if (!s.matches('[role="switch"]')) return;
+            s.disabled = true;
+            const r = await c.rpc('agpriv_mis_avisos', { p_agenda: ag.id, p_avisos: s.name === 'avisos' ? s.checked : null, p_titulo: s.name === 'titulo' ? s.checked : null });
+            s.disabled = false;
+            if (r.error) { s.checked = !s.checked; toast('No se guardó: ' + errTxt(r.error), 'error'); }
+        });
+        m.addEventListener('click', async e => {
+            const b = e.target.closest('[data-agm]');
+            if (!b || b.disabled) return;
+            if (b.dataset.agm === 'tono') { window.AifaTonoIphone.abrir(); return; }
+            if (!['activar', 'probar'].includes(b.dataset.agm)) return;
+            b.disabled = true;
+            const r = b.dataset.agm === 'activar' ? await P.activar() : await P.probar();
+            b.disabled = false;
+            if (!r.ok) { toast((b.dataset.agm === 'activar' ? 'No se activaron: ' : 'La prueba no salió: ') + (r.error || r.motivo || 'permiso negado'), 'error'); return; }
+            if (b.dataset.agm === 'probar') { toast('Prueba enviada: debe llegarte en unos segundos.', 'ok'); return; }
+            toast('Listo: este dispositivo ya recibe tus avisos.', 'ok');
+            misAvisos();
+        });
+    }
+
     /* ==========================================================================
        Ventanas: editar una tarea, acceso, nueva agenda
        ========================================================================== */
@@ -745,6 +881,7 @@
               '<div class="agp-ed-cuando"><span class="agp-ed-l">Cuándo</span>' +
                 htmlFecha('agp-ed-fecha', t.fecha, 'name="fecha"' + dis) +
                 '<div class="agp-ed-horas">' + htmlHora('agp-ed-hora', hora(t.hora), 'name="hora" data-hasta="agp-ed-fin" aria-label="Empieza"' + dis, 'Sin hora') + '<em>a</em>' + htmlHora('agp-ed-fin', hora(t.hora_fin), 'name="hora_fin" data-desde="agp-ed-hora" aria-label="Termina"' + dis, 'Sin fin') + '</div></div>' +
+              '<div class="agp-ed-aviso"><span class="agp-ed-l"><i class="fas fa-bell" aria-hidden="true"></i> Avisarme antes</span>' + htmlAviso(t.avisar_min, dis) + '</div>' +
               '<fieldset class="agp-f agp-f-full agp-tipos"><legend>Tipo</legend>' + Object.keys(TIPOS).map(k => '<label class="t-' + k + '"><input type="radio" name="tipo" value="' + k + '"' + (tipoDe(t) === k ? ' checked' : '') + dis + '><span><i class="fas ' + TIPOS[k][1] + '" aria-hidden="true"></i>' + TIPOS[k][0] + '</span></label>').join('') + '</fieldset>' +
               '<label class="agp-ed-c"><i class="fas fa-location-dot" aria-hidden="true"></i><input name="lugar" maxlength="200" value="' + esc(t.lugar || '') + '"' + dis + ' aria-label="Dónde" placeholder="Agregar lugar"></label>' +
               '<label class="agp-ed-c is-notas"><i class="fas fa-align-left" aria-hidden="true"></i><textarea name="notas" rows="2" maxlength="2000"' + dis + ' aria-label="Notas" placeholder="Agregar notas">' + esc(t.notas || '') + '</textarea></label>' +
@@ -757,11 +894,14 @@
         const crecer = () => { notas.style.height = 'auto'; notas.style.height = Math.min(240, notas.scrollHeight + 2) + 'px'; };
         notas.addEventListener('input', crecer);
         crecer();
+        conectarAviso(m);
         if (!ed) return;
         m.querySelector('#agp-ed').addEventListener('submit', async e => {
             e.preventDefault();
             const f = e.target.elements;
             if (![f.hora, f.hora_fin].every(c => ponHora(c, c.value))) { toast('Esa hora no es válida. Ej. 10:30', 'error'); return; }
+            const antesDe = leerAviso(e.target);
+            if (Number.isNaN(antesDe)) { toast(AVISO_INVALIDO, 'error'); return; }
             const patch = {
                 titulo: f.titulo.value.trim(), fecha: f.fecha.value, hora: f.hora.value || null, hora_fin: f.hora.value && f.hora_fin.value ? f.hora_fin.value : null,
                 lugar: f.lugar.value.trim() || null, notas: f.notas.value.trim() || null, prioridad: f.alta.checked ? 'alta' : 'normal', estado: f.estado.value,
@@ -769,10 +909,13 @@
             // El tipo sólo se guarda si la persona lo cambió; si no, se sigue deduciendo de lo escrito.
             const tipo = (e.target.querySelector('[name="tipo"]:checked') || {}).value;
             if (tipo && tipo !== tipoDe(t)) patch.tipo = tipo;
+            if (antesDe !== (t.avisar_min == null ? null : t.avisar_min)) patch.avisar_min = antesDe;
+            const problema = problemaAviso(antesDe, patch.fecha, patch.hora);
             if (!patch.titulo || !patch.fecha) return;
             if (patch.hora_fin && patch.hora_fin < patch.hora) { toast('La hora de fin no puede ser antes del inicio.', 'error'); return; }
             cerrarModal();
-            await cambiar(id, patch, 'Guardado.');
+            const ok = await cambiar(id, patch, 'Guardado.');
+            if (ok && problema && patch.estado === 'pendiente') toast(problema, 'info');
         });
         m.querySelector('[data-agm="borrar"]').addEventListener('click', async ev => {
             const b = ev.currentTarget;
@@ -1110,6 +1253,8 @@
                 case 'acceso': return abrirAcceso();
                 case 'nueva-agenda': return nuevaAgenda();
                 case 'renombrar': return renombrar();
+                case 'avisos': return misAvisos();
+                case 'aviso-nuevo': return elegirAvisoNuevo();
                 default:
             }
         });
@@ -1173,6 +1318,34 @@
         let tAncho = 0;
         window.addEventListener('resize', () => { clearTimeout(tAncho); tAncho = setTimeout(() => { if (st.barra) pintarBarra(); }, 180); });
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.listo) { refrescarBarra(); if (seccionActiva()) cargar(true); } });
+    }
+
+    /* Al tocar un recordatorio: abre el Calendario en ese día. */
+    function abrirDesdeAviso(fecha, id) {
+        const t0 = Date.now();
+        const ir = () => {
+            const m = $('main-app');
+            if (!st.listo || (m && m.classList.contains('hidden'))) { if (Date.now() - t0 < 60000 && !st.detenido) setTimeout(ir, 500); return; }
+            if (id && st.agendas.some(a => a.id === id && a.rol)) st.actual = id;
+            abrirModulo(deISO(fecha) ? fecha : hoy());
+        };
+        ir();
+    }
+    (function desdeLaURL() {
+        try {
+            const u = new URL(location.href), f = u.searchParams.get('cal_fecha'), id = u.searchParams.get('cal_id');
+            if (!f) return;
+            u.searchParams.delete('cal_fecha');
+            u.searchParams.delete('cal_id');
+            history.replaceState(null, '', u.pathname + u.search + u.hash);
+            setTimeout(() => abrirDesdeAviso(f, id), 600);
+        } catch (_) { /* dirección rara: no se abre nada */ }
+    })();
+    if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+        navigator.serviceWorker.addEventListener('message', ev => {
+            const d = ev.data || {};
+            if (d.tipo === 'aifa-abrir-calendario' && d.calendario && !st.detenido) abrirDesdeAviso(d.calendario.fecha, d.calendario.id);
+        });
     }
 
     asegurarSeccion();

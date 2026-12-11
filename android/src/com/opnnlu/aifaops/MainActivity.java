@@ -76,11 +76,13 @@ public class MainActivity extends Activity {
         else if (b == null || web.restoreState(b) == null) web.loadUrl(destino(getIntent()));
         AvisosService.iniciar(this);
         buscarVersion();
+        if (getIntent().getBooleanExtra("diagnostico", false)) diagnostico();
     }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        if (i.getBooleanExtra("diagnostico", false)) { diagnostico(); return; }
         String t = i.getStringExtra("tarea");
         if (t == null || t.isEmpty()) return;
         cerrarVentana();
@@ -345,6 +347,20 @@ public class MainActivity extends Activity {
         else if (Build.VERSION.SDK_INT >= 26) i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
         try { if (i != null) { startActivity(i); return; } } catch (Exception e) { /* se abre la ficha de la app */ }
         try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, esta)); } catch (Exception e) { aviso("Ábrelo en Ajustes → Aplicaciones → AIFA Ops."); }
+    }
+    /** Qué ha hecho el teléfono con la app: se abre desde el aviso fijo y se puede compartir. No lleva la llave ni datos de tareas. */
+    private void diagnostico() {
+        String emui = "";
+        try { emui = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.build.version.emui"); } catch (Throwable e) { /* no es Huawei */ }
+        Guardado g = new Guardado(this);
+        android.app.AlarmManager a = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+        String t = "AIFA Ops " + version() + "\n" + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + (emui == null || emui.isEmpty() ? "" : " · " + emui) +
+                "\nAvisos activados: " + (g.activo() ? "sí" : "no") + " · permitidos: " + (Avisos.permitidos(this) ? "sí" : "no") +
+                "\nSin límite de batería: " + (sinLimiteDeBateria() ? "sí" : "NO") + " · alarmas exactas: " + (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms() ? "sí" : "NO") +
+                "\nMotor web: " + motorWeb() + "\n\nÚltimas revisiones:\n" + (g.bitacora().isEmpty() ? "ninguna" : g.bitacora());
+        new AlertDialog.Builder(this).setTitle("Diagnóstico de avisos").setMessage(t)
+                .setPositiveButton("Compartir", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Enviar diagnóstico")))
+                .setNegativeButton("Cerrar", null).show();
     }
     void imprimir() {
         WebView w = ventana != null ? ventana : web;

@@ -389,7 +389,7 @@
         if(!job){
             job=(async()=>{
                 if(!window.pdfjsLib?.getDocument)throw new Error('PDF.js no está disponible.');
-                const url=await signedUrl(doc),pdf=await window.pdfjsLib.getDocument({url}).promise;
+                const url=await signedUrl(doc),pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise;
                 try{
                     if(!pdf?.numPages)throw new Error('El PDF no contiene páginas legibles.');
                     const page=await pdf.getPage(1),base=page.getViewport({scale:1}),visual=thumbnailVisuals(bienId).find(el=>el.dataset.mbThumbnailDoc===doc.id),quality=Math.min(2,Math.max(1.5,window.devicePixelRatio||1)),targetWidth=Math.max(1,Math.round((visual?.clientWidth||560)*quality)),targetHeight=Math.max(1,Math.round((visual?.clientHeight||112)*quality)),cropLeft=base.width*THUMBNAIL_CROP.left,cropTop=base.height*THUMBNAIL_CROP.top,cropWidth=base.width*THUMBNAIL_CROP.width,cropHeight=base.height*THUMBNAIL_CROP.height,scale=Math.max(.1,Math.max(targetWidth/cropWidth,targetHeight/cropHeight)),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),context=canvas.getContext('2d'),offsetX=(targetWidth-cropWidth*scale)/2-cropLeft*scale,offsetY=(targetHeight-cropHeight*scale)/2-cropTop*scale;
@@ -552,7 +552,7 @@
         if(!window.pdfjsLib?.getDocument)throw new Error('No se puede validar el contenido del PDF porque PDF.js no está disponible.');
         let task=null,pdf=null;
         try{
-            task=window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true});
+            task=window.pdfjsLib.getDocument({ isEvalSupported: false, data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true});
             pdf=await task.promise;
             if(!pdf?.numPages)throw new Error('El documento no contiene páginas.');
             const page=await pdf.getPage(1),viewport=page?.getViewport?.({scale:1});
@@ -665,7 +665,7 @@
             const url=await signedUrl(doc),created=doc.created_at?new Date(doc.created_at).toLocaleString('es-MX'):'Sin fecha',openAction=`mueblesBienesModule.openViewer(event,'${doc.id}','${bienId}')`;
             let preview='<div class="mb-preview-frame d-flex align-items-center justify-content-center"><span class="spinner-border text-primary"></span></div>';
             if(window.pdfjsLib){
-                const pdf=await window.pdfjsLib.getDocument({url}).promise,page=await pdf.getPage(1),base=page.getViewport({scale:1}),scale=Math.min(1.4,400/base.width),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+                const pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise,page=await pdf.getPage(1),base=page.getViewport({scale:1}),scale=Math.min(1.4,400/base.width),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
                 canvas.width=viewport.width;canvas.height=viewport.height;await page.render({canvasContext:ctx,viewport}).promise;
                 preview=`<button type="button" class="mb-preview-frame mb-preview-open mb-doc-clickable text-center overflow-hidden border-0 p-0 w-100" aria-label="Abrir ${esc(doc.nombre_original)}" onclick="${openAction}"><img class="h-100 mw-100" alt="Primera página de ${esc(doc.nombre_original)}" src="${canvas.toDataURL('image/jpeg',.82)}"></button>`;
             }else{
@@ -681,7 +681,7 @@
     function closePreview(){cancelPreviewClose();state.previewRequest++;$('mb-doc-preview')?.classList.add('d-none');const frame=$('mb-preview-body')?.querySelector('iframe');if(frame)frame.src='about:blank';state.previewBienId=null;}
     async function loadViewerPdf(url){
         if(!window.pdfjsLib?.getDocument)throw new Error('El visor PDF no está disponible en este momento.');
-        const pdf=await window.pdfjsLib.getDocument({url}).promise;
+        const pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise;
         if(!pdf?.numPages){try{await pdf?.destroy?.();}catch(error){reportPdfCleanup('el PDF ilegible',error);}throw new Error('El archivo no contiene páginas PDF legibles.');}
         return pdf;
     }

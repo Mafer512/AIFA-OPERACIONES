@@ -7,6 +7,7 @@
  * BASE2026-0855 y BASE2026-0862 que ya están en la base: mismas cifras.
  */
 
+const fs = require('fs');
 const path = require('path');
 const XLSX = require('xlsx');
 const Layout = require('../js/aviacion-general/layout-fbo.js');
@@ -18,15 +19,19 @@ function hojasDelFixture() {
     return Layout.hojasDesdeLibro(libro, XLSX);
 }
 
-const HOJAS = hojasDelFixture();
-const RESULTADO = Layout.parsearLayout(HOJAS);
+// El Layout real trae datos de operación y no se sube al repositorio: en una
+// copia sin él, estas pruebas se saltan en vez de tumbar la suite entera.
+const HAY_FIXTURE = fs.existsSync(RUTA_FIXTURE);
+const describe = HAY_FIXTURE ? global.describe : global.describe.skip;
+const HOJAS = HAY_FIXTURE ? hojasDelFixture() : [{ nombre: 'Global', filas: [] }];
+const RESULTADO = HAY_FIXTURE ? Layout.parsearLayout(HOJAS) : { filas: [] };
 const porRegistro = (registro, resultado = RESULTADO) => resultado.filas.find((f) => f.registro === registro);
 
 // ── Utilidades para armar archivos sintéticos con los encabezados reales ────
 const GLOBAL = HOJAS.find((h) => h.nombre === 'Global');
 const I_ENC = Layout.detectarFilaEncabezado(GLOBAL.filas);
 const ENCABEZADOS = GLOBAL.filas[I_ENC];
-const FILA_BASE = GLOBAL.filas.find((f) => f && f[0] === 'AG-2026-000011');
+const FILA_BASE = GLOBAL.filas.find((f) => f && f[0] === 'AG-2026-000011') || [];
 
 /** Copia de la fila AG-2026-000011 con celdas cambiadas por título de columna. */
 function filaCon(cambios) {

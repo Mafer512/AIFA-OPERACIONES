@@ -162,9 +162,9 @@
     <!-- Signature Pad -->
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.1.7/dist/signature_pad.umd.min.js"></script>
     <!-- html2pdf: genera PDF desde HTML (incluye html2canvas + jsPDF) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.14.0/html2pdf.bundle.min.js"></script>
     <!-- jsPDF UMD independiente: expone window.jspdf.jsPDF (html2pdf.bundle NO lo expone globalmente) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js"></script>
     <!-- html2canvas independiente para captura de imagen de tarjeta de cumpleaños -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
@@ -6357,7 +6357,7 @@ FF
                 }
                 function cellTime(v){
                     if(!v) return null;
-                    if(v instanceof Date) return v.toTimeString().slice(0,5);
+                    if(v instanceof Date) return new Date(v.getTime()+1500).toTimeString().slice(0,5);
                     var s=String(v).trim();
                     if(/^\d{1,2}:\d{2}/.test(s)) return s.slice(0,5);
                     return null;
@@ -11382,6 +11382,9 @@ FF
                                                 <button type="button" class="cd-exec-btn primary" onclick="colabAbrirTabla()" title="Ver lista completa de colaboradores">
                                                     <i class="fas fa-table" aria-hidden="true"></i> Tabla completa
                                                 </button>
+                                                <button type="button" class="cd-exec-btn" style="--bc:#f0cf8a" onclick="colabAbrirOrganigrama()" title="Ver dónde trabaja cada quien y a cargo de quién">
+                                                    <i class="fas fa-sitemap" aria-hidden="true"></i> Organigrama
+                                                </button>
                                                 <button type="button" class="cd-exec-btn" style="--bc:#7dd3fc" onclick="vacCalAbrir()" title="Ver las vacaciones del personal">
                                                     <i class="fas fa-umbrella-beach" aria-hidden="true"></i> Vacaciones
                                                 </button>
@@ -11713,7 +11716,7 @@ FF
                                         <div class="colab-avatar-wrap" id="colab-avatar-wrap">
                                             <i class="fas fa-user colab-avatar-placeholder" id="colab-avatar-placeholder" aria-hidden="true"></i>
                                             <img id="colab-avatar-img" src="" alt="Foto del colaborador"
-                                                 style="display:none" onerror="colabAvatarFallback(this)">
+                                                 style="display:none" onerror="window.colabAvatarFallback && colabAvatarFallback(this)">
                                         </div>
                                         <div class="colab-header-info">
                                             <div class="colab-badge-numero">
@@ -13487,6 +13490,8 @@ FF
                     <script src="js/employee-photo-upload.js?v=20260804"></script>
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
+                    <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
+                    <script src="js/colab-organigrama.js?v=20261211m"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -13609,10 +13614,19 @@ FF
                                 throw new Error('No se pudo cargar la política de personal activo del directorio.');
                             }
 
+                            /* Se calcula una vez por carga: cada guardado que cambia filas ya lo
+                               pone en null. Antes se recalculaba en cada pintada (hasta diez veces
+                               al entrar a la sección) y eso se notaba con mil registros. */
+                            const hoy = new Date().toDateString();
+                            if (colabDirectoryUniverse && colabDirectoryUniverse._de === colabCache && colabDirectoryUniverse._dia === hoy) {
+                                return colabDirectoryUniverse;
+                            }
                             colabDirectoryUniverse = policy.buildUniverse(colabCache || [], {
                                 get: (record, field) => gc(record, field),
                                 today: new Date(),
                             });
+                            Object.defineProperty(colabDirectoryUniverse, '_de', { value: colabCache, enumerable: false });
+                            Object.defineProperty(colabDirectoryUniverse, '_dia', { value: hoy, enumerable: false });
                             return colabDirectoryUniverse;
                         }
 
@@ -14482,6 +14496,36 @@ FF
                                 }
                             })();
                             return colabLoadPromise;
+                        }
+
+                        /* Después de guardar a una persona basta con releer SU fila: volver a
+                           bajar el directorio entero (mil filas con todas sus columnas) era lo
+                           que hacía esperar varios segundos tras cada cambio. Si algo falla,
+                           se cae a la recarga completa de siempre. */
+                        async function colabRefrescarFila(numEmpl) {
+                            const num = String(numEmpl ?? '').trim();
+                            const numCol = colabCols?.num;
+                            const completa = async () => {
+                                colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null;
+                                return colabCargarTodos();
+                            };
+                            if (!num || !numCol || !colabLoaded || !Array.isArray(colabCache)) return completa();
+                            try {
+                                const sb = window.supabaseClient || await window.ensureSupabaseClient?.();
+                                if (!sb) return completa();
+                                const safeNumCol = /[\s.]/.test(numCol) ? `"${numCol}"` : numCol;
+                                const { data, error } = await sb.from('agenda_2026').select('*').eq(safeNumCol, num).limit(2);
+                                if (error || !Array.isArray(data) || data.length !== 1) return completa();
+                                const nueva = colabCache.slice();
+                                const i = nueva.findIndex(r => String(r?.[numCol] ?? '').trim() === num);
+                                if (i >= 0) nueva[i] = data[0]; else nueva.push(data[0]);
+                                colabCache = nueva;
+                                window.colabCache = colabCache;
+                                colabDirectoryUniverse = null;
+                                return colabCache;
+                            } catch (_) {
+                                return completa();
+                            }
                         }
 
                         /* -- Precarga en segundo plano cuando se entra a la sección -- */
@@ -15622,8 +15666,15 @@ FF
                                     old: c
                                 });
 
-                                // Invalidar caché
-                                colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null;
+                                // Quitar la fila de la memoria en vez de volver a bajar todo el directorio
+                                const numColBorrado = colabCols?.num;
+                                if (colabLoaded && Array.isArray(colabCache) && numColBorrado) {
+                                    colabCache = colabCache.filter(r => String(r?.[numColBorrado] ?? '').trim() !== String(numEmpl).trim());
+                                    window.colabCache = colabCache;
+                                    colabDirectoryUniverse = null;
+                                } else {
+                                    colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null;
+                                }
                                 colabCurrentRow = null;
 
                                 // Volver a la vista inicial y recargar dashboard
@@ -17620,17 +17671,14 @@ FF
                                     changes: cambios.map(ch => ({ campo: ch.campo, anterior: ch.valor_anterior, nuevo: ch.valor_nuevo }))
                                 });
 
-                                // Invalidar caché y recargar
-                                colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null;
-
                                 // Mostrar timestamp de último guardado
                                 const saveLabel = document.getElementById('colab-edit-last-save');
                                 if (saveLabel) saveLabel.textContent = `Guardado: ${new Date().toLocaleTimeString('es-MX')}`;
 
                                 bootstrap.Modal.getInstance(document.getElementById('colabEditModal'))?.hide();
 
-                                // Actualizar ficha
-                                const todos   = await colabCargarTodos();
+                                // Actualizar ficha: sólo se relee esta persona, no el directorio entero
+                                const todos   = await colabRefrescarFila(numEmpl);
                                 const updated = todos.find(r => String(gc(r, 'num') || '').trim() === numEmpl);
                                 if (updated) renderFicha(updated);
 
@@ -17889,13 +17937,10 @@ FF
                                     new: payload
                                 });
 
-                                // Invalidar caché
-                                colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null;
-
                                 bootstrap.Modal.getInstance(document.getElementById('colabNuevoModal'))?.hide();
 
-                                // Refrescar dashboard
-                                await colabCargarTodos();
+                                // Refrescar dashboard: se agrega sólo la fila nueva
+                                await colabRefrescarFila(numVal);
                                 colabRenderDashboard();
 
                                 // Mostrar la ficha del nuevo
@@ -18832,6 +18877,83 @@ FF
                             thCols.splice(gradoAcadIdx >= 0 ? gradoAcadIdx + 1 : 1, 0, conductaTh);
                             thead.innerHTML = `<tr>${thCols.join('')}</tr>`;
                         }
+
+                        /* -- Organigrama (js/colab-organigrama.js) --
+                           Reacomodar a alguien escribe sus columnas «… Comisionado», igual que la
+                           ficha: con su historial y releyendo que de verdad se haya guardado. */
+                        async function colabOrgCliente() {
+                            return window.supabaseClient
+                                || (typeof window.ensureSupabaseClient === 'function' ? await window.ensureSupabaseClient() : null);
+                        }
+
+                        async function colabOrgHistorial(numEmpl, cambios) {
+                            if (!cambios || !cambios.length) return;
+                            const sb = await colabOrgCliente();
+                            if (!sb) throw new Error('Supabase no disponible');
+                            const userObj = JSON.parse(sessionStorage.getItem('user') || '{}');
+                            const filas = cambios.map(ch => ({
+                                num_empleado:   numEmpl,
+                                campo:          ch.campo,
+                                valor_anterior: ch.valor_anterior == null ? null : String(ch.valor_anterior),
+                                valor_nuevo:    ch.valor_nuevo == null ? null : String(ch.valor_nuevo),
+                                usuario_id:     userObj.id || null,
+                                usuario_nombre: userObj.user_metadata?.full_name || userObj.email || 'Usuario',
+                                fecha:          new Date().toISOString(),
+                            }));
+                            const { error } = await sb.from('colab_historial').insert(filas);
+                            if (error) throw new Error('El cambio quedó, pero el historial falló: ' + error.message);
+                            window.logHistory?.('EDITAR', 'Colaboradores', numEmpl, {
+                                summary: `Organigrama: colaborador No. ${numEmpl}`,
+                                changes: cambios.map(ch => ({ campo: COLAB_FIELD_LABELS[ch.campo] || ch.campo, anterior: ch.valor_anterior, nuevo: ch.valor_nuevo }))
+                            });
+                        }
+
+                        async function colabOrgGuardar(numEmpl, cambios) {
+                            if (!colabEsEditor()) throw new Error(COLAB_EDIT_DENIED_MSG);
+                            const numCol = colabCols?.num;
+                            if (!numCol || !numEmpl) throw new Error('No se encontró el número de empleado.');
+                            const payload = {};
+                            cambios.forEach(ch => {
+                                const col = colabCols?.[ch.campo];
+                                if (col) payload[col] = ch.valor_nuevo;
+                            });
+                            if (!Object.keys(payload).length) return;
+                            const sb = await colabOrgCliente();
+                            if (!sb) throw new Error('Supabase no disponible');
+                            const safeNumCol = /[\s.]/.test(numCol) ? `"${numCol}"` : numCol;
+                            const { data, error } = await sb.from('agenda_2026').update(payload).eq(safeNumCol, numEmpl).select();
+                            if (error) throw error;
+                            // Un UPDATE que no pasa la política de RLS no falla: no cambia nada.
+                            if (!data || !data.length) throw new Error('La base no guardó el cambio: tu usuario no tiene permiso de escritura en Colaboradores.');
+                            // Se corrige la copia en memoria en vez de volver a bajar todo el
+                            // directorio: así el organigrama no se queda esperando.
+                            (colabCache || []).forEach(r => {
+                                if (String(r[numCol] ?? '').trim() === String(numEmpl)) Object.assign(r, payload);
+                            });
+                            colabDirectoryUniverse = null;
+                            await colabOrgHistorial(numEmpl, cambios);
+                        }
+
+                        window.colabAbrirOrganigrama = function() {
+                            if (!window.ColabOrganigrama) { alert('No se pudo cargar el organigrama. Recarga la página.'); return; }
+                            window.ColabOrganigrama.abrir({
+                                contenedor: document.getElementById('colaboradores-section'),
+                                cargar: async (forzar) => {
+                                    if (forzar) { colabCache = null; colabDirectoryUniverse = null; colabLoaded = false; colabLoadPromise = null; }
+                                    return colabCargarTodos();
+                                },
+                                get: (r, k) => gc(r, k),
+                                columna: k => colabCols?.[k] || null,
+                                policy: window.ColaboradoresDirectoryPolicy,
+                                puedeEditar: colabCanEdit(),
+                                cliente: colabOrgCliente,
+                                guardar: colabOrgGuardar,
+                                historial: colabOrgHistorial,
+                                fotoBase: EMPLOYEE_PHOTOS_BASE,
+                                fotoExts: EMPLOYEE_PHOTO_EXTS,
+                                verFicha: rec => colabTablaMostrarFicha(rec),
+                            });
+                        };
 
                         /** Abrir modal y cargar tabla */
                         window.colabAbrirTabla = async function() {
@@ -23972,7 +24094,17 @@ FF
                             initColabEvents();
                             colabActualizarBotonesAdmin();
                             // Re-evaluar botones cuando el login/rol cambie (auth es asíncrono)
-                            window.addEventListener('aifa:login', () => colabActualizarBotonesAdmin());
+                            window.addEventListener('aifa:login', () => {
+                                colabActualizarBotonesAdmin();
+                                /* La precarga del arranque suele correr antes de que haya sesión y
+                                   regresa vacía; al entrar el usuario se vuelve a intentar en un
+                                   momento libre para que la sección ya abra con los datos listos. */
+                                if (!colabLoaded) {
+                                    const precargar = () => colabCargarTodos().catch(() => {});
+                                    if (window.requestIdleCallback) window.requestIdleCallback(precargar, { timeout: 4000 });
+                                    else setTimeout(precargar, 1200);
+                                }
+                            });
                             // Arrancar dashboard si la sección ya es visible al cargar la página
                             const sec = document.getElementById('colaboradores-section');
                             if (sec && !sec.classList.contains('d-none') && getComputedStyle(sec).display !== 'none') {
@@ -42053,7 +42185,7 @@ FF
 
     <!-- SheetJS (XLSX) para exportar manifiestos a Excel en el cliente -->
     <!-- Cargar desde CDN; si no hay red, la exportación caerá a CSV automáticamente -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
     <!-- Fallbacks y manejador de errores de imágenes (se define antes de script.js) -->
     <script>
@@ -42188,7 +42320,7 @@ FF
     <script src="js/frecuencias_auto_int.js?v=2"></script>
     <script src="js/frecuencias_auto_cargo.js?v=2"></script>
     <script src="js/frecuencias_playas.js?v=1"></script>
-    <script src="js/session-timeout.js?v=1"></script>
+    <script src="js/session-timeout.js?v=20261211"></script>
     <script src="js/manifiestos.js"></script>
     <script src="js/manifiestos-maestra.js?v=20260914"></script>
     <script src="js/manifiestos-analisis.js?v=20261208-manifiestos"></script>
@@ -42211,9 +42343,10 @@ FF
     <link rel="stylesheet" href="modulo-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=22"></script>
-    <script src="js/seguimiento.js?v=58"></script>
-    <link rel="stylesheet" href="agenda-privada.css?v=9">
-    <script src="js/agenda-privada.js?v=9"></script>
+    <script src="js/seguimiento.js?v=59"></script>
+    <link rel="stylesheet" href="agenda-privada.css?v=10">
+    <script src="js/tono-iphone.js?v=1"></script>
+    <script src="js/agenda-privada.js?v=10"></script>
     <script src="js/email-analisis.js"></script>
     <script src="js/agenda.js?v=20261208-alertas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
@@ -42415,7 +42548,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261210-agpriv" defer></script>
+    <script src="script.js?v=20261211-anim" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

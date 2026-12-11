@@ -74,7 +74,7 @@ describe('modulo Muebles y Bienes', () => {
     expect(moduleSource).toContain("const MAX_PDF = 25 * 1024 * 1024");
     expect(moduleSource).toContain("mime!=='application/pdf'");
     expect(moduleSource).toContain("String.fromCharCode(...bytes)==='%PDF-'");
-    expect(moduleSource).toContain('window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true})');
+    expect(moduleSource).toContain('window.pdfjsLib.getDocument({ isEvalSupported: false, data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true})');
     expect(moduleSource).toContain('await verifyStoredPdf(sb,storagePath');
     expect(moduleSource).toContain('createSignedUrl');
     expect(moduleSource).toContain("'REEMPLAZAR_DOCUMENTO'");
@@ -91,7 +91,7 @@ describe('modulo Muebles y Bienes', () => {
     expect(moduleSource).toContain("createSignedUrl(doc.storage_path,300)");
     expect(moduleSource).toContain("select('bien_id,documento_id')");
     expect(moduleSource).toContain('async function loadDocuments(bienId)');
-    expect(moduleSource).toContain('window.pdfjsLib.getDocument({url})');
+    expect(moduleSource).toContain('window.pdfjsLib.getDocument({ isEvalSupported: false, url})');
     expect(moduleSource).toContain('state.viewerPages=pdf.numPages');
   });
 
