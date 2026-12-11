@@ -15487,6 +15487,8 @@ FF
                                 return;
                             }
 
+                            // La sugerencia que se toque abre a esa persona, no un texto que haya que volver a buscar.
+                            window._colabSugerencias = matches;
                             sugBox.innerHTML = matches.map((c, i) => {
                                 const cNum    = val(gc(c, 'num'));
                                 const cNombre = val(gc(c, 'nombre'));
@@ -15495,7 +15497,7 @@ FF
                                 const safeQ = encodeURIComponent(selQuery);
                                 return `<div class="colab-sug-item" role="option" tabindex="-1" data-idx="${i}"
                                       data-q="${safeQ}"
-                                      onclick="colabSeleccionarSugerencia(decodeURIComponent(this.getAttribute('data-q')))">
+                                      onclick="colabSeleccionarSugerencia(decodeURIComponent(this.getAttribute('data-q')), ${i})">
                                     <span class="colab-sug-num"># ${cNum || '—'}</span>
                                     <span class="colab-sug-name">${cNombre || '—'}</span>
                                     <span class="colab-sug-puesto">${cPuesto || ''}</span>
@@ -15516,18 +15518,29 @@ FF
                             if (nameInput) nameInput.setAttribute('aria-expanded', 'true');
                         }
 
-                        window.colabSeleccionarSugerencia = function(query) {
+                        window.colabSeleccionarSugerencia = async function(query, idx) {
                             const numInput  = document.getElementById('colab-num-input');
                             const nameInput = document.getElementById('colab-name-input');
                             const sugBox    = document.getElementById('colab-suggestions-list');
-                            // Si es número, ponerlo en el campo de número
-                            if (/^\d+$/.test(String(query))) {
-                                if (numInput) numInput.value = query;
+                            if (sugBox) { sugBox.classList.remove('visible'); sugBox.innerHTML = ''; }
+                            const elegida = Number.isInteger(idx) && window._colabSugerencias ? window._colabSugerencias[idx] : null;
+                            const q = String(query == null ? '' : query).trim();
+                            // Un número de empleado puede traer guion o letra («1525-3»): es número si
+                            // así está en el directorio, no sólo si son puros dígitos.
+                            let esNum = Boolean(elegida) && Boolean(String(gc(elegida, 'num') || '').trim());
+                            if (!elegida) {
+                                const todos = await colabCargarTodos();
+                                esNum = /^\d+$/.test(q) || todos.some(c => String(gc(c, 'num') || '').trim() === q);
+                            }
+                            const num = elegida ? String(gc(elegida, 'num') || '').trim() : q;
+                            if (esNum) {
+                                if (numInput) numInput.value = num;
                                 if (nameInput) nameInput.value = '';
                             } else {
-                                if (nameInput) nameInput.value = query;
+                                if (numInput) numInput.value = '';
+                                if (nameInput) nameInput.value = elegida ? String(gc(elegida, 'nombre') || '').trim() : q;
                             }
-                            if (sugBox) { sugBox.classList.remove('visible'); sugBox.innerHTML = ''; }
+                            if (elegida) { renderFicha(elegida); return; }
                             colabBuscar();
                         };
 
