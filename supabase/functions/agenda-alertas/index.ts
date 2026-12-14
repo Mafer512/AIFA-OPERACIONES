@@ -451,8 +451,9 @@ Deno.serve(async (req: Request) => {
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);
                 } catch (err: any) {
                     const code = err?.statusCode;
-                    // El teléfono ya no existe (desinstaló, borró datos o quitó el permiso).
-                    if (code === 404 || code === 410) await sb.from('push_subscriptions').delete().eq('id', s.id);
+                    // El teléfono ya no existe (desinstaló, borró datos o quitó el permiso), o se suscribió
+                    // con otra llave (403: nunca va a llegar; al volver a abrir la app se suscribe de nuevo).
+                    if (code === 404 || code === 410 || code === 403) await sb.from('push_subscriptions').delete().eq('id', s.id);
                     else if (!code || code === 429 || code >= 500) pasajeros++;
                     errores.push(code ? `${code}` : String(err?.message || err).slice(0, 80));
                 }

@@ -601,13 +601,21 @@
         document.head.insertAdjacentHTML('beforeend', `<style id="veh-docs-styles">
           /* ── Tabla ── */
           #veh-list-wrapper .card{border:1px solid #e3e9f1!important;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.12)!important}
-          #veh-list-wrapper .table-responsive{max-height:calc(100vh - 230px);overflow:auto}
+          #veh-list-wrapper .table-responsive{overflow-x:auto;overflow-y:hidden}
+          #veh-list-wrapper .card{overflow:visible!important}
           .veh-tabla{font-size:.84rem;color:#1e293b;border-collapse:separate;border-spacing:0}
+          table.veh-tabla.table{overflow:visible;border-radius:0}
           /* style.css le pone 40 px de alto a todo botón: aquí cada uno trae su medida. */
           .veh-tabla button,.veh-venc button,.veh-nudge button,#veh-avisos-body .veh-av-est button{min-height:0}
-          .veh-tabla thead th{position:sticky;top:0;z-index:2;background:#f6f8fb;color:#5b6b82;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
-            white-space:nowrap;padding:.75rem .6rem;border-bottom:1px solid #e3e9f1}
-          .veh-tabla thead th.veh-th-doc{background:#eef3f9;color:#12304f}
+          /* style.css pinta todo «.table thead th» casi blanco: aquí con más peso. */
+          table.veh-tabla.table > thead > tr > th{background:#12304f;color:#fff;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+            white-space:nowrap;padding:.8rem .6rem;border-bottom:2px solid #b7791f}
+          table.veh-tabla.table > thead > tr > th.veh-th-doc{background:#1b4670;color:#e6eef8}
+          table.veh-tabla.table > thead > tr > th.veh-fija{background:#0b1b33}
+          /* Encabezado que se queda arriba al bajar por la página (lo pone fijarEncabezado). */
+          .veh-thead-flota{position:fixed;top:0;z-index:1020;overflow:hidden;box-shadow:0 6px 14px -8px rgba(11,27,51,.55);border-radius:0 0 10px 10px;pointer-events:none}
+          .veh-thead-flota table{margin:0;table-layout:fixed}
+          .veh-thead-flota th.veh-fija{position:relative;z-index:2}
           .veh-tabla tbody td{padding:.7rem .6rem;border-bottom:1px solid #eef2f7;background:#fff;vertical-align:middle}
           .veh-tabla tbody tr.veh-fila{cursor:pointer;transition:background .12s}
           .veh-tabla tbody tr.veh-fila:hover td{background:#f5f9fd}
@@ -619,7 +627,7 @@
           .veh-v .veh-cod{padding:.22rem .4rem;font-size:.68rem}
           /* El vehículo se queda a la vista al recorrer la tabla a los lados. */
           .veh-tabla .veh-fija{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 #eef2f7,6px 0 12px -10px rgba(15,23,42,.35)}
-          .veh-tabla thead th.veh-fija{z-index:3}
+          .veh-tabla thead th.veh-fija{z-index:3;box-shadow:6px 0 12px -10px rgba(0,0,0,.6)}
           .veh-v small{display:block;color:#64748b;font-size:.74rem}
           .veh-placa{display:inline-block;font:700 .74rem/1 ui-monospace,'Roboto Mono',Consolas,monospace;letter-spacing:.06em;color:#0f172a;background:#fff;border:1.5px solid #cbd5e1;border-radius:5px;padding:.3rem .45rem;box-shadow:inset 0 -2px 0 #e2e8f0;white-space:nowrap}
           .veh-comb{display:inline-flex;align-items:center;gap:.25rem;white-space:nowrap}
@@ -1197,7 +1205,7 @@
         const el = document.getElementById('veh-pdf-modal');
         const modal = bootstrap.Modal.getOrCreateInstance(el);
         if (el.classList.contains('show')) return Promise.resolve();
-        const shown = new Promise(resolve => el.addEventListener('shown.bs.modal', () => requestAnimationFrame(resolve), { once: true }));
+        const shown = new Promise(resolve => el.addEventListener('shown.bs.modal', () => alSiguienteCuadro(resolve), { once: true }));
         modal.show();
         return shown;
     }
@@ -1324,7 +1332,7 @@
             document.getElementById('veh-pdf-loading')?.classList.add('d-none');
             updateViewerStatus();
             const stage = document.getElementById('veh-pdf-stage');
-            requestAnimationFrame(() => stage.scrollTo({ top: 0, left: Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2), behavior: 'auto' }));
+            alSiguienteCuadro(() => stage.scrollTo({ top: 0, left: Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2), behavior: 'auto' }));
         } catch (err) {
             if (err?.name === 'RenderingCancelledException' || request !== state.viewerRenderRequest) return;
             state.viewerRenderTask = null;
@@ -1546,9 +1554,77 @@
             if (gridWr) gridWr.classList.add('d-none');
             if (listWr) listWr.classList.remove('d-none');
             if (table) table.innerHTML = data.map(rowHTML).join('');
+            fijarEncabezado();
+            alSiguienteCuadro(() => moverEncabezado(true));
         }
 
         updateKPIs(state.all);
+    }
+
+    // ── Encabezado flotante: al bajar por la página, los títulos se quedan arriba ──
+    // (la tabla se recorre a los lados dentro de su caja, así que un «sticky» normal
+    // sólo funcionaría dentro de ella; esta copia sigue al de verdad).
+    const alSiguienteCuadro = fn => (window.requestAnimationFrame ? window.requestAnimationFrame(fn) : setTimeout(fn, 16));
+    let _flota = null;
+    function flotaDe() {
+        if (_flota && document.body.contains(_flota)) return _flota;
+        _flota = document.createElement('div');
+        _flota.id = 'veh-thead-flota';
+        _flota.className = 'veh-thead-flota';
+        _flota.setAttribute('aria-hidden', 'true');
+        _flota.hidden = true;
+        _flota.innerHTML = '<table class="table veh-tabla"><thead></thead></table>';
+        document.body.appendChild(_flota);
+        return _flota;
+    }
+    function moverEncabezado(reconstruir) {
+        const tabla = document.querySelector('#veh-list-wrapper .veh-tabla');
+        const caja = tabla && tabla.parentElement;
+        const thead = tabla && tabla.tHead;
+        const fl = flotaDe();
+        const lista = document.getElementById('veh-list-wrapper');
+        if (!thead || !lista || lista.classList.contains('d-none') || !tabla.offsetParent) { fl.hidden = true; return; }
+        const rT = thead.getBoundingClientRect();
+        const rTab = tabla.getBoundingClientRect();
+        const mostrar = rT.top < 0 && rTab.bottom > rT.height + 60 && rTab.width > 0;
+        if (!mostrar) { fl.hidden = true; return; }
+        const rCaja = caja.getBoundingClientRect();
+        if (reconstruir || fl.dataset.ancho !== String(Math.round(rTab.width)) || !fl.querySelector('th')) {
+            const copia = fl.querySelector('table');
+            copia.querySelector('thead').innerHTML = thead.innerHTML;
+            const orig = thead.querySelectorAll('th');
+            copia.querySelectorAll('th').forEach((th, i) => {
+                const w = orig[i] ? orig[i].getBoundingClientRect().width : 0;
+                th.style.width = th.style.minWidth = th.style.maxWidth = w + 'px';
+            });
+            copia.style.width = rTab.width + 'px';
+            fl.dataset.ancho = String(Math.round(rTab.width));
+        }
+        fl.style.left = rCaja.left + 'px';
+        fl.style.width = rCaja.width + 'px';
+        fl.hidden = false;
+        // Igual que la tabla de verdad: mismo corrimiento a los lados y la columna del vehículo en su lugar.
+        fl.querySelector('table').style.transform = `translateX(${rTab.left - rCaja.left}px)`;
+        const fija = fl.querySelector('th.veh-fija');
+        const origFija = thead.querySelector('th.veh-fija');
+        if (fija && origFija) {
+            fija.style.left = '0px';
+            fija.style.left = (origFija.getBoundingClientRect().left - fija.getBoundingClientRect().left) + 'px';
+        }
+    }
+    let _encabezadoListo = false;
+    function fijarEncabezado() {
+        if (_encabezadoListo) return;
+        _encabezadoListo = true;
+        let pendiente = false;
+        const pedir = () => { if (pendiente) return; pendiente = true; alSiguienteCuadro(() => { pendiente = false; moverEncabezado(false); }); };
+        document.addEventListener('scroll', pedir, true);       // la página o cualquier caja (también la de la tabla, a los lados)
+        // Al cambiar de sección (el menú cambia la clase «active»), que no se quede encima de otro módulo.
+        const sec = document.getElementById('coord-auditoria-section');
+        if (sec && window.MutationObserver) new MutationObserver(pedir).observe(sec, { attributes: true, attributeFilter: ['class', 'style'] });
+        const lista = document.getElementById('veh-list-wrapper');
+        if (lista && window.MutationObserver) new MutationObserver(pedir).observe(lista, { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', () => alSiguienteCuadro(() => moverEncabezado(true)));
     }
 
     // ── Filtrado ──────────────────────────────────────────────

@@ -1224,3 +1224,11 @@ describe('descargar (PDF, Word, PowerPoint) y moverse sin rueda', () => {
         expect(panel.scrollBy).toHaveBeenCalledWith({ top: 375, behavior: 'smooth' });
     });
 });
+
+test('tiempo real sin romper el guardado: agenda_2026 (sin llave primaria) lleva REPLICA IDENTITY FULL antes de publicarse', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'colab_organigrama.sql'), 'utf8');
+    const full = sql.indexOf("EXECUTE format('ALTER TABLE public.%I REPLICA IDENTITY FULL', t)");
+    const pub = sql.indexOf("EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t)");
+    expect(full).toBeGreaterThan(0);
+    expect(full).toBeLessThan(pub);
+});

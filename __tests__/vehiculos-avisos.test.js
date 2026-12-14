@@ -84,6 +84,10 @@ describe('la función agenda-alertas y el service worker', () => {
     expect(avisoVehiculos({ items: [], prueba: true }, 41, '2026-12-14').tag).toBe('veh-prueba-41');
   });
 
+  test('un equipo que rechaza los avisos con 403 (otra llave) se quita, como los que ya no existen', () => {
+    expect(leer('supabase/functions/agenda-alertas/index.ts')).toMatch(/code === 404 \|\| code === 410 \|\| code === 403\) await sb\.from\('push_subscriptions'\)\.delete\(\)/);
+  });
+
   test('sw.js: botón «Ver los vehículos» y, con la app abierta, va directo', () => {
     const sw = leer('sw.js');
     expect(sw).toMatch(/data\.tarea \|\| data\.calendario \|\| data\.vehiculos\) acciones\.push/);
@@ -152,6 +156,11 @@ describe('en el módulo', () => {
     expect(fila.querySelector('.veh-lapiz')).not.toBeNull();
     expect(fila.querySelector('.veh-pill.is-mal').textContent).toBe('Vence en 5 d');
     expect(p.doc.getElementById('veh-docs-styles').textContent).toMatch(/tr\.veh-fila:hover \.veh-lapiz/);
+    // Encabezado marino (con más peso que el casi blanco de style.css) que sigue arriba al bajar.
+    expect(p.doc.getElementById('veh-docs-styles').textContent).toContain('table.veh-tabla.table > thead > tr > th{background:#12304f');
+    await p.listo();
+    expect(p.doc.getElementById('veh-thead-flota')).not.toBeNull();
+    expect(p.doc.getElementById('veh-thead-flota').hidden).toBe(true);           // arriba de la tabla, no hace falta
   });
 
   test('próximos vencimientos: lo vencido o por vencer en 30 días, primero lo más urgente; sin los de baja', async () => {

@@ -115,6 +115,12 @@ DECLARE t text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN RETURN; END IF;
   FOREACH t IN ARRAY ARRAY['colab_organigrama_areas', 'colab_organigrama_titulares', 'agenda_2026'] LOOP
+    -- Una tabla sin llave primaria (agenda_2026) que publica cambios necesita «REPLICA IDENTITY
+    -- FULL»; sin eso Postgres rechaza todo UPDATE/DELETE («does not have a replica identity»).
+    IF to_regclass('public.' || t) IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM pg_index i WHERE i.indrelid = to_regclass('public.' || t) AND i.indisprimary) THEN
+      EXECUTE format('ALTER TABLE public.%I REPLICA IDENTITY FULL', t);
+    END IF;
     IF to_regclass('public.' || t) IS NOT NULL AND NOT EXISTS (
          SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN
       EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
