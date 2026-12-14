@@ -82,6 +82,11 @@ async function _agEnsureData(force) {
 
     _ag.comites   = rC.data  || [];
     _ag.reuniones = rR.data  || [];
+    // Las áreas que agenda quien entró (responsable o rol del área). Sin el SQL nuevo: como antes.
+    try {
+        const { data: mis, error: eMis } = await sb.rpc('agenda_mis_areas');
+        _ag.misAreas = eMis ? null : (Array.isArray(mis) ? mis : []);
+    } catch (_) { _ag.misAreas = null; }
     _ag.ready = true;
     console.log(`[Agenda] Loaded: ${_ag.comites.length} comités, ${_ag.reuniones.length} reuniones`);
 
@@ -263,8 +268,11 @@ function _agSesionesVisibles() {
 function _agChoquesDe(lista) {
     const ids = new Set();
     const act = lista.filter(r => r.hora_inicio && r.estatus !== 'Cancelada');
-    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++)
-        if (Math.abs(_agMin(act[i].hora_inicio) - _agMin(act[j].hora_inicio)) < 60) { ids.add(act[i].id); ids.add(act[j].id); }
+    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+        const [a1, a2] = _agRango(act[i]);
+        const [b1, b2] = _agRango(act[j]);
+        if (a1 < b2 && b1 < a2) { ids.add(act[i].id); ids.add(act[j].id); }
+    }
     return ids;
 }
 const _AG_ESTADO = {
@@ -348,6 +356,19 @@ function _agCss() {
     .ag2-ley-ayuda { margin-left:auto; border:0; background:none; color:var(--ag2-ac); font-weight:700; cursor:pointer; padding:0; }
     .ag2-ley-ayuda:hover { text-decoration:underline; }
     /* Choques: plegado */
+    .ag2-libre { margin:2px 2px 0 0; padding:2px 9px; font-size:.75rem; }
+    .ag2-resp-lista { display:grid; gap:8px; margin-top:14px; }
+    .ag2-resp-area { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--ag2-bd); border-radius:10px; }
+    .ag2-resp-area > b { font-size:.82rem; margin-right:6px; }
+    .ag2-resp-p { display:inline-flex; align-items:center; gap:4px; background:var(--ag2-sf2); border-radius:999px; padding:2px 4px 2px 10px; font-size:.78rem; }
+    .ag2-resp-p button { border:0; background:transparent; color:var(--ag2-fa); padding:0 4px; }
+    .ag2-resp-p button:hover { color:var(--ag2-da); }
+    .ag2-resp-nadie { color:var(--ag2-fa); font-size:.74rem; }
+    .ag2-plan { list-style:none; margin:0; padding:0; max-height:52vh; overflow:auto; }
+    .ag2-plan li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px dashed var(--ag2-bd); font-size:.82rem; }
+    .ag2-plan li small { display:block; color:var(--ag2-fa); font-size:.72rem; }
+    .ag2-plan li.ag2-plan-no small { color:var(--ag2-da); }
+    .ag2-plan li.ag2-plan-ya { opacity:.6; }
     .ag2-choques { margin-top:14px; border:1px solid var(--ag2-bd); border-radius:12px; background:var(--ag2-sf); }
     .ag2-choques > summary { list-style:none; cursor:pointer; padding:10px 14px; font-size:.82rem; font-weight:700; color:var(--ag2-da);
         display:flex; align-items:center; gap:8px; }
@@ -794,9 +815,8 @@ function _agFichaSesion(r, ex, puede) {
     const c = _agComite(r.comite_id);
     const admin = _agIsAdmin();
     const abierta = r.estatus === 'Programada' || r.estatus === 'Pospuesta';
-    const mismoDia = _ag.reuniones.filter(x => x.fecha_sesion === r.fecha_sesion && x.id !== r.id && x.estatus !== 'Cancelada');
-    const choca = r.estatus !== 'Cancelada' && r.hora_inicio
-        ? mismoDia.filter(x => x.hora_inicio && Math.abs(_agMin(x.hora_inicio) - _agMin(r.hora_inicio)) < 60) : [];
+    void admin;
+    const choca = r.estatus !== 'Cancelada' && r.hora_inicio ? _agChoquesCon(r.fecha_sesion, r.hora_inicio, r.comite_id, r.id, r.hora_fin) : [];
 
     const datos = [
         `<li><i class="far fa-calendar"></i><span><b class="ag2-cap d-inline-block">${_agEsc(_agFechaLarga(r.fecha_sesion))}</b>${r.hora_inicio ? ' · ' + _agHora(r.hora_inicio) + ' h' : ''}
@@ -826,7 +846,7 @@ function _agFichaSesion(r, ex, puede) {
 
     const acciones = [];
     if (puede && abierta) acciones.push(`<button type="button" class="ag2-b ag2-b-ok" data-acc="celebrada" onclick="_agCambiarEstatus('${r.id}','Celebrada')"><i class="fas fa-check"></i>Marcar como celebrada</button>`);
-    if (admin && r.estatus !== 'Celebrada') acciones.push(`<button type="button" class="ag2-b ag2-b-rep" data-acc="reagendar" onclick="agReagendar('${r.id}')"><i class="fas fa-rotate"></i>Reagendar</button>`);
+    if (puede && r.estatus !== 'Celebrada') acciones.push(`<button type="button" class="ag2-b ag2-b-rep" data-acc="reagendar" onclick="agReagendar('${r.id}')"><i class="fas fa-rotate"></i>Reagendar</button>`);
     if (puede && abierta) acciones.push(`<button type="button" class="ag2-b ag2-b-da" data-acc="cancelar" onclick="_agPedirCancelar('${r.id}')"><i class="fas fa-ban"></i>Cancelar sesión</button>`);
     if (puede && !abierta) acciones.push(`<button type="button" class="ag2-b" data-acc="reabrir" onclick="_agCambiarEstatus('${r.id}','Programada')"><i class="fas fa-rotate-left"></i>Volver a programada</button>`);
     if (puede) acciones.push(`<button type="button" class="ag2-b" data-acc="editar" onclick="_agCerrarModal(()=>agOpenEditSesion('${r.id}','${r.comite_id}'))"><i class="fas fa-pen"></i>Editar datos</button>`);
@@ -836,14 +856,12 @@ function _agFichaSesion(r, ex, puede) {
     if (admin && typeof agAlertaEnviar === 'function') acciones.push(`<button type="button" class="ag2-b" data-acc="alerta" onclick="_agCerrarModal(()=>agAlertaEnviar('${r.id}'))"><i class="fas fa-bell"></i>Enviar alerta al teléfono</button>`);
 
     return `<div class="ag2-m-body"><ul class="ag2-datos">${datos}</ul>
-            ${choca.length ? `<div class="ag2-aviso is-err"><i class="fas fa-triangle-exclamation"></i><span><b>Choque de horario</b> con
-                ${choca.map(x => _agEsc(_agEtiqueta(_agComite(x.comite_id))) + ' (' + _agHora(x.hora_inicio) + ' h)').join(', ')}.
-                ${admin ? 'Puedes reagendar una de las dos.' : 'Si hay que moverla, pídeselo a un administrador.'}</span></div>` : ''}
+            ${choca.length ? `<div class="ag2-aviso is-err"><i class="fas fa-triangle-exclamation"></i><span><b>Choque de horario</b> con ${_agTextoChoque(choca)}.
+                ${r.choque_autorizado ? `Lo autorizó un administrador: ${_agEsc(r.choque_autorizado)}.` : puede ? 'Reagenda una de las dos.' : 'Avísale al área responsable.'}</span></div>` : ''}
             ${expediente}
             ${temas}
             <div class="ag2-acc">${acciones.join('')}</div>
             <div id="ag2-confirmar"></div>
-            ${puede && !admin && r.estatus !== 'Celebrada' ? '<div class="ag2-aviso is-info" id="ag2-solo-admin"><i class="fas fa-circle-info"></i><span>¿Hay que cambiar la fecha u hora? Sólo un <b>administrador</b> puede reagendar una sesión.</span></div>' : ''}
         </div>`;
 }
 
@@ -968,6 +986,8 @@ const _agRepintarFicha = id => { if (_ag.fichaId === id && document.getElementBy
 /* ── Acta ─────────────────────────────────────────────────────────── */
 function _agFichaActa(r, ex, puede) {
     if (!ex) return _agCargando();
+    if (!puede && !_agIsAdmin()) return `<div class="ag2-m-body"><div class="ag2-aviso is-info" style="margin-top:0"><i class="fas fa-lock"></i><span>
+        Las actas sólo las ven los <b>administradores</b> y el <b>área del comité</b> (${_agEsc(_agAreaDe(r))}).</span></div></div>`;
     if (ex.sinActas) return `<div class="ag2-m-body"><div class="ag2-aviso is-warn" style="margin-top:0"><i class="fas fa-database"></i><span>
         El guardado de actas todavía no está activado en la base de datos. Un administrador debe correr <b>db/agenda_actas.sql</b> en Supabase.</span></div></div>`;
     const hoy = _agHoyISO();
@@ -1303,29 +1323,256 @@ async function _agCambiarEstatus(id, estatus, motivo) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   REAGENDAR — sólo administradores (la base también lo exige:
-   db/agenda_reagendar.sql)
+   REAGENDAR — el área responsable y los administradores. Con motivo y sin
+   chocar con otra sesión (la base también lo exige: db/agenda_areas_seguridad.sql)
 ═══════════════════════════════════════════════════════════════════ */
-function _agAvisoDia(fecha, hora, comiteId, excluirId) {
+/* ═══════════════════════════════════════════════════════════════════
+   CHOQUES DE HORARIO — una sesión dura lo que dura su comité (2 h si
+   no se dice) o hasta su hora de fin. Dos sesiones del mismo día no se
+   enciman. La base también lo revisa (db/agenda_areas_seguridad.sql):
+   sólo un administrador puede autorizar un choque, diciendo por qué.
+═══════════════════════════════════════════════════════════════════ */
+const _AG_DURACION = 120;
+function _agDuracion(c) { const d = Number(c && c.duracion_min); return d >= 15 ? d : _AG_DURACION; }
+function _agRango(r, hora) {
+    const ini = _agMin(hora || r.hora_inicio);
+    const fin = r.hora_fin && _agMin(r.hora_fin) > ini ? _agMin(r.hora_fin) : ini + _agDuracion(_agComite(r.comite_id));
+    return [ini, fin];
+}
+const _agHoraDeMin = m => _agPad(Math.floor(m / 60) % 24) + ':' + _agPad(m % 60);
+/** Integrantes normalizados de un comité («Lic. Juan Pérez — Presidente» → «juan perez»). */
+function _agPersonas(c) {
+    return [...new Set(String((c && c.integrantes) || '').split(/\s*[|\n]\s*/).map(x =>
+        _agNorm(x.split('—')[0].split(' - ')[0]).replace(/^(lic|ing|mtro|mtra|dr|dra|arq|cp|c\.p|gral|cap|tte|cor)\.?\s+/, '').trim())
+        .filter(n => n.length >= 5))];
+}
+function _agComunes(a, b) { const pa = _agPersonas(a); const pb = new Set(_agPersonas(b)); return pa.filter(x => pb.has(x)).length; }
+/** Sesiones de ese día que se enciman con la que empieza a «hora» (del comité dado). */
+function _agChoquesCon(fecha, hora, comiteId, excluirId, horaFin) {
+    if (!fecha || !hora) return [];
+    const c = _agComite(comiteId);
+    const ini = _agMin(hora);
+    const fin = horaFin && _agMin(horaFin) > ini ? _agMin(horaFin) : ini + _agDuracion(c);
+    return _ag.reuniones.filter(x => x.fecha_sesion === fecha && x.id !== excluirId && x.estatus !== 'Cancelada' && x.hora_inicio)
+        .filter(x => { const [i, f] = _agRango(x); return i < fin && f > ini; })
+        .map(x => ({ r: x, rango: _agRango(x), comunes: _agComunes(c, _agComite(x.comite_id)) }));
+}
+/** Horas libres de ese día (8:00 a 18:00, cada media hora) para la duración del comité. */
+function _agHorasLibres(fecha, comiteId, excluirId) {
+    const dur = _agDuracion(_agComite(comiteId));
+    const ocupado = _ag.reuniones.filter(x => x.fecha_sesion === fecha && x.id !== excluirId && x.estatus !== 'Cancelada' && x.hora_inicio).map(x => _agRango(x));
+    const libres = [];
+    for (let m = 8 * 60; m + dur <= 19 * 60; m += 30) if (!ocupado.some(([i, f]) => i < m + dur && f > m)) libres.push(_agHoraDeMin(m));
+    return libres;
+}
+function _agTextoChoque(ch) {
+    return ch.map(x => `<b>${_agEsc(_agEtiqueta(_agComite(x.r.comite_id)))}</b> (${_agHoraDeMin(x.rango[0])}–${_agHoraDeMin(x.rango[1])}${x.comunes ? `, ${x.comunes} ${x.comunes === 1 ? 'integrante' : 'integrantes'} en común` : ''})`).join(', ');
+}
+/**
+ * Aviso del día al elegir fecha y hora. Si choca: lo dice, propone horas libres
+ * (tocarlas pone la hora en el campo «horaInput») y, al administrador, le deja
+ * autorizar el choque escribiendo por qué.
+ */
+function _agAvisoDia(fecha, hora, comiteId, excluirId, horaInput) {
     if (!fecha) return '';
     const mismo = _ag.reuniones.filter(x => x.fecha_sesion === fecha && x.id !== excluirId && x.estatus !== 'Cancelada');
     if (mismo.some(x => x.comite_id === comiteId))
         return `<div class="ag2-aviso is-err"><i class="fas fa-circle-xmark"></i><span>Este comité <b>ya tiene una sesión</b> ese día. Elige otra fecha.</span></div>`;
     const dw = _agDeISO(fecha).getDay();
     const finde = dw === 0 || dw === 6 ? `<div class="ag2-aviso is-warn"><i class="fas fa-calendar-xmark"></i><span>Es <b>${_AG_DOW[dw]}</b>.</span></div>` : '';
-    if (!mismo.length) return finde + `<div class="ag2-aviso is-ok"><i class="fas fa-circle-check"></i><span>Ese día no hay otras sesiones.</span></div>`;
-    const ch = hora ? mismo.filter(x => x.hora_inicio && Math.abs(_agMin(x.hora_inicio) - _agMin(hora)) < 60) : [];
+    const sinHora = !hora ? `<div class="ag2-aviso is-warn"><i class="fas fa-clock"></i><span>Pon la <b>hora</b>: sin ella no se puede revisar que no choque con otra sesión.</span></div>` : '';
+    const ch = _agChoquesCon(fecha, hora, comiteId, excluirId);
+    if (ch.length) {
+        const libres = _agHorasLibres(fecha, comiteId, excluirId).slice(0, 8);
+        const dur = _agDuracion(_agComite(comiteId));
+        return finde + `<div class="ag2-aviso is-err" data-choque="1"><i class="fas fa-triangle-exclamation"></i><span><b>Choca</b> con ${_agTextoChoque(ch)}.
+            Una sesión de este comité dura ${dur >= 60 && dur % 60 === 0 ? dur / 60 + ' h' : dur + ' min'}.
+            ${libres.length && horaInput ? `<br>Horas libres ese día: ${libres.map(h => `<button type="button" class="ag2-chip ag2-libre" onclick="const i=document.getElementById('${horaInput}');i.value='${h}';i.dispatchEvent(new Event('change'))">${h}</button>`).join(' ')}`
+                : libres.length ? '' : '<br>Ese día ya no hay horario libre: elige otra fecha.'}</span></div>`
+            + (_agIsAdmin() ? `<div class="ag2-aviso is-warn"><i class="fas fa-user-shield"></i><span style="flex:1">Como administrador puedes <b>autorizar el choque</b>; queda registrado.
+                <input class="ag2-in" id="ag2-choque-motivo" maxlength="300" placeholder="¿Por qué se autoriza? (si lo dejas vacío, no se guarda)" style="margin-top:6px"></span></div>` : '');
+    }
+    if (!mismo.length) return finde + sinHora + `<div class="ag2-aviso is-ok"><i class="fas fa-circle-check"></i><span>Ese día no hay otras sesiones.</span></div>`;
     const txt = mismo.slice().sort((a, b) => (a.hora_inicio || '').localeCompare(b.hora_inicio || ''))
-        .map(x => `${_agEsc(_agEtiqueta(_agComite(x.comite_id)))}${x.hora_inicio ? ' ' + _agHora(x.hora_inicio) : ''}`).join(', ');
-    return finde + (ch.length
-        ? `<div class="ag2-aviso is-err"><i class="fas fa-triangle-exclamation"></i><span><b>Choque de horario</b> con ${ch.map(x => _agEsc(_agEtiqueta(_agComite(x.comite_id))) + ' (' + _agHora(x.hora_inicio) + ')').join(', ')}. Se puede guardar, pero conviene otra hora.</span></div>`
-        : `<div class="ag2-aviso is-info"><i class="fas fa-circle-info"></i><span>Ese día también: ${txt}.</span></div>`);
+        .map(x => `${_agEsc(_agEtiqueta(_agComite(x.comite_id)))}${x.hora_inicio ? ' ' + _agHoraDeMin(_agRango(x)[0]) + '–' + _agHoraDeMin(_agRango(x)[1]) : ''}`).join(', ');
+    return finde + sinHora + `<div class="ag2-aviso is-info"><i class="fas fa-circle-info"></i><span>Ese día también: ${txt}. No se enciman.</span></div>`;
+}
+/**
+ * ¿Se puede guardar? Devuelve { ok } o { ok:false, msg }, y en «autorizado» el motivo
+ * si un administrador autorizó el choque.
+ */
+function _agRevisarHorario(fecha, hora, comiteId, excluirId) {
+    if (!hora) return _agIsAdmin() ? { ok: true } : { ok: false, msg: 'Pon la hora de la sesión: sin ella no se puede revisar que no choque con otra.' };
+    const ch = _agChoquesCon(fecha, hora, comiteId, excluirId);
+    if (!ch.length) return { ok: true };
+    const motivo = (document.getElementById('ag2-choque-motivo')?.value || '').trim();
+    if (_agIsAdmin() && motivo) return { ok: true, autorizado: motivo };
+    return { ok: false, msg: 'Choca con ' + ch.map(x => _agEtiqueta(_agComite(x.r.comite_id)) + ' (' + _agHoraDeMin(x.rango[0]) + '–' + _agHoraDeMin(x.rango[1]) + ')').join(', ')
+        + (_agIsAdmin() ? '. Para guardarla así, escribe por qué se autoriza el choque.' : '. Elige otra hora o fecha.') };
+}
+/** Lo que dice la base al no dejar guardar, en palabras de la agenda. */
+function _agMensajeBase(error) {
+    if (!error) return '';
+    const m = String(error.message || '');
+    if (error.code === '23P01' || /^CHOQUE:/.test(m)) return m.replace(/^CHOQUE:\s*/, '') + '. Elige otra hora o fecha.';
+    if (error.code === '23505') return 'este comité ya tiene una sesión ese día.';
+    if (error.code === '42501') return /celebrada/i.test(m) ? m : 'no tienes permiso para cambiar sesiones de esa área.';
+    return m;
+}
+/** Manda enseguida los avisos que dejó la base (p. ej. de una reagenda). */
+function _agDespacharAvisos() {
+    try { if (window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {}); } catch (_) { /* el reloj de la base los manda */ }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   RESPONSABLES POR ÁREA — el administrador elige quién agenda por cada
+   área (db/agenda_areas_seguridad.sql: agenda_responsables).
+═══════════════════════════════════════════════════════════════════ */
+async function agResponsables() {
+    if (!_agIsAdmin()) { _agToast('Sólo un administrador asigna responsables.', '#dc2626'); return; }
+    const sb = _agSB();
+    if (!sb) return;
+    _agPintarModal(_agCabecera(null, '', '<i class="fas fa-user-tag me-2" style="color:var(--ag2-ac)"></i>Responsables por área',
+        'Quién agenda los comités y sesiones de cada área') + '<div class="ag2-m-body" id="ag2-resp"><div class="ag2-vacio">Cargando…</div></div>');
+    const [rl, rp] = await Promise.all([sb.rpc('agenda_responsables_lista'), sb.rpc('agenda_alertas_personas')]);
+    const box = document.getElementById('ag2-resp');
+    if (!box) return;
+    if (rl.error) {
+        box.innerHTML = `<div class="ag2-aviso is-err"><i class="fas fa-triangle-exclamation"></i><span>${/agenda_responsables_lista|PGRST202|42883/.test((rl.error.message || '') + rl.error.code)
+            ? 'Falta correr <b>db/agenda_areas_seguridad.sql</b> en Supabase.' : _agEsc(rl.error.message)}</span></div>`;
+        return;
+    }
+    _ag.resp = { lista: rl.data || [], personas: (rp.data || []).slice().sort((a, b) => String(a.nombre || a.email).localeCompare(String(b.nombre || b.email), 'es')) };
+    _agPintarResponsables();
+}
+function _agPintarResponsables() {
+    const box = document.getElementById('ag2-resp');
+    if (!box || !_ag.resp) return;
+    const { lista, personas } = _ag.resp;
+    const porArea = {};
+    lista.forEach(x => { (porArea[x.area] = porArea[x.area] || []).push(x); });
+    const areas = Object.keys(AG_AREA).filter(k => porArea[k] || _ag.comites.some(c => c.area === k));
+    box.innerHTML = `<p class="ag2-m-nota" style="margin:0 0 10px">Cada responsable <b>ve toda la agenda</b> y <b>agenda, reagenda y cancela</b> sólo lo de sus áreas. Una persona puede llevar varias áreas.
+        Primero crea su usuario en <b>Usuarios</b> (con rol <b>Lector</b> basta) y luego asígnalo aquí.</p>
+        <div class="ag2-f" style="align-items:end">
+            <div><label class="ag2-lbl" for="ag2-resp-persona">Persona</label><select class="ag2-in" id="ag2-resp-persona"><option value="">Elige a la persona…</option>
+                ${personas.map(p => `<option value="${_agEsc(p.user_id)}">${_agEsc(p.nombre || p.email)}${p.nombre && p.email ? ' · ' + _agEsc(p.email) : ''}</option>`).join('')}</select></div>
+            <div><label class="ag2-lbl" for="ag2-resp-area">Área</label><select class="ag2-in" id="ag2-resp-area"><option value="">Elige el área…</option>
+                ${Object.keys(AG_AREA).map(k => `<option value="${k}">${_agEsc(AG_AREA[k].name)} (${k})</option>`).join('')}</select></div>
+            <div class="is-full"><button type="button" class="ag2-b ag2-b-pri" id="ag2-resp-ok" onclick="_agAsignarResponsable()"><i class="fas fa-plus"></i>Asignar</button></div>
+        </div>
+        <div class="ag2-resp-lista">${areas.map(k => `<div class="ag2-resp-area">${_agPillArea(k)}<b>${_agEsc(AG_AREA[k].name)}</b>
+            ${(porArea[k] || []).length ? (porArea[k] || []).map(x => `<span class="ag2-resp-p">${_agEsc(x.nombre || x.email)}
+                <button type="button" title="Quitar" aria-label="Quitar a ${_agEsc(x.nombre || x.email)} de ${k}" onclick="_agQuitarResponsable('${x.user_id}','${k}')"><i class="fas fa-xmark"></i></button></span>`).join('')
+                : '<small class="ag2-resp-nadie">Sin responsable: sólo los administradores agendan lo de esta área.</small>'}</div>`).join('')}</div>`;
+    if (window.ComboBonito) ['ag2-resp-persona', 'ag2-resp-area'].forEach(id => { const s = document.getElementById(id); if (s) window.ComboBonito.mejorar(s); });
+}
+async function _agAsignarResponsable() {
+    const uid = document.getElementById('ag2-resp-persona')?.value;
+    const area = document.getElementById('ag2-resp-area')?.value;
+    if (!uid || !area) { _agToast('Elige a la persona y el área.', '#dc2626'); return; }
+    const { error } = await _agSB().from('agenda_responsables').insert({ user_id: uid, area });
+    if (error && error.code !== '23505') { _agToast('No se asignó: ' + error.message, '#dc2626'); return; }
+    window.logHistory?.('EDITAR', 'agenda_responsables', uid, { summary: `Responsable de agenda asignado al área ${area}` });
+    _agToast('Listo: ya agenda lo de ' + area + '. Lo verá al volver a entrar.', '#059669');
+    await agResponsables();
+}
+async function _agQuitarResponsable(uid, area) {
+    const p = (_ag.resp && _ag.resp.lista.find(x => x.user_id === uid && x.area === area)) || {};
+    if (!confirm(`¿Quitar a ${p.nombre || p.email || 'esta persona'} como responsable de ${area}? Seguirá viendo la agenda.`)) return;
+    const { error } = await _agSB().from('agenda_responsables').delete().eq('user_id', uid).eq('area', area);
+    if (error) { _agToast('No se quitó: ' + error.message, '#dc2626'); return; }
+    window.logHistory?.('EDITAR', 'agenda_responsables', uid, { summary: `Responsable de agenda quitado del área ${area}` });
+    await agResponsables();
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   PLANEAR EL AÑO SIGUIENTE — casi todos los comités sesionan las mismas
+   semanas cada año: copia las sesiones del año, cada una al mismo día
+   de la semana y la misma semana del mes («2.º martes de marzo»), a la
+   misma hora. Lo que chocaría no se agenda: se lista para acomodarlo.
+═══════════════════════════════════════════════════════════════════ */
+/** El mismo «n-ésimo día de la semana» del mismo mes, un año después (el último, si no existe). */
+function _agMismaSemanaSiguienteAnio(fecha) {
+    const d = _agDeISO(fecha);
+    const nth = Math.floor((d.getDate() - 1) / 7);
+    const dw = d.getDay();
+    const y = d.getFullYear() + 1, m = d.getMonth();
+    const primero = new Date(y, m, 1);
+    let dia = 1 + ((dw - primero.getDay() + 7) % 7) + nth * 7;
+    const enMes = new Date(y, m + 1, 0).getDate();
+    while (dia > enMes) dia -= 7;
+    return `${y}-${_agPad(m + 1)}-${_agPad(dia)}`;
+}
+function agPlanearAnio() {
+    if (!_agCanEditAny()) { _agToast('Tu acceso a la agenda es de consulta.', '#dc2626'); return; }
+    const y = _ag.calYear || new Date().getFullYear();
+    const propuestas = _agPropuestaAnio(y);
+    const n = propuestas.filter(p => p.estado === 'ok').length;
+    const fila = p => `<li class="ag2-plan-${p.estado}">${_agPillArea(p.c.area)}<span><b>${_agEsc(_agEtiqueta(p.c))}</b> · ${_agEsc(_agFechaCorta(p.fecha))}${p.hora ? ' ' + _agHora(p.hora) : ''}
+        <small>${p.estado === 'ok' ? 'se agenda' : p.estado === 'ya' ? 'ya tiene sesión ese mes' : _agEsc(p.motivo)}</small></span></li>`;
+    _agPintarModal(_agCabecera(null, '', `<i class="fas fa-wand-magic-sparkles me-2" style="color:var(--ag2-ac)"></i>Planear ${y + 1}`,
+        `Copia las sesiones de ${y} de ${_agIsAdmin() ? 'todas las áreas' : 'tus áreas'} a las mismas semanas de ${y + 1}`) +
+        `<div class="ag2-m-body">${propuestas.length ? `<p class="ag2-m-nota" style="margin:0 0 8px">Cada sesión va al mismo día de la semana y la misma semana del mes, a la misma hora.
+            Las que chocarían o ya existen no se agendan; acomódalas después a mano.</p>
+            <ul class="ag2-plan">${propuestas.map(fila).join('')}</ul>`
+            : `<div class="ag2-vacio">No hay sesiones de ${y} de ${_agIsAdmin() ? 'ningún área' : 'tus áreas'} para copiar.</div>`}</div>
+        <div class="ag2-m-foot"><span class="ag2-m-nota">${n} de ${propuestas.length} se pueden agendar</span>
+            <button type="button" class="ag2-b" data-bs-dismiss="modal">Cancelar</button>
+            ${n ? `<button type="button" class="ag2-b ag2-b-pri" id="ag2-plan-ok" onclick="_agGuardarPlan(${y})"><i class="fas fa-check"></i>Agendar ${n} ${n === 1 ? 'sesión' : 'sesiones'}</button>` : ''}</div>`);
+}
+function _agPropuestaAnio(y) {
+    const fuente = _ag.reuniones.filter(r => String(r.fecha_sesion).startsWith(y + '-') && r.estatus !== 'Cancelada' && _agCanEdit(_agAreaDe(r)))
+        .sort((a, b) => (a.fecha_sesion + (a.hora_inicio || '')).localeCompare(b.fecha_sesion + (b.hora_inicio || '')));
+    const nuevas = [];
+    return fuente.map(r => {
+        const c = _agComite(r.comite_id);
+        const fecha = _agMismaSemanaSiguienteAnio(r.fecha_sesion);
+        const hora = r.hora_inicio || c.hora_sesion || null;
+        const p = { r, c, fecha, hora, estado: 'ok', motivo: '' };
+        const mes = fecha.slice(0, 7);
+        if (_ag.reuniones.concat(nuevas).some(x => x.comite_id === r.comite_id && String(x.fecha_sesion).startsWith(mes) && x.estatus !== 'Cancelada')) p.estado = 'ya';
+        else if (!hora) { p.estado = 'no'; p.motivo = 'sin hora: agéndala a mano'; }
+        else {
+            const ch = _agChoquesCon(fecha, hora, r.comite_id, null)
+                .concat(nuevas.filter(x => x.fecha_sesion === fecha).filter(x => { const [i, f] = _agRango(x); const a = _agMin(hora); return i < a + _agDuracion(c) && f > a; }).map(x => ({ r: x })));
+            if (ch.length) { p.estado = 'no'; p.motivo = 'chocaría con ' + ch.map(x => _agEtiqueta(_agComite(x.r.comite_id))).join(', '); }
+        }
+        if (p.estado === 'ok') nuevas.push({ comite_id: r.comite_id, fecha_sesion: fecha, hora_inicio: hora, estatus: 'Programada' });
+        return p;
+    });
+}
+async function _agGuardarPlan(y) {
+    const propuestas = _agPropuestaAnio(y).filter(p => p.estado === 'ok');
+    const sb = _agSB();
+    if (!sb || !propuestas.length) return;
+    const btn = document.getElementById('ag2-plan-ok');
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>Agendando…'; }
+    let bien = 0;
+    const fallas = [];
+    for (const p of propuestas) {
+        const data = { comite_id: p.c.id, area: p.c.area, fecha_sesion: p.fecha, hora_inicio: p.hora, estatus: 'Programada',
+            numero_sesion: _agSugerirNumero(p.c.id, p.fecha) };
+        const { data: ins, error } = await sb.from('agenda_reuniones').insert(data).select('*').single();
+        if (error) { fallas.push(`${_agEtiqueta(p.c)} ${_agFechaCorta(p.fecha)}: ${_agMensajeBase(error)}`); continue; }
+        _ag.reuniones.push(Object.assign({}, data, ins || {}));
+        bien++;
+    }
+    window.logHistory?.('CREAR', 'agenda_reuniones', null, { summary: `Planeación ${y + 1}: ${bien} sesiones agendadas` });
+    _ag.calYear = y + 1; _ag.calMonth = 0;
+    _agRefreshActiveTab();
+    _agPintarModal(_agCabecera(null, '', `Planeación ${y + 1}`, `${bien} ${bien === 1 ? 'sesión agendada' : 'sesiones agendadas'}`) +
+        `<div class="ag2-m-body">${fallas.length ? `<div class="ag2-aviso is-warn"><i class="fas fa-triangle-exclamation"></i><span>No se agendaron: ${fallas.map(_agEsc).join('; ')}</span></div>`
+            : '<div class="ag2-aviso is-ok"><i class="fas fa-circle-check"></i><span>Listo. Revisa el calendario y ajusta lo que haga falta.</span></div>'}</div>
+        <div class="ag2-m-foot"><span class="ag2-m-nota"></span><button type="button" class="ag2-b ag2-b-pri" data-bs-dismiss="modal">Listo</button></div>`);
 }
 
 function agReagendar(id) {
-    if (!_agIsAdmin()) { _agToast('Sólo un administrador puede reagendar una sesión.', '#dc2626'); return; }
     const r = _ag.reuniones.find(x => x.id === id);
     if (!r) return;
+    if (!_agCanEdit(_agAreaDe(r))) { _agToast('Sólo el área responsable o un administrador reagenda esta sesión.', '#dc2626'); return; }
+    if (r.estatus === 'Celebrada' && !_agIsAdmin()) { _agToast('Una sesión ya celebrada no se reagenda.', '#dc2626'); return; }
+    const admin = _agIsAdmin();
     const c = _agComite(r.comite_id);
     const ac = _agColor(_agAreaDe(r));
     const base = r.fecha_sesion < _agHoyISO() ? _agHoyISO() : r.fecha_sesion;
@@ -1341,12 +1588,12 @@ function agReagendar(id) {
                     <input type="time" class="ag2-in" id="ag2-rg-hora" value="${_agHora(r.hora_inicio || c.hora_sesion)}" oninput="_agRgAviso('${r.id}')" onchange="_agRgAviso('${r.id}')"></div>
                 <div class="is-full ag2-chips" style="margin-top:-6px">${rapidas.map(([t, f]) =>
                     `<button type="button" class="ag2-chip" data-fecha="${f}" onclick="const i=document.getElementById('ag2-rg-fecha');i.value='${f}';i.dispatchEvent(new Event('change'))">${t}<small>${_agEsc(_agFechaCorta(f))}</small></button>`).join('')}</div>
-                <div class="is-full"><label class="ag2-lbl" for="ag2-rg-motivo">Motivo <span class="opc">recomendado · queda registrado</span></label>
+                <div class="is-full"><label class="ag2-lbl" for="ag2-rg-motivo">Motivo ${admin ? '<span class="opc">recomendado · queda registrado</span>' : '<span class="req">*</span> <span class="opc">queda registrado y se avisa</span>'}</label>
                     <textarea class="ag2-in" id="ag2-rg-motivo" rows="2" maxlength="300" placeholder="Ej. Agenda del presidente, día inhábil, falta de quórum…"></textarea></div>
             </div>
             <div id="ag2-rg-aviso"></div>
         </div>
-        <div class="ag2-m-foot"><span class="ag2-m-nota"><i class="fas fa-user-shield me-1"></i>Sólo administradores</span>
+        <div class="ag2-m-foot"><span class="ag2-m-nota"><i class="fas fa-bell me-1"></i>Se avisa a quienes reciben las alertas y a las áreas con integrantes en común</span>
             <button type="button" class="ag2-b" onclick="agAbrirSesion('${r.id}')">Volver</button>
             <button type="button" class="ag2-b ag2-b-pri" id="ag2-rg-ok" onclick="_agGuardarReagenda('${r.id}')"><i class="fas fa-rotate"></i>Reagendar</button></div>`);
     setTimeout(() => document.getElementById('ag2-rg-fecha')?.focus(), 250);
@@ -1355,14 +1602,16 @@ function _agRgAviso(id) {
     const r = _ag.reuniones.find(x => x.id === id);
     const box = document.getElementById('ag2-rg-aviso');
     if (!r || !box) return;
-    box.innerHTML = _agAvisoDia(document.getElementById('ag2-rg-fecha').value, document.getElementById('ag2-rg-hora').value, r.comite_id, r.id);
+    const motivo = document.getElementById('ag2-choque-motivo')?.value || '';
+    box.innerHTML = _agAvisoDia(document.getElementById('ag2-rg-fecha').value, document.getElementById('ag2-rg-hora').value, r.comite_id, r.id, 'ag2-rg-hora');
+    const m = document.getElementById('ag2-choque-motivo');
+    if (m) m.value = motivo;
 }
 const _agColumnaFalta = e => e && (e.code === '42703' || e.code === 'PGRST204' || /reprogramad|motivo_reprogramacion/i.test(e.message || ''));
 
 async function _agGuardarReagenda(id) {
-    if (!_agIsAdmin()) return;
     const r = _ag.reuniones.find(x => x.id === id);
-    if (!r) return;
+    if (!r || !_agCanEdit(_agAreaDe(r))) return;
     const fecha = document.getElementById('ag2-rg-fecha').value;
     const hora = document.getElementById('ag2-rg-hora').value || null;
     const motivo = document.getElementById('ag2-rg-motivo').value.trim();
@@ -1371,12 +1620,16 @@ async function _agGuardarReagenda(id) {
     if (_ag.reuniones.some(x => x.comite_id === r.comite_id && x.fecha_sesion === fecha && x.id !== r.id)) {
         _agToast('Este comité ya tiene una sesión ese día.', '#dc2626'); return;
     }
+    if (!motivo && !_agIsAdmin()) { _agToast('Escribe el motivo: queda registrado y se avisa a las áreas.', '#dc2626'); document.getElementById('ag2-rg-motivo').focus(); return; }
+    const rev = _agRevisarHorario(fecha, hora, r.comite_id, r.id);
+    if (!rev.ok) { _agToast(rev.msg, '#dc2626'); _agRgAviso(id); return; }
     const sb = _agSB();
     if (!sb) return;
     const btn = document.getElementById('ag2-rg-ok');
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>Guardando…'; }
     const quien = sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || '';
     const base = { fecha_sesion: fecha, hora_inicio: hora, estatus: 'Programada' };
+    if (rev.autorizado) base.choque_autorizado = rev.autorizado;
     const completo = Object.assign({}, base, { reprogramada_de: r.fecha_sesion, motivo_reprogramacion: motivo || null,
         reprogramada_por: quien || null, reprogramada_en: new Date().toISOString() });
     let { error } = await sb.from('agenda_reuniones').update(completo).eq('id', id);
@@ -1389,9 +1642,7 @@ async function _agGuardarReagenda(id) {
     }
     if (error) {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-rotate"></i>Reagendar'; }
-        const msg = error.code === '23505' ? 'este comité ya tiene una sesión ese día.'
-            : error.code === '42501' ? 'sólo un administrador puede reagendar una sesión.' : error.message;
-        _agToast('No se reagendó: ' + msg, '#dc2626');
+        _agToast('No se reagendó: ' + _agMensajeBase(error), '#dc2626');
         return;
     }
     window.logHistory?.('EDITAR', 'agenda_reuniones', id, {
@@ -1403,6 +1654,7 @@ async function _agGuardarReagenda(id) {
     _ag.calYear = d.getFullYear(); _ag.calMonth = d.getMonth();
     _agRefreshActiveTab();
     agAbrirSesion(id);
+    _agDespacharAvisos();
     _agToast('Sesión reagendada al ' + _agFechaCorta(fecha) + ' ✓', '#4f46e5');
 }
 
@@ -1430,12 +1682,12 @@ function agNuevaSesion(opts) {
     const enArea = area !== 'all' ? editables.filter(c => c.area === area) : [];
     _ag.nueva = { comiteId: sel, numeroTocado: false, lista: enArea.length ? enArea.concat(editables.filter(c => c.area !== area)) : editables };
     _agPintarModal(
-        _agCabecera(null, '', '<i class="fas fa-calendar-plus me-2" style="color:var(--ag2-ac)"></i>Nueva sesión', 'Sólo el comité y la fecha son obligatorios.') +
+        _agCabecera(null, '', '<i class="fas fa-calendar-plus me-2" style="color:var(--ag2-ac)"></i>Nueva sesión', 'Comité, fecha y hora. Te avisa si choca con otra sesión.') +
         `<div class="ag2-m-body"><div class="ag2-f">
             <div class="is-full"><label class="ag2-lbl">¿De qué comité? <span class="req">*</span></label><div id="ag2-ns-comite"></div></div>
             <div><label class="ag2-lbl" for="ag2-ns-fecha">Fecha <span class="req">*</span></label>
                 <input type="date" class="ag2-in" id="ag2-ns-fecha" value="${_agEsc(o.fecha || '')}" onchange="_agNsCambio()" oninput="_agNsCambio()"></div>
-            <div><label class="ag2-lbl" for="ag2-ns-hora">Hora</label>
+            <div><label class="ag2-lbl" for="ag2-ns-hora">Hora <span class="req">*</span></label>
                 <input type="time" class="ag2-in" id="ag2-ns-hora" value="${_agHora(c0 && c0.hora_sesion)}" onchange="_agNsCambio()" oninput="_agNsCambio()"></div>
             <div class="is-full"><label class="ag2-lbl" for="ag2-ns-numero">Nombre de la sesión <span class="opc">se sugiere solo</span></label>
                 <input class="ag2-in" id="ag2-ns-numero" maxlength="120" placeholder="Ej. 5ª Sesión Ordinaria 2026" oninput="_ag.nueva.numeroTocado=true"></div>
@@ -1497,7 +1749,10 @@ function _agNsCambio() {
     const num = document.getElementById('ag2-ns-numero');
     if (num && !n.numeroTocado) num.value = _agSugerirNumero(n.comiteId, fecha);
     const box = document.getElementById('ag2-ns-aviso');
-    if (box) box.innerHTML = n.comiteId ? _agAvisoDia(fecha, hora, n.comiteId, null) : '';
+    const motivo = document.getElementById('ag2-choque-motivo')?.value || '';
+    if (box) box.innerHTML = n.comiteId ? _agAvisoDia(fecha, hora, n.comiteId, null, 'ag2-ns-hora') : '';
+    const m = document.getElementById('ag2-choque-motivo');
+    if (m) m.value = motivo;
 }
 async function _agGuardarNueva() {
     const n = _ag.nueva;
@@ -1508,12 +1763,15 @@ async function _agGuardarNueva() {
     if (!fecha) { _agToast('Elige la fecha.', '#dc2626'); document.getElementById('ag2-ns-fecha').focus(); return; }
     if (!_agCanEdit(c.area)) { _agToast('Sólo puedes agregar sesiones a comités de tu área.', '#dc2626'); return; }
     if (_ag.reuniones.some(x => x.comite_id === c.id && x.fecha_sesion === fecha)) { _agToast('Este comité ya tiene una sesión ese día.', '#dc2626'); return; }
+    const rev = _agRevisarHorario(fecha, document.getElementById('ag2-ns-hora').value, c.id, null);
+    if (!rev.ok) { _agToast(rev.msg, '#dc2626'); document.getElementById('ag2-ns-hora').focus(); _agNsCambio(); return; }
     const data = {
         comite_id: c.id, area: c.area, fecha_sesion: fecha, estatus: 'Programada',
         hora_inicio: document.getElementById('ag2-ns-hora').value || null,
         numero_sesion: document.getElementById('ag2-ns-numero').value.trim() || null,
         observaciones: document.getElementById('ag2-ns-obs').value.trim() || null,
     };
+    if (rev.autorizado) data.choque_autorizado = rev.autorizado;
     const sb = _agSB();
     if (!sb) return;
     const btn = document.getElementById('ag2-ns-ok');
@@ -1521,7 +1779,7 @@ async function _agGuardarNueva() {
     const { data: ins, error } = await sb.from('agenda_reuniones').insert(data).select('*').single();
     if (error) {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i>Guardar sesión'; }
-        _agToast('No se guardó: ' + (error.code === '23505' ? 'este comité ya tiene una sesión ese día.' : error.message), '#dc2626');
+        _agToast('No se guardó: ' + _agMensajeBase(error), '#dc2626');
         return;
     }
     window.logHistory?.('CREAR', 'agenda_reuniones', ins?.id || null, { comite: c.nombre, area: c.area, fecha, numero_sesion: data.numero_sesion, estatus: data.estatus });
@@ -1542,6 +1800,7 @@ async function _agGuardarNueva() {
    NUEVO COMITÉ — nombre, siglas, área y listo. Lo demás es opcional y
    se puede completar después con «Editar comité».
 ═══════════════════════════════════════════════════════════════════ */
+const _AG_DURACIONES = [[30, '30 minutos'], [60, '1 hora'], [90, '1 hora y media'], [120, '2 horas'], [150, '2 horas y media'], [180, '3 horas'], [240, '4 horas'], [300, '5 horas'], [360, '6 horas']];
 const _AG_FRECUENCIAS = ['Mensual', 'Bimestral', 'Trimestral', 'Semestral', 'Anual', 'Extraordinaria'];
 const _AG_GRUPOS_AREA = [
     ['Dirección General', k => k === 'DG'],
@@ -1561,9 +1820,10 @@ function agNuevoComite(opts) {
     if (!_agCanEditAny()) { _agToast('Tu acceso a la agenda es de consulta.', '#dc2626'); return; }
     const o = opts || {};
     const admin = _agIsAdmin();
-    const miArea = _agUserArea();
+    const misAreas = _agMisAreas();
+    const miArea = misAreas[0] || '';
     const activa = _agAreaActiva();
-    const area0 = admin ? (o.area || (activa !== 'all' ? activa : '')) : miArea;
+    const area0 = admin ? (o.area || (activa !== 'all' ? activa : '')) : (misAreas.includes(activa) ? activa : miArea);
     _ag.nuevoComite = { siglasTocadas: !!o.siglas, frecuencia: '', luegoSesion: o.luegoSesion || null };
     const opcionesArea = _AG_GRUPOS_AREA.map(([g, f]) => {
         const ks = Object.keys(AG_AREA).filter(f);
@@ -1571,6 +1831,8 @@ function agNuevoComite(opts) {
     }).join('');
     const campoArea = admin
         ? `<select class="ag2-in" id="ag2-nc-area" onchange="_agNcCambio()"><option value="">Elige el área…</option>${opcionesArea}</select>`
+        : misAreas.length > 1
+        ? `<select class="ag2-in" id="ag2-nc-area" onchange="_agNcCambio()">${misAreas.map(k => `<option value="${_agEsc(k)}"${k === area0 ? ' selected' : ''}>${_agEsc((AG_AREA[k] || {}).name || k)} (${_agEsc(k)})</option>`).join('')}</select>`
         : `<div class="ag2-in d-flex align-items-center gap-2" style="background:var(--ag2-sf2)">${_agPillArea(miArea)}<span>${_agEsc((AG_AREA[miArea] || {}).name || miArea)}</span></div>
            <input type="hidden" id="ag2-nc-area" value="${_agEsc(miArea)}">`;
     _agPintarModal(
@@ -1587,6 +1849,8 @@ function agNuevoComite(opts) {
                 <div class="ag2-chips" id="ag2-nc-frec">${_AG_FRECUENCIAS.map(f => `<button type="button" class="ag2-chip" data-frec="${f}" aria-pressed="false" onclick="_agNcFrecuencia('${f}')">${f}</button>`).join('')}</div></div>
             <div><label class="ag2-lbl" for="ag2-nc-hora">Hora habitual <span class="opc">opcional</span></label>
                 <input type="time" class="ag2-in" id="ag2-nc-hora"></div>
+            <div><label class="ag2-lbl" for="ag2-nc-dur">¿Cuánto dura una sesión? <span class="opc">para revisar choques</span></label>
+                <select class="ag2-in" id="ag2-nc-dur">${_AG_DURACIONES.map(([m, t]) => `<option value="${m}"${m === _AG_DURACION ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
             <div><label class="ag2-lbl" for="ag2-nc-preside">Preside <span class="opc">opcional</span></label>
                 <input class="ag2-in" id="ag2-nc-preside" maxlength="200" placeholder="Nombre o cargo"></div>
             <details class="is-full ag2-nc-mas" id="ag2-nc-mas"><summary><i class="fas fa-plus"></i>Más datos: descripción, integrantes y fundamento legal</summary>
@@ -1599,7 +1863,7 @@ function agNuevoComite(opts) {
                     <textarea class="ag2-in" id="ag2-nc-fundamento" rows="2" maxlength="2000" placeholder="Ley, artículo o acuerdo que le da origen"></textarea></div>
                 </div></details>
         </div><div id="ag2-nc-aviso"></div></div>
-        <div class="ag2-m-foot"><span class="ag2-m-nota">${admin ? '' : '<i class="fas fa-circle-info me-1"></i>Se crea en tu área'}</span>
+        <div class="ag2-m-foot"><span class="ag2-m-nota">${admin || misAreas.length > 1 ? '' : '<i class="fas fa-circle-info me-1"></i>Se crea en tu área'}</span>
             <button type="button" class="ag2-b" ${o.luegoSesion ? `onclick="agNuevaSesion(${_agEsc(JSON.stringify({ fecha: o.luegoSesion.fecha || '' }))})"` : 'data-bs-dismiss="modal"'}>${o.luegoSesion ? 'Volver' : 'Cancelar'}</button>
             <button type="button" class="ag2-b ag2-b-pri" id="ag2-nc-ok" onclick="_agGuardarComite()"><i class="fas fa-check"></i>Crear comité</button></div>`);
     _agNcCambio(true);
@@ -1653,6 +1917,7 @@ async function _agGuardarComite() {
         hora_sesion: val('ag2-nc-hora') || null,
         presidente: val('ag2-nc-preside') || null,
         descripcion: val('ag2-nc-desc') || null,
+        duracion_min: Number(val('ag2-nc-dur')) || _AG_DURACION,
     };
     // Estas dos columnas vienen de db/add_comite_normativa.sql: sólo se mandan si se llenaron.
     if (integrantes) data.integrantes = integrantes;
@@ -1667,6 +1932,10 @@ async function _agGuardarComite() {
         res = await sb.from('agenda_comites').insert(data).select('*').single();
     }
     let sinExtras = false;
+    if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703') && /duracion_min/.test(res.error.message || '')) {
+        delete data.duracion_min;          // sin db/agenda_areas_seguridad.sql
+        res = await sb.from('agenda_comites').insert(data).select('*').single();
+    }
     if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703') && (data.integrantes || data.fundamento)) {
         delete data.integrantes; delete data.fundamento; sinExtras = true;
         res = await sb.from('agenda_comites').insert(data).select('*').single();
@@ -1710,32 +1979,32 @@ function agAyuda(tema) {
     const editor = !admin && _agCanEditAny();
     const rol = admin
         ? '<b>Eres administrador.</b> Puedes consultar todo, agregar y editar sesiones de cualquier área y <b>reagendar</b>.'
-        : editor ? `<b>Editas las sesiones de ${_agEsc(area)}</b>${AG_AREA[area] ? ' (' + _agEsc(AG_AREA[area].name) + ')' : ''}: agregarlas, marcarlas como celebradas o cancelarlas, subir sus actas y registrar acuerdos y observaciones. Reagendar lo hace un administrador.`
+        : editor ? `<b>Agendas por ${_agEsc(_agMisAreas().join(', ') || area)}</b>${_agMisAreas().length === 1 && AG_AREA[area] ? ' (' + _agEsc(AG_AREA[area].name) + ')' : ''}: agregar sesiones, reagendarlas (con motivo y sin chocar con otra), marcarlas como celebradas o cancelarlas, subir sus actas y registrar acuerdos y observaciones. Ves la agenda de todas las áreas para coordinarte.`
         : '<b>Tu acceso es de consulta.</b> Puedes ver el calendario, abrir cada sesión y agregarla a tu calendario personal.';
     const solo = t => `<span class="ag2-solo"><i class="fas fa-user-shield"></i>${t}</span><br>`;
     const temas = [
         ['leer', 'calendar', '¿Cómo leo el calendario?', `<ul>
             <li>Cada renglón es <b>una sesión</b>: la hora y las siglas del comité. El <b>color</b> indica el área (la clave está abajo del calendario).</li>
             <li><i class="fas fa-check"></i> = ya se celebró. <s>Tachada</s> = se canceló. <i class="fas fa-rotate"></i> = se reagendó.</li>
-            <li><i class="fas fa-triangle-exclamation" style="color:#dc2626"></i> en el día = <b>choque de horario</b>: dos sesiones con menos de una hora de diferencia.</li>
+            <li><i class="fas fa-triangle-exclamation" style="color:#dc2626"></i> en el día = <b>choque de horario</b>: dos sesiones que se enciman (cada una dura lo que dura su comité).</li>
             <li>El día de hoy está marcado con un círculo. Sábado y domingo van más angostos.</li>
             <li>Si un día tiene muchas, verás <b>«+2 más»</b>: dale clic para ver la lista completa.</li></ul>`],
         ['ver', 'hand-pointer', '¿Cómo veo los datos de una sesión?', `Dale <b>clic a la sesión</b> en el calendario. Se abre su ficha con cuatro pestañas: <b>Sesión</b> (fecha, hora, lugar, quién preside y choques de horario), <b>Acta</b> (los PDF), <b>Acuerdos</b> y <b>Observaciones</b>. Desde ahí también llegas al comité completo (integrantes y fundamento legal).`],
         ['nueva', 'calendar-plus', '¿Cómo agrego una sesión?', `${solo('Editores de área y administradores')}<ol>
             <li>Botón <b>«Nueva sesión»</b> arriba a la derecha, o el <b>+</b> que aparece al pasar el cursor sobre un día (ya trae esa fecha).</li>
             <li>Escribe las siglas o el nombre del comité y elígelo.</li>
-            <li>Pon la fecha. La hora y el nombre de la sesión (ej. «5ª Sesión Ordinaria 2026») se llenan solos; puedes cambiarlos.</li>
-            <li><b>Guardar sesión.</b> Si ese día ya hay otras sesiones o hay choque de horario, te avisa antes de guardar.</li></ol>`],
+            <li>Pon la fecha y la hora (la hora habitual del comité se pone sola). El nombre de la sesión (ej. «5ª Sesión Ordinaria 2026») se llena solo.</li>
+            <li><b>Guardar sesión.</b> Si se encima con otra sesión, <b>no se guarda</b>: te dice con cuál y te propone las horas libres de ese día.</li></ol>`],
         ['celebrada', 'circle-check', '¿Cómo marco que una sesión ya se celebró?', `${solo('Editores de área y administradores')}Abre la sesión y presiona <b>«Marcar como celebrada»</b>. En el calendario aparece con <i class="fas fa-check"></i> y atenuada. Si fue un error, «Volver a programada».`],
-        ['reagendar', 'rotate', '¿Cómo reagendo una sesión?', `${solo('Sólo administradores')}<ol>
+        ['reagendar', 'rotate', '¿Cómo reagendo una sesión?', `${solo('El área del comité y administradores')}<ol>
             <li>Abre la sesión y presiona <b>«Reagendar»</b>.</li>
             <li>Elige la nueva fecha (o usa <b>+1 semana</b>, <b>+2 semanas</b>, <b>+1 mes</b>) y, si cambia, la hora.</li>
-            <li>Escribe el <b>motivo</b>: queda registrado junto con quién la movió y la fecha anterior.</li>
-            <li>Antes de guardar se muestra qué otras sesiones hay ese día y si hay choque de horario.</li></ol>
-            Si no eres administrador y hay que mover una sesión, pídeselo a un administrador del sistema.`],
+            <li>Escribe el <b>motivo</b> (obligatorio): queda registrado junto con quién la movió y la fecha anterior.</li>
+            <li>Si se encima con otra sesión no se puede guardar: elige una de las horas libres que te propone.</li></ol>
+            Al reagendar se avisa a quienes reciben las alertas de la agenda y a las áreas cuyos comités tienen integrantes en común. Una sesión ya celebrada no se reagenda.`],
         ['cancelar', 'ban', '¿Cómo cancelo una sesión?', `${solo('Editores de área y administradores')}Abre la sesión, <b>«Cancelar sesión»</b>, escribe el motivo si quieres y confirma. Queda tachada (no se borra) y el motivo se guarda en sus observaciones.`],
         ['area', 'filter', '¿Cómo veo sólo las sesiones de un área?', `Usa el filtro <b>«Área»</b>, junto a las pestañas. Aplica al calendario, la vista anual, comités, sesiones y acuerdos. Para ver todo de nuevo elige «Todas las áreas».`],
-        ['choque', 'triangle-exclamation', '¿Qué es un choque de horario?', `Cuando dos sesiones del mismo día empiezan con <b>menos de una hora</b> de diferencia. El día se marca con <i class="fas fa-triangle-exclamation" style="color:#dc2626"></i> y arriba del calendario aparece cuántos días los tienen; al darle clic se despliega el detalle. Que haya varias sesiones el mismo día a distintas horas <b>no</b> es un choque.`],
+        ['choque', 'triangle-exclamation', '¿Qué es un choque de horario?', `Cuando dos sesiones del mismo día <b>se enciman</b>. Cada sesión dura lo que dura su comité (se elige al darlo de alta; 2 horas si no se dijo). Al agendar o reagendar, una sesión que choca <b>no se guarda</b> y se proponen las horas libres. Sólo un administrador puede autorizar un choque, escribiendo por qué. Los días con choques ya existentes se marcan con <i class="fas fa-triangle-exclamation" style="color:#dc2626"></i>.`],
         ['google', 'calendar-week', '¿Cómo las paso a mi Google Calendar u Outlook?', `<ul>
             <li>Una sesión: ábrela y presiona <b>«A mi Google Calendar»</b>.</li>
             <li>Todas las próximas: botón <b>Google Calendar</b> arriba; ahí puedes agregarlas una por una o descargar el archivo <b>.ics</b>, que también abre en Outlook y en el calendario del celular.</li></ul>`],
@@ -1748,7 +2017,7 @@ function agAyuda(tema) {
         ['acta', 'file-pdf', '¿Dónde subo el acta de una sesión?', `${solo('Editores de área y administradores')}<ol>
             <li>Abre la sesión (en el calendario, o en <b>Comités</b> → el comité → su sesión) y entra a la pestaña <b>«Acta»</b>.</li>
             <li>Arrastra el PDF al recuadro o dale clic para elegirlo. Puedes subir <b>uno o varios</b> (acta firmada, anexos, lista de asistencia…), de hasta 25 MB cada uno.</li>
-            <li>Listo: cualquiera con acceso al módulo lo puede <b>ver</b> <i class="far fa-eye"></i> o <b>descargar</b> <i class="fas fa-download"></i>. Para quitar uno, el bote <i class="far fa-trash-can"></i>.</li></ol>
+            <li>Listo: lo pueden <b>ver</b> <i class="far fa-eye"></i> o <b>descargar</b> <i class="fas fa-download"></i> los administradores y el área del comité. Para quitar uno, el bote <i class="far fa-trash-can"></i>.</li></ol>
             En la tabla de sesiones de cada comité, el ícono <i class="far fa-file-pdf" style="color:#dc2626"></i> con número indica cuántos PDF tiene cada sesión.`],
         ['acuerdos', 'list-check', '¿Cómo registro los acuerdos de una sesión?', `${solo('Editores de área y administradores')}<ol>
             <li>Abre la sesión y entra a la pestaña <b>«Acuerdos»</b>.</li>
@@ -1759,10 +2028,15 @@ function agAyuda(tema) {
         ['quien', 'user-lock', '¿Quién puede hacer qué?', `<table class="ag2-tabla-roles"><thead><tr><th></th><th>Consulta</th><th>Editor de área</th><th>Administrador</th></tr></thead><tbody>
             <tr><td>Ver calendario, sesiones y comités</td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td></tr>
             <tr><td>Agregar, editar, celebrar o cancelar sesiones</td><td><i class="fas fa-minus"></i></td><td>De su área</td><td>Todas</td></tr>
-            <tr><td>Ver y descargar actas, acuerdos y observaciones</td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td></tr>
+            <tr><td>Ver acuerdos y observaciones</td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td><td><i class="fas fa-check"></i></td></tr>
+            <tr><td>Ver y descargar actas</td><td><i class="fas fa-minus"></i></td><td>De su área</td><td>Todas</td></tr>
             <tr><td>Subir actas, registrar acuerdos y observaciones</td><td><i class="fas fa-minus"></i></td><td>De su área</td><td>Todas</td></tr>
             <tr><td>Alta y edición de comités</td><td><i class="fas fa-minus"></i></td><td>De su área</td><td>Todos</td></tr>
-            <tr><td><b>Reagendar</b> una sesión</td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-check"></i></td></tr></tbody></table>`],
+            <tr><td><b>Reagendar</b> una sesión (con motivo, sin chocar)</td><td><i class="fas fa-minus"></i></td><td>De su área</td><td>Todas</td></tr>
+            <tr><td>Autorizar un choque de horario</td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-check"></i></td></tr>
+            <tr><td>Borrar comités o sesiones</td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-minus"></i> (las cancela)</td><td><i class="fas fa-check"></i></td></tr>
+            <tr><td>Asignar responsables por área</td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-minus"></i></td><td><i class="fas fa-check"></i></td></tr></tbody></table>
+            <p style="margin-top:8px">Para dar acceso a un área: un administrador crea el usuario (rol <b>Lector</b>) y en <b>Responsables</b> le asigna el área.</p>`],
     ];
     _agPintarModal(
         _agCabecera(null, '', '<i class="far fa-circle-question me-2" style="color:var(--ag2-ac)"></i>Ayuda · Agenda de Comités', '¿Tienes una duda? Búscala aquí.') +
@@ -2482,15 +2756,23 @@ function _agIsAdmin()    { return ['admin','superadmin'].includes(_agUserRole())
 // Puede editar algún comité (tiene área asignada o es admin)
 function _agCanEditAny() {
     if (_agIsAdmin()) return true;
+    if (Array.isArray(_ag.misAreas)) return _ag.misAreas.length > 0;
     return !!_agUserArea();
+}
+/** Las áreas que agenda quien entró (las asignadas por un administrador y la de su rol). */
+function _agMisAreas() {
+    if (Array.isArray(_ag.misAreas)) return _ag.misAreas;
+    const a = _agUserArea();
+    return a ? [a] : [];
 }
 
 // Puede editar comités de un área específica
 function _agCanEdit(area) {
     if (_agIsAdmin()) return true;
+    if (!area) return false;          // comité sin área: sólo administradores
+    if (Array.isArray(_ag.misAreas)) return _ag.misAreas.includes(area);
     const userArea = _agUserArea();
-    // Guardia null: sin área asignada no puede editar; comité sin área solo admin puede editar
-    if (!userArea || !area) return false;
+    if (!userArea) return false;
     return userArea === area;
 }
 
@@ -2499,6 +2781,7 @@ function _agCanEdit(area) {
 //   2. mapeo legacy: role 'seguridad_op' → 'GSO', etc.
 //   3. role IS la clave directa (nuevo esquema: role='GSO', 'SD-SO', etc.)
 function _agUserArea() {
+    if (Array.isArray(_ag.misAreas)) return _ag.misAreas[0] || null;
     const stored = sessionStorage.getItem('user_area');
     if (stored) return stored;
     const role = _agUserRole();
@@ -2520,6 +2803,10 @@ function _agShowAdminButtons() {
     if (b2) b2.style.display = can ? '' : 'none';
     if (b3 && can) b3.style.removeProperty('display');
     if (b4) b4.style.display = can ? '' : 'none';
+    const b6 = document.getElementById('ag-btn-responsables');
+    if (b6) b6.style.display = _agIsAdmin() ? '' : 'none';
+    const b7 = document.getElementById('ag-btn-planear');
+    if (b7) b7.style.display = can ? '' : 'none';
     if (typeof window.agAlertasAccesos === 'function') window.agAlertasAccesos();
 }
 
@@ -2658,6 +2945,8 @@ function agOpenEditComite(comiteId) {
                 <label class="form-label small fw-semibold mb-1">Hora de sesión</label>
                 <input type="time" class="form-control form-control-sm" id="_ag-ec-hora"
                   value="${comite?.hora_sesion?.slice(0, 5) || ''}">
+                <label class="form-label small fw-semibold text-muted mt-2 mb-1" for="_ag-ec-dur">Duración de una sesión (para revisar choques)</label>
+                <select class="form-select form-select-sm" id="_ag-ec-dur">${_AG_DURACIONES.map(([m, t]) => `<option value="${m}"${m === _agDuracion(comite) ? ' selected' : ''}>${t}</option>`).join('')}</select>
               </div>
               <div class="col-12">
                 <div class="form-check d-flex align-items-center gap-2 p-3 rounded-3"
@@ -2734,6 +3023,7 @@ async function _agSaveComite() {
         integrantes,
         frecuencia:  document.getElementById('_ag-ec-frecuencia').value         || null,
         hora_sesion:   document.getElementById('_ag-ec-hora').value               || null,
+        duracion_min:  Number(document.getElementById('_ag-ec-dur')?.value) || _AG_DURACION,
         presidente:    document.getElementById('_ag-ec-presidente').value.trim()  || null,
         horario_fijo:  document.getElementById('_ag-ec-horario-fijo').checked,
     };
@@ -2749,7 +3039,13 @@ async function _agSaveComite() {
     let error, savedData;
     if (id) {
         ({ error } = await sb.from('agenda_comites').update(data).eq('id', id));
+        if (error && (error.code === 'PGRST204' || error.code === '42703') && /duracion_min/.test(error.message || '')) {
+            delete data.duracion_min;
+            ({ error } = await sb.from('agenda_comites').update(data).eq('id', id));
+        }
         if (!error) {
+            const c0 = _ag.comites.find(c => c.id === id);
+            if (c0) Object.assign(c0, data);
             const prevComite = _ag.comites.find(c => c.id === id) || {};
             window.logHistory?.('EDITAR', 'agenda_comites', id, {
                 old: prevComite,
@@ -2759,6 +3055,7 @@ async function _agSaveComite() {
         }
     } else {
         if (!data.area) data.area = _agUserArea();
+        if (!_agCanEdit(data.area)) { alert('Sólo puedes crear comités de tus áreas.'); return; }
         const { error: insErr, data: insData } = await sb.from('agenda_comites').insert(data).select('id').single();
         error = insErr;
         if (!error) {
@@ -2770,7 +3067,7 @@ async function _agSaveComite() {
         }
     }
 
-    if (error) { alert('Error al guardar: ' + error.message); return; }
+    if (error) { alert('No se guardó: ' + _agMensajeBase(error)); return; }
 
     _agRemoveModal('_ag-edit-comite-modal');
     _ag.ready = false;
@@ -2794,9 +3091,9 @@ function agOpenEditSesion(sesionId, comiteId) {
 
     const ac    = AG_AREA[comite.area] || AG_AREA.AFAC;
     const isNew = !sesionId;
-    // Mover una sesión ya agendada es reagendar: sólo administradores.
+    // Mover una sesión ya agendada es reagendar (con motivo y aviso): se hace con «Reagendar».
     const fechaFija = !isNew && !_agIsAdmin();
-    const bloqueo = fechaFija ? ' disabled title="Sólo un administrador puede reagendar"' : '';
+    const bloqueo = fechaFija ? ' disabled title="La fecha y la hora se cambian con «Reagendar»"' : '';
 
     _agRemoveModal('_ag-edit-sesion-modal');
 
@@ -2835,7 +3132,7 @@ function agOpenEditSesion(sesionId, comiteId) {
                 <input type="time" class="form-control form-control-sm" id="_ag-es-hora"
                   value="${sesion?.hora_inicio?.slice(0, 5) || comite?.hora_sesion?.slice(0, 5) || ''}"${bloqueo}>
               </div>
-              ${fechaFija ? `<div class="col-12"><div class="small text-muted"><i class="fas fa-lock me-1"></i>La fecha y la hora sólo las cambia un administrador con <b>Reagendar</b>.</div></div>` : ''}
+              ${fechaFija ? `<div class="col-12"><div class="small text-muted"><i class="fas fa-lock me-1"></i>La fecha y la hora se cambian con <b>Reagendar</b> (pide el motivo y avisa a las áreas).</div></div>` : ''}
               <div class="col-12">
                 <label class="form-label small fw-semibold mb-1">Estatus</label>
                 <select class="form-select form-select-sm" id="_ag-es-estatus">
@@ -2852,7 +3149,7 @@ function agOpenEditSesion(sesionId, comiteId) {
             </div>
           </div>
           <div class="modal-footer border-0 pt-0 ${!isNew ? 'justify-content-between' : ''}">
-            ${!isNew ? `<button class="btn btn-sm btn-outline-danger"
+            ${!isNew && _agIsAdmin() ? `<button class="btn btn-sm btn-outline-danger"
                 onclick="_agDeleteSesion('${sesionId}')">
                 <i class="fas fa-trash me-1"></i>Eliminar</button>` : ''}
             <div class="d-flex gap-2">
@@ -2882,8 +3179,14 @@ async function _agSaveSesion() {
     const previa = id ? _ag.reuniones.find(r => r.id === id) : null;
     if (previa && !_agIsAdmin() && (fecha !== previa.fecha_sesion
             || (document.getElementById('_ag-es-hora').value || '') !== String(previa.hora_inicio || '').slice(0, 5))) {
-        alert('Sólo un administrador puede reagendar una sesión.');
+        alert('La fecha y la hora se cambian con «Reagendar»: pide el motivo y avisa a las áreas.');
         return;
+    }
+    // Al crearla o al moverla (sólo administradores aquí): que no se encime con otra.
+    const horaNueva = document.getElementById('_ag-es-hora').value || null;
+    if (!previa || fecha !== previa.fecha_sesion || (horaNueva || '') !== String(previa.hora_inicio || '').slice(0, 5)) {
+        const rev = _agRevisarHorario(fecha, horaNueva, cid, id || null);
+        if (!rev.ok) { alert(rev.msg + (previa ? ' (Para autorizar un choque usa «Reagendar».)' : '')); return; }
     }
 
     const data = {
@@ -2927,7 +3230,7 @@ async function _agSaveSesion() {
         }
     }
 
-    if (error) { alert('Error al guardar: ' + error.message); return; }
+    if (error) { alert('No se guardó: ' + _agMensajeBase(error)); return; }
 
     _agRemoveModal('_ag-edit-sesion-modal');
     _ag.ready = false;
@@ -2941,6 +3244,7 @@ async function _agSaveSesion() {
 }
 
 async function _agDeleteSesion(sesionId) {
+    if (!_agIsAdmin()) { _agToast('Sólo un administrador borra sesiones. Si no se hará, cancélala.', '#dc2626'); return; }
     if (!confirm('¿Eliminar esta sesión permanentemente? Esta acción no se puede deshacer.')) return;
     const sesion = _ag.reuniones.find(r => r.id === sesionId);
     if (!sesion) return;

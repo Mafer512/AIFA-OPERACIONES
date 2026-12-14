@@ -7402,6 +7402,15 @@ FF
                                 title="Recibir los avisos de comités en este teléfono">
                                 <i class="fas fa-bell"></i><span>Notificaciones</span><span class="aga-punto"></span>
                             </button>
+                            <!-- Quién agenda por cada área (sólo administradores) -->
+                            <button type="button" class="ag-h-btn" id="ag-btn-responsables" style="display:none"
+                                onclick="agResponsables()" title="Elegir quién agenda los comités de cada área">
+                                <i class="fas fa-user-tag"></i><span>Responsables</span>
+                            </button>
+                            <button type="button" class="ag-h-btn" id="ag-btn-planear" style="display:none"
+                                onclick="agPlanearAnio()" title="Copiar las sesiones del año a las mismas semanas del año siguiente">
+                                <i class="fas fa-wand-magic-sparkles"></i><span>Planear año</span>
+                            </button>
                             <button type="button" class="ag-h-btn" id="ag-btn-nuevo-comite-h" style="display:none"
                                 onclick="agNuevoComite()" title="Dar de alta un comité">
                                 <i class="fas fa-users-gear"></i><span>Nuevo comité</span>
@@ -42361,7 +42370,7 @@ FF
     <script src="js/tono-iphone.js?v=1"></script>
     <script src="js/agenda-privada.js?v=10"></script>
     <script src="js/email-analisis.js"></script>
-    <script src="js/agenda.js?v=20261208-alertas"></script>
+    <script src="js/agenda.js?v=20261214-areas"></script>
     <script src="js/agenda-assistant.js?v=2"></script>
     <!-- AIFONSO — Asistente AIFA (BETA). SOLO DESARROLLO LOCAL.
 
