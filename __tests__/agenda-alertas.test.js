@@ -218,26 +218,47 @@ describe('el administrador', () => {
         expect(pane.querySelector('#aga-hist').textContent).toContain('Entregada');
     });
 
-    test('agrega a una persona: le avisa de todos los comités en los tres momentos', async () => {
+    test('agrega a una persona: le avisa de todos los comités, un día antes, el mismo día y 1 hora antes', async () => {
         window.agAlertasSugerir('beto');
         const btn = document.querySelector('#aga-sug button');
         expect(btn.textContent).toContain('Aún no activa su teléfono');
         btn.click();
         await esperar();
         expect(llamadas.filter(l => l.rpc === 'agenda_alertas_guardar_destinatario').pop().args).toEqual({
-            p_user: 'beto', p_activo: true, p_comites: null, p_dia_antes: true, p_mismo_dia: true, p_hora_antes: true,
+            p_user: 'beto', p_activo: true, p_comites: null, p_dia_antes: true, p_mismo_dia: true, p_hora_antes: true, p_avisos: [60],
         });
         expect(document.querySelector('#aga-dest .aga-row[data-uid="beto"]')).not.toBeNull();
     });
 
-    test('cambia cuándo avisarle, pero no deja quitar los tres momentos', async () => {
-        await window.agAlertasTiempo('caro', 'hora_antes');
+    test('cambia cuándo avisarle, pero no deja quitar todos los momentos', async () => {
+        await window.agAlertasAntes('caro', 'quitar', 60);
         expect(llamadas.filter(l => l.rpc === 'agenda_alertas_guardar_destinatario').pop().args)
-            .toMatchObject({ p_user: 'caro', p_comites: ['c1'], p_dia_antes: true, p_mismo_dia: false, p_hora_antes: false });
+            .toMatchObject({ p_user: 'caro', p_comites: ['c1'], p_dia_antes: true, p_mismo_dia: false, p_hora_antes: false, p_avisos: [] });
         const n = llamadas.length;
         await window.agAlertasTiempo('caro', 'dia_antes');
         expect(llamadas.length).toBe(n);
         expect(document.querySelector('.aga-row[data-uid="caro"] [data-t="dia_antes"]').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    test('el tiempo antes lo elige cada quien: de la lista, uno escrito, y como máximo seis', async () => {
+        await window.agAlertasAntes('caro', 'poner', '15');
+        expect(llamadas.filter(l => l.rpc === 'agenda_alertas_guardar_destinatario').pop().args.p_avisos).toEqual([15]);
+        // «Otro tiempo…»: 3 horas.
+        await window.agAlertasAntes('caro', 'poner', 'otro');
+        expect(document.getElementById('aga-otro-caro').hidden).toBe(false);
+        document.getElementById('aga-otro-n-caro').value = '3';
+        document.getElementById('aga-otro-u-caro').value = '60';
+        window.agAlertasOtroOk('caro');
+        await esperar();
+        expect(llamadas.filter(l => l.rpc === 'agenda_alertas_guardar_destinatario').pop().args.p_avisos).toEqual([180, 15]);
+        const fila = document.querySelector('.aga-row[data-uid="caro"]');
+        expect(fila.textContent).toContain('3 h antes');
+        expect(fila.textContent).toContain('15 min antes');
+        for (const m of [5, 10, 30, 45]) await window.agAlertasAntes('caro', 'poner', String(m));
+        const n = llamadas.length;
+        await window.agAlertasAntes('caro', 'poner', '60');       // ya son seis
+        expect(llamadas.length).toBe(n);
+        expect(document.querySelector('.aga-row[data-uid="caro"] .aga-antes-add')).toBeNull();
     });
 
     test('desde la ficha de la sesión manda una alerta: elige personas, ve la vista previa y se envía', async () => {
@@ -278,6 +299,41 @@ describe('el administrador', () => {
         await esperar();
         expect(irSeccion).toHaveBeenCalledWith('agenda', expect.anything());
         expect(modal().textContent).toContain('COCODI');
+    });
+});
+
+describe('cada quien elige cuándo le avisan', () => {
+    test('en «Notificaciones» quien recibe los avisos cambia sus tiempos y se guardan para sí', async () => {
+        db.tablas.agenda_alertas_destinatarios = [{ user_id: 'yo', activo: true, comites: null, dia_antes: true, mismo_dia: false, hora_antes: true, avisos_min: [60] }];
+        db.rpc.agenda_alertas_mis_tiempos = () => ({ data: null, error: null });
+        await window.agNotifAbrir();
+        await esperar(10);
+        const caja = document.querySelector('[data-tiempos="yo"]');
+        expect(caja.textContent).toContain('1 h antes');
+        await window.agAlertasAntes('yo', 'poner', '1440');
+        expect(llamadas.filter(l => l.rpc === 'agenda_alertas_mis_tiempos').pop().args).toEqual({ p_avisos: [1440, 60], p_dia_antes: true, p_mismo_dia: false });
+        expect(document.querySelector('[data-tiempos="yo"]').textContent).toContain('1 día antes');
+        await window.agAlertasTiempo('yo', 'dia_antes');
+        expect(llamadas.filter(l => l.rpc === 'agenda_alertas_mis_tiempos').pop().args.p_dia_antes).toBe(false);
+    });
+
+    test('el aviso dice en cuánto empieza, con el tiempo que eligió', () => {
+        const a = window.AgAlertas.armarAviso({ tipo: 'antes', comite_siglas: 'COYH', fecha_sesion: '2026-12-15', hora_inicio: '11:00:00', reunion_id: 'r1' },
+            { fecha: '2026-12-15', min: 10 * 60 + 45 });
+        expect(a.titulo).toBe('⏰ COYH · empieza en 15 minutos (11:00 h)');
+        expect(a.sesion.etiqueta).toBe('EN 15 MINUTOS');
+        const b = window.AgAlertas.armarAviso({ tipo: 'antes', comite_siglas: 'COYH', fecha_sesion: '2026-12-15', hora_inicio: '11:00:00', reunion_id: 'r1' },
+            { fecha: '2026-12-15', min: 8 * 60 + 30 });
+        expect(b.titulo).toBe('⏰ COYH · empieza en 2 h 30 min (11:00 h)');
+    });
+
+    test('la base: cada quien sus tiempos, sin repetir, y el reloj de cada minuto los manda a tiempo', () => {
+        const sql = leer('db/agenda_alertas_tiempos.sql');
+        expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS avisos_min int\[\]/);
+        expect(sql).toMatch(/FUNCTION public\.agenda_alertas_mis_tiempos/);
+        expect(sql).toMatch(/WHERE user_id = auth\.uid\(\) AND activo/);
+        expect(sql).toMatch(/OR EXISTS \(SELECT 1 FROM public\._agenda_alertas_por_avisar\(\)\)/);
+        expect(sql).toMatch(/ON CONFLICT \(user_id, clave\) DO NOTHING/);
     });
 });
 
@@ -397,7 +453,7 @@ describe('la función agenda-alertas', () => {
 
     test('arma el aviso igual que la vista previa de la app', () => {
         // Mismo texto en los dos lados (la vista previa usa window.AgAlertas.armarAviso).
-        for (const trozo of ["titulo += ` · ${c.frase}${hora ? ` (${hora} h)` : ''}`", "lineas.push(`📍 ${donde}`)", "if (f.tipo === 'manual' && f.enviado_por) lineas.push(`— ${f.enviado_por}`)"]) {
+        for (const trozo of ["titulo += ` · ${faltan < 1 ? 'empieza ahora' : 'empieza en ' + enCuanto(faltan)}${hora ? ` (${hora} h)` : ''}`", "lineas.push(`📍 ${donde}`)", "if (f.tipo === 'manual' && f.enviado_por) lineas.push(`— ${f.enviado_por}`)"]) {
             expect(ts).toContain(trozo);
             expect(leer('js/agenda-alertas.js')).toContain(trozo);
         }

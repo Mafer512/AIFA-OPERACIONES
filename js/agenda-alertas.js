@@ -39,12 +39,50 @@
     const PALETA = ['#4f46e5', '#059669', '#d97706', '#db2777', '#0891b2', '#7c3aed', '#2563eb', '#dc2626'];
     const colorDe = s => PALETA[[...String(s || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % PALETA.length];
 
+    // Dos resúmenes a hora fija; lo demás, el tiempo antes que elija cada quien (avisos_min).
     const TIEMPOS = [
         ['dia_antes', 'Un día antes', '9:00 a. m. del día anterior', 'fa-calendar-day'],
         ['mismo_dia', 'El mismo día', '7:30 a. m.', 'fa-sun'],
-        ['hora_antes', '1 hora antes', 'cuando falta una hora', 'fa-stopwatch'],
     ];
-    const TIPO_TXT = { dia_antes: 'Un día antes', mismo_dia: 'El mismo día', hora_antes: '1 hora antes', manual: 'Enviada a mano', prueba: 'Prueba' };
+    const TIPO_TXT = { dia_antes: 'Un día antes', mismo_dia: 'El mismo día', hora_antes: '1 hora antes', antes: 'Recordatorio', manual: 'Enviada a mano', prueba: 'Prueba' };
+    const OPC_MIN = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 1440, 2880];
+    const MAX_AVISOS = 6;
+    /** «15 min», «1 h 30 min», «1 día». */
+    function txtMin(m) {
+        if (m < 60) return m + ' min';
+        if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return r ? `${h} h ${r} min` : `${h} h`; }
+        const d = Math.round(m / 144) / 10;
+        return d === 1 ? '1 día' : `${d} días`;
+    }
+    /** Los minutos antes de cada sesión en que se le avisa (lo viejo: «1 hora antes»). */
+    function avisosDe(x) {
+        const l = Array.isArray(x.avisos_min) ? x.avisos_min : (x.hora_antes ? [60] : []);
+        return [...new Set(l.map(Number).filter(m => m >= 1 && m <= 10080))].sort((a, b) => b - a);
+    }
+    /**
+     * Cuándo le avisan: los dos resúmenes (se prenden y apagan) y sus tiempos antes de
+     * cada sesión (se quitan con ×, se agregan de la lista o se escribe otro).
+     * «quien»: el id de la persona (administrador) o 'yo' (cada quien lo suyo).
+     */
+    function tiemposHTML(x, quien) {
+        const avisos = avisosDe(x);
+        const q = esc(quien);
+        const lleno = avisos.length >= MAX_AVISOS;
+        return `<div class="aga-chips aga-tiempos-ed" data-tiempos="${q}">
+            ${TIEMPOS.map(t => `<button type="button" class="aga-chip" aria-pressed="${!!x[t[0]]}" data-t="${t[0]}"
+                onclick="agAlertasTiempo('${q}','${t[0]}')" title="${esc(t[2])}"><i class="fas ${t[3]}"></i>${t[1]}</button>`).join('')}
+            ${avisos.map(m => `<span class="aga-chip aga-antes" aria-pressed="true"><i class="fas fa-stopwatch"></i>${esc(txtMin(m))} antes
+                <button type="button" class="aga-antes-x" onclick="agAlertasAntes('${q}','quitar',${m})" aria-label="Quitar el aviso de ${esc(txtMin(m))} antes"><i class="fas fa-xmark"></i></button></span>`).join('')}
+            ${lleno ? '' : `<select class="aga-antes-add" aria-label="Agregar un aviso antes de la sesión" onchange="agAlertasAntes('${q}','poner',this.value);this.value=''">
+                <option value="">+ Avisar antes…</option>
+                ${OPC_MIN.filter(m => !avisos.includes(m)).map(m => `<option value="${m}">${esc(txtMin(m))} antes</option>`).join('')}
+                <option value="otro">Otro tiempo…</option></select>`}
+            <span class="aga-otro" id="aga-otro-${q}" hidden>
+                <input type="number" min="1" max="999" id="aga-otro-n-${q}" placeholder="20" aria-label="Cuánto tiempo">
+                <select id="aga-otro-u-${q}" aria-label="Unidad"><option value="1">minutos</option><option value="60">horas</option><option value="1440">días</option></select>
+                <button type="button" class="aga-b is-sm is-pri" onclick="agAlertasOtroOk('${q}')">Agregar</button></span>
+        </div>`;
+    }
 
     /* ── El aviso, igual que lo arma la función (supabase/functions/agenda-alertas) ── */
     const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -89,10 +127,15 @@
         const hora = hhmm(f.hora_inicio);
         const color = AREA_COLOR[f.area || ''] || '#0a1f44';
         const cancelada = f.estatus === 'Cancelada';
-        const ico = cancelada ? '🚫' : f.tipo === 'hora_antes' ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
+        // «antes»: el tiempo que eligió cada quien (db/agenda_alertas_tiempos.sql).
+        const recordatorio = f.tipo === 'hora_antes' || f.tipo === 'antes';
+        const ini = minDe(f.hora_inicio);
+        const faltan = f.fecha_sesion && ini !== null ? difDias(f.fecha_sesion, ahora.fecha) * 1440 + ini - ahora.min : null;
+        const ico = cancelada ? '🚫' : recordatorio ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
         let titulo = `${ico} ${siglas}`;
         if (cancelada) titulo += ' · sesión cancelada';
-        else if (f.tipo === 'hora_antes') titulo += ` · ${c.frase}${hora ? ` (${hora} h)` : ''}`;
+        else if (recordatorio && faltan !== null && faltan < 1440) titulo += ` · ${faltan < 1 ? 'empieza ahora' : 'empieza en ' + enCuanto(faltan)}${hora ? ` (${hora} h)` : ''}`;
+        else if (recordatorio) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
         else if (c.frase) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
         else if (hora) titulo += ` · ${hora} h`;
         const lineas = [];
@@ -111,9 +154,17 @@
             sesion: {
                 id: f.reunion_id, siglas, nombre: f.comite_nombre || '', color, area: f.area || '',
                 fecha: f.fecha_sesion, hora, lugar: donde, numero: f.numero_sesion || '',
-                etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO' : c.corto,
+                etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO'
+                    : recordatorio && faltan !== null && faltan >= 1 && faltan < 1440 ? `EN ${enCuanto(faltan).toUpperCase()}` : c.corto,
             },
         };
+    }
+    /** «5 minutos», «1 hora», «2 h 30 min», «1 día» (igual que la función). */
+    function enCuanto(min) {
+        if (min < 60) return min === 1 ? '1 minuto' : `${min} minutos`;
+        if (min < 1440) { const h = Math.floor(min / 60), m = min % 60; return m ? `${h} h ${m} min` : h === 1 ? '1 hora' : `${h} horas`; }
+        const d = Math.round(min / 1440);
+        return d === 1 ? '1 día' : `${d} días`;
     }
     /** Una sesión de la Agenda en la forma que usa armarAviso. */
     function filaDe(r, extra) {
@@ -189,6 +240,14 @@
 .aga-chip[aria-pressed="true"]{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}
 .aga-chip[aria-pressed="true"] i{color:#4f46e5}
 .aga-chip:hover{border-color:#a5b4fc}
+.aga-antes{padding-right:4px}
+.aga-antes-x{border:0;background:transparent;color:#6366f1;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:.7rem}
+.aga-antes-x:hover{background:#e0e7ff;color:#b91c1c}
+.aga-antes-add{height:30px;border-radius:999px;border:1px dashed #a5b4fc;background:#fff;color:#3730a3;font-size:.78rem;font-weight:600;padding:0 10px}
+.aga-otro{display:inline-flex;align-items:center;gap:6px}
+.aga-otro[hidden]{display:none}
+.aga-otro input{width:64px;height:30px;border:1px solid #d6dbe4;border-radius:8px;padding:0 6px}
+.aga-otro select{height:30px;border:1px solid #d6dbe4;border-radius:8px}
 .aga-x{width:32px;height:32px;border-radius:9px;border:1px solid transparent;background:none;color:#94a3b8}
 .aga-x:hover{background:#fef2f2;color:#dc2626;border-color:#fecaca}
 .aga-nada{text-align:center;padding:22px 10px;color:#64748b;font-size:.88rem;border:1px dashed #d6dbe4;border-radius:14px}
@@ -395,9 +454,11 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
             const { data, error } = await c.from('agenda_alertas_destinatarios').select('*').eq('user_id', u.user.id).maybeSingle();
             if (error) return '';
             if (!data || !data.activo) return `<p class="text-muted small mt-3 mb-0"><i class="fas fa-circle-info me-1"></i>Un administrador decide quién recibe los avisos automáticos de las sesiones. Las alertas que te manden también te llegarán aquí.</p>`;
-            const cuando = TIEMPOS.filter(t => data[t[0]]).map(t => t[1].toLowerCase());
+            st.mio = data;
             const comites = data.comites && data.comites.length ? `${data.comites.length} ${data.comites.length === 1 ? 'comité' : 'comités'}` : 'todos los comités';
-            return `<div class="aga-aviso is-ok mt-3"><i class="fas fa-calendar-check"></i><div>Recibes avisos automáticos de <b>${esc(comites)}</b>${cuando.length ? `: ${esc(cuando.join(', '))}` : ''}.</div></div>`;
+            return `<div class="aga-aviso is-ok mt-3"><i class="fas fa-calendar-check"></i><div style="flex:1;min-width:0">Recibes avisos automáticos de <b>${esc(comites)}</b>.
+                <div class="mt-2 small"><b>¿Cuándo te avisamos?</b> Elige los que quieras; se guarda solo.</div>
+                <div class="mt-1">${tiemposHTML(data, 'yo')}</div></div></div>`;
         } catch (_) { return ''; }
     }
 
@@ -497,7 +558,8 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
             <div class="aga-card">
                 <div class="aga-card-h"><div><h4><i class="fas fa-robot"></i>Avisos automáticos</h4>
                     <small>A estas personas el sistema les avisa solo de las sesiones programadas. Elige de qué comités y cuándo.</small></div></div>
-                <div class="aga-tiempos">${TIEMPOS.map(t => `<span class="aga-tiempo"><i class="fas ${t[3]}"></i><b>${t[1]}</b><small>${t[2]}</small></span>`).join('')}</div>
+                <div class="aga-tiempos">${TIEMPOS.map(t => `<span class="aga-tiempo"><i class="fas ${t[3]}"></i><b>${t[1]}</b><small>${t[2]}</small></span>`).join('')}
+                    <span class="aga-tiempo"><i class="fas fa-stopwatch"></i><b>Antes de cada sesión</b><small>el tiempo que elijas: 15 min, 1 h, 1 día… (hasta ${MAX_AVISOS})</small></span></div>
                 <div class="aga-buscar"><i class="fas fa-user-plus"></i>
                     <input type="search" id="aga-q" placeholder="Agregar persona: escribe su nombre o correo…" autocomplete="off"
                         oninput="agAlertasSugerir(this.value)" onfocus="agAlertasSugerir(this.value)">
@@ -528,8 +590,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         return `<div class="aga-row" data-uid="${esc(x.user_id)}">
             <span class="aga-av" style="--c:${colorDe(x.email)}">${esc(iniciales(x.nombre))}</span>
             <div class="aga-who"><b>${esc(x.nombre)}</b><small>${esc(x.email)}</small>${devHTML(x)}</div>
-            <div class="aga-chips">${TIEMPOS.map(t => `<button type="button" class="aga-chip" aria-pressed="${!!x[t[0]]}" data-t="${t[0]}"
-                onclick="agAlertasTiempo('${x.user_id}','${t[0]}')" title="${esc(t[2])}"><i class="fas ${t[3]}"></i>${t[1]}</button>`).join('')}</div>
+            ${tiemposHTML(x, x.user_id)}
             <button type="button" class="aga-b is-sm" onclick="agAlertasComites('${x.user_id}')" title="De qué comités le avisa"><i class="fas fa-users-rectangle"></i>${esc(comitesTxt(x))}</button>
             <button type="button" class="aga-x" onclick="agAlertasQuitar('${x.user_id}')" title="Ya no avisarle" aria-label="Quitar"><i class="fas fa-xmark"></i></button>
         </div>`;
@@ -576,7 +637,8 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         const c = await cliente();
         const { error } = await c.rpc('agenda_alertas_guardar_destinatario', {
             p_user: x.user_id, p_activo: true, p_comites: x.comites && x.comites.length ? x.comites : null,
-            p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia, p_hora_antes: !!x.hora_antes,
+            p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia, p_hora_antes: avisosDe(x).includes(60),
+            p_avisos: avisosDe(x),
         });
         if (error) { toast('No se guardó: ' + error.message, '#dc2626'); return false; }
         return true;
@@ -585,7 +647,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
     window.agAlertasAgregar = async function (uid) {
         const x = (st.personas || []).find(p => p.user_id === uid);
         if (!x) return;
-        const nuevo = Object.assign({}, x, { automatico: true, activo: true, comites: null, dia_antes: true, mismo_dia: true, hora_antes: true });
+        const nuevo = Object.assign({}, x, { automatico: true, activo: true, comites: null, dia_antes: true, mismo_dia: true, hora_antes: true, avisos_min: [60] });
         if (!(await guardar(nuevo))) return;
         Object.assign(x, nuevo);
         pintarPestana();
@@ -593,15 +655,65 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         if (!x.dispositivos) toast('Aún no activa su teléfono: le llegarán cuando lo active', '#b45309');
     };
 
-    window.agAlertasTiempo = async function (uid, t) {
-        const x = (st.personas || []).find(p => p.user_id === uid);
+    /** La persona (o «yo») cuyos tiempos se están cambiando. */
+    const personaDe = quien => (quien === 'yo' ? st.mio : (st.personas || []).find(p => p.user_id === quien));
+    async function guardarTiempos(quien, x) {
+        if (quien !== 'yo') return guardar(x);
+        const c = await cliente();
+        const { error } = await c.rpc('agenda_alertas_mis_tiempos', { p_avisos: avisosDe(x), p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia });
+        if (error) { toast('No se guardó: ' + error.message, '#dc2626'); return false; }
+        return true;
+    }
+    function repintarTiempos(quien) {
+        const x = personaDe(quien);
+        const box = document.querySelector(`[data-tiempos="${quien}"]`);
+        if (x && box) box.outerHTML = tiemposHTML(x, quien);
+    }
+    const sinMomentos = x => !x.dia_antes && !x.mismo_dia && !avisosDe(x).length;
+
+    window.agAlertasTiempo = async function (quien, t) {
+        const x = personaDe(quien);
         if (!x) return;
         const prev = x[t];
         x[t] = !prev;
-        if (!x.dia_antes && !x.mismo_dia && !x.hora_antes) { x[t] = prev; toast('Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
-        const btn = document.querySelector(`.aga-row[data-uid="${uid}"] .aga-chip[data-t="${t}"]`);
-        if (btn) btn.setAttribute('aria-pressed', String(!!x[t]));
-        if (!(await guardar(x))) { x[t] = prev; if (btn) btn.setAttribute('aria-pressed', String(!!prev)); }
+        if (sinMomentos(x)) { x[t] = prev; toast(quien === 'yo' ? 'Deja al menos un momento para avisarte' : 'Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
+        repintarTiempos(quien);
+        if (!(await guardarTiempos(quien, x))) { x[t] = prev; repintarTiempos(quien); }
+        else if (quien === 'yo') toast('Listo: así te avisaremos', '#059669');
+    };
+
+    /** Agrega o quita un «N minutos antes». */
+    window.agAlertasAntes = async function (quien, accion, valor) {
+        const x = personaDe(quien);
+        if (!x || !valor) return;
+        if (valor === 'otro') {
+            const o = document.getElementById('aga-otro-' + quien);
+            if (o) { o.hidden = false; document.getElementById('aga-otro-n-' + quien)?.focus(); }
+            return;
+        }
+        const m = Math.round(Number(valor));
+        const antes = avisosDe(x);
+        let nuevos;
+        if (accion === 'quitar') nuevos = antes.filter(v => v !== m);
+        else {
+            if (!(m >= 1 && m <= 10080)) { toast('Elige entre 1 minuto y 7 días antes', '#b45309'); return; }
+            if (antes.includes(m)) return;
+            if (antes.length >= MAX_AVISOS) { toast(`Como máximo ${MAX_AVISOS} avisos antes de cada sesión`, '#b45309'); return; }
+            nuevos = antes.concat(m);
+        }
+        const prev = x.avisos_min;
+        x.avisos_min = nuevos;
+        if (sinMomentos(x)) { x.avisos_min = prev; toast(quien === 'yo' ? 'Deja al menos un momento para avisarte' : 'Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
+        x.hora_antes = nuevos.includes(60);
+        repintarTiempos(quien);
+        if (!(await guardarTiempos(quien, x))) { x.avisos_min = prev; x.hora_antes = avisosDe(x).includes(60); repintarTiempos(quien); }
+        else toast(accion === 'quitar' ? 'Aviso quitado' : `Listo: ${quien === 'yo' ? 'te avisaremos' : 'le avisaremos'} ${txtMin(m)} antes`, '#059669');
+    };
+    window.agAlertasOtroOk = function (quien) {
+        const n = Number(document.getElementById('aga-otro-n-' + quien)?.value);
+        const u = Number(document.getElementById('aga-otro-u-' + quien)?.value) || 1;
+        if (!(n > 0)) { toast('Escribe cuánto tiempo antes', '#b45309'); return; }
+        window.agAlertasAntes(quien, 'poner', n * u);
     };
 
     window.agAlertasQuitar = async function (uid) {

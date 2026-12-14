@@ -260,10 +260,15 @@ export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     const color = AREA_COLOR[f.area || ''] || '#0a1f44';
     const cancelada = f.estatus === 'Cancelada';
 
-    const ico = cancelada ? '🚫' : f.tipo === 'hora_antes' ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
+    // «antes»: el tiempo que eligió cada quien (db/agenda_alertas_tiempos.sql).
+    const recordatorio = f.tipo === 'hora_antes' || f.tipo === 'antes';
+    const ini = minDe(f.hora_inicio);
+    const faltan = f.fecha_sesion && ini !== null ? difDias(f.fecha_sesion, ahora.fecha) * 1440 + ini - ahora.min : null;
+    const ico = cancelada ? '🚫' : recordatorio ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
     let titulo = `${ico} ${siglas}`;
     if (cancelada) titulo += ' · sesión cancelada';
-    else if (f.tipo === 'hora_antes') titulo += ` · ${c.frase}${hora ? ` (${hora} h)` : ''}`;
+    else if (recordatorio && faltan !== null && faltan < 1440) titulo += ` · ${faltan < 1 ? 'empieza ahora' : 'empieza en ' + enCuanto(faltan)}${hora ? ` (${hora} h)` : ''}`;
+    else if (recordatorio) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
     else if (c.frase) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
     else if (hora) titulo += ` · ${hora} h`;
 
@@ -286,13 +291,14 @@ export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
         cuerpo: lineas.join('\n'),
         tag: `ag-${f.reunion_id}-${f.tipo === 'manual' ? 'm' + f.id : f.tipo}`,
         // Las que importan se quedan en pantalla hasta que las vean.
-        insistente: f.tipo === 'hora_antes' || f.tipo === 'manual',
+        insistente: recordatorio || f.tipo === 'manual',
         url: `?ag_sesion=${f.reunion_id}#agenda`,
         gcal: cancelada ? '' : linkGoogle(f, siglas),
         sesion: {
             id: f.reunion_id, siglas, nombre: f.comite_nombre || '', color, area: f.area || '',
             fecha: f.fecha_sesion, hora, lugar: donde, numero: f.numero_sesion || '',
-            etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO' : c.corto,
+            etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO'
+                : recordatorio && faltan !== null && faltan >= 1 && faltan < 1440 ? `EN ${enCuanto(faltan).toUpperCase()}` : c.corto,
         },
     };
 }
@@ -400,7 +406,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);
