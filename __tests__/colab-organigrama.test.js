@@ -1203,6 +1203,24 @@ describe('descargar (PDF, Word, PowerPoint) y moverse sin rueda', () => {
         delete window.employeePhotoUpload;
     });
 
+    test('botón de ayuda: cuatro pestañas, se cambia entre ellas, cierra con «Entendido» y abre con «?»', async () => {
+        await abrir(gente());
+        document.getElementById('og-ayuda').click();
+        const dlg = () => document.querySelector('#og-dialogo .og-ayuda');
+        expect(dlg()).not.toBeNull();
+        expect([...dlg().querySelectorAll('[data-tab]')].map(b => b.textContent)).toEqual(['Moverte y ver', 'Acomodar personas', 'Áreas y tarjetas', 'Colores y descargar']);
+        expect(dlg().textContent).toContain('Ver todo');
+        expect(dlg().textContent).toContain('Tienes permiso para acomodar');
+        dlg().querySelector('[data-tab="areas"]').click();
+        expect(dlg().querySelector('[data-tab="areas"]').classList.contains('on')).toBe(true);
+        expect(dlg().textContent).toContain('Que un área dependa de otra');
+        boton('Entendido').click();
+        expect(document.getElementById('og-dialogo').hidden).toBe(true);
+        document.getElementById('colabOrgModal').dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }));
+        expect(dlg()).not.toBeNull();
+        boton('Entendido').click();
+    });
+
     test('el panel trae barra gruesa con flechas y botones Subir y Bajar, para quien no usa la rueda', async () => {
         await abrir(gente());
         const css = document.getElementById('og-css').textContent;

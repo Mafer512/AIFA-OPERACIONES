@@ -1220,6 +1220,27 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
 .og-export-caja .og-foto{top:0;bottom:0;margin:auto 0;transform:none}
 .og-export-caja .og-sel .og-caja{box-shadow:0 1px 3px rgba(0,0,0,.08)}
 @media (max-width:820px){.og-dsc-fmt{grid-template-columns:1fr}.og-dsc-fmt button{flex-direction:row;align-items:center;gap:.7rem;text-align:left}.og-dsc-fmt i{margin:0}.og-descargar-btn span{display:none}}
+/* Ayuda */
+.og-ayuda{width:min(760px,100%)!important;padding:0!important;overflow:hidden}
+.og-ayuda-cab{display:flex;align-items:center;gap:.8rem;padding:1rem 1.2rem;color:#fff;background:linear-gradient(120deg,#0b1b33,#12304f 55%,#1f5f99)}
+.og-ayuda-cab > i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.14);font-size:1.15rem;flex:none}
+.og-ayuda-cab h6{margin:0;font-size:1rem;font-weight:800;color:#fff}
+.og-ayuda-cab small{display:block;color:#bfd3f2;font-size:.76rem}
+.og-ayuda-tabs{display:flex;gap:.3rem;padding:.6rem 1.2rem 0;border-bottom:1px solid #e5e9f0;flex-wrap:wrap}
+.og-ayuda-tabs button{border:0;background:none;padding:.45rem .75rem;font-size:.8rem;font-weight:700;color:#64748b;border-bottom:2px solid transparent;margin-bottom:-1px;min-height:0}
+.og-ayuda-tabs button.on{color:#12304f;border-bottom-color:#b7791f}
+.og-ayuda-cuerpo{padding:1rem 1.2rem;max-height:min(60vh,520px);overflow-y:auto}
+.og-ayuda-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+@media (max-width:640px){.og-ayuda-grid{grid-template-columns:1fr}}
+.og-ayuda-it{display:flex;gap:.65rem;padding:.7rem .75rem;border:1px solid #e9eef5;border-radius:12px;background:#fbfcfe}
+.og-ayuda-it > i{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--c,#12304f);background:color-mix(in srgb,var(--c,#12304f) 11%,#fff);font-size:.9rem}
+.og-ayuda-it > div > b{display:block;font-size:.84rem;color:#0f172a;margin-bottom:.15rem}
+.og-ayuda-it p b{color:#0f172a}
+.og-ayuda-pie .og-b-pri{padding:.45rem 1.2rem;border-radius:999px;font-weight:700}
+.og-ayuda-it p{margin:0;font-size:.78rem;color:#475569;line-height:1.4}
+.og-ayuda-it kbd{font:700 .7rem ui-monospace,Consolas,monospace;background:#fff;border:1px solid #cbd5e1;border-bottom-width:2px;border-radius:5px;padding:.05rem .3rem;color:#1e293b}
+.og-ayuda-nota{margin-top:.8rem;font-size:.76rem;color:#64748b;background:#f6f8fb;border-radius:10px;padding:.55rem .75rem}
+.og-ayuda-pie{display:flex;justify-content:flex-end;gap:.5rem;padding:.75rem 1.2rem;border-top:1px solid #e5e9f0;background:#fafbfd}
 @media print{.og-barra,.og-panel,.og-aviso{display:none!important}}
 `;
 
@@ -1282,6 +1303,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             + '<div class="og-modos" role="group" aria-label="Qué mostrar"><button type="button" data-modo="personas" class="on" aria-pressed="true">Personas</button><button type="button" data-modo="cargos" aria-pressed="false">Solo cargos</button></div>'
             + '<div class="og-buscar"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="og-buscar" placeholder="Buscar persona, puesto o área…" autocomplete="off" aria-label="Buscar en el organigrama"><div class="og-res" id="og-res" hidden></div></div>'
             + '<div class="og-zoom" aria-label="Acercar o alejar"><button type="button" data-zoom="-" title="Alejar">−</button><span id="og-zoom-v">100%</span><button type="button" data-zoom="+" title="Acercar">+</button><button type="button" data-zoom="todo" title="Ver todo el organigrama"><i class="fas fa-expand" aria-hidden="true"></i></button></div>'
+            + '<button type="button" class="og-colores-btn" id="og-ayuda" title="Cómo usar el organigrama" aria-label="Ayuda: cómo usar el organigrama"><i class="fas fa-circle-question" aria-hidden="true"></i></button>'
             + '<button type="button" class="og-colores-btn" id="og-colores" title="Colores de las tarjetas" aria-label="Colores de las tarjetas"><i class="fas fa-palette" aria-hidden="true"></i></button>'
             + '<button type="button" class="og-descargar-btn" id="og-descargar" title="Descargar el organigrama en PDF, Word o PowerPoint"><i class="fas fa-download" aria-hidden="true"></i> <span>Descargar</span></button>'
             + '<button type="button" class="og-agregar-btn" id="og-agregar-btn" hidden><i class="fas fa-user-plus" aria-hidden="true"></i> Agregar persona</button>'
@@ -3123,6 +3145,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             else if (e.key === '+' || e.key === '=') zoomEn(st.zoom * 1.25, null, null, true);
             else if (e.key === '-' || e.key === '_') zoomEn(st.zoom / 1.25, null, null, true);
             else if (e.key === '0') vistaInicial(true);
+            else if (e.key === '?') dialogoAyuda();
             else return;
             e.preventDefault();
         });
@@ -3278,6 +3301,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         el.querySelector('#og-dup').addEventListener('click', () => dialogoParecidas());
         el.querySelector('#og-bor').addEventListener('click', () => dialogoBorradas());
         el.querySelector('#og-colores').addEventListener('click', () => dialogoColores());
+        el.querySelector('#og-ayuda').addEventListener('click', () => dialogoAyuda());
         el.querySelector('#og-descargar').addEventListener('click', () => dialogoDescargar());
         el.querySelector('#og-agregar-btn').addEventListener('click', () => dialogoAgregar());
 
@@ -3823,6 +3847,74 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         if (ok) ok.focus();
     }
 
+
+    /* ---------- Ayuda: cómo usar el organigrama ---------- */
+
+    function dialogoAyuda(pestana) {
+        const caja = $('og-dialogo');
+        if (!caja) return;
+        const editor = Boolean(st.ctx && st.ctx.puedeEditar);
+        const tactil = esTactil();
+        const it = (icono, color, titulo, texto) => '<div class="og-ayuda-it" style="--c:' + color + '"><i class="fas ' + icono + '" aria-hidden="true"></i><div><b>' + titulo + '</b><p>' + texto + '</p></div></div>';
+        const PESTANAS = [
+            { k: 'ver', t: 'Moverte y ver', html: () => '<div class="og-ayuda-grid">'
+                + it('fa-hand', '#12304f', 'Moverte', tactil ? 'Desliza con un dedo para recorrer el organigrama.' : 'Arrastra el fondo con el mouse. También con las flechas <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd>.')
+                + it('fa-magnifying-glass-plus', '#1f5f99', 'Acercar y alejar', tactil ? 'Pellizca con dos dedos, o usa <b>−</b> y <b>+</b> de arriba.' : 'Con la rueda del mouse, donde esté el cursor. O con <b>−</b> / <b>+</b> de arriba, o <kbd>+</kbd> <kbd>−</kbd> del teclado.')
+                + it('fa-expand', '#0f766e', 'Ver todo', 'El botón <i class="fas fa-expand"></i> (o la tecla <kbd>0</kbd>) acomoda el organigrama completo en la pantalla.')
+                + it('fa-hand-pointer', '#b45309', 'Ver un área', (tactil ? 'Toca' : 'Haz clic en') + ' una tarjeta: a la derecha se abre quién está ahí, su titular y sus plazas. ' + (tactil ? '' : 'Con doble clic la acercas.'))
+                + it('fa-search', '#12304f', 'Buscar', 'Escribe un nombre, puesto o área en «Buscar» y elige el resultado: te lleva directo a su tarjeta.')
+                + it('fa-image-portrait', '#8f2746', 'Foto en grande', tactil ? 'En el panel, toca la persona para ver su ficha.' : 'Pasa el mouse sobre una foto para verla en grande.')
+                + it('fa-briefcase', '#5d7086', 'Personas o Solo cargos', '«Solo cargos» enseña los puestos y las vacantes, sin nombres: útil para presentar la estructura.')
+                + it('fa-users', '#2b7a4b', 'Quién más lo ve', 'Arriba aparecen las iniciales de quien tiene abierto el organigrama al mismo tiempo. Lo que cambien se ve aquí solo.')
+                + '</div>' },
+            { k: 'personas', t: 'Acomodar personas', html: () => (editor ? '' : '<div class="og-ayuda-nota" style="margin:0 0 .7rem"><i class="fas fa-lock me-1"></i>Esto lo hace quien tiene permiso de edición en Colaboradores.</div>')
+                + '<div class="og-ayuda-grid">'
+                + it('fa-right-left', '#1f5f99', 'Cambiar a alguien de área', 'En el panel, junto a la persona, el botón <i class="fas fa-right-left"></i>; luego ' + (tactil ? 'toca' : 'haz clic en') + ' la tarjeta del área nueva. También puedes arrastrarla desde el panel hasta la tarjeta.')
+                + it('fa-star', '#b45309', 'Titular del área', 'La <i class="fas fa-star"></i> la pone como quien encabeza el área (su foto sale en la tarjeta). Para quitarla, la media estrella.')
+                + it('fa-sitemap', '#0f766e', 'A cargo de dos áreas', 'Al llevar a alguien a otra área, elige «Sólo a cargo (no cambia de área)»: se queda en la suya y además encabeza la otra.')
+                + it('fa-user-plus', '#12304f', 'Agregar persona', '«Agregar persona» (arriba) o «Agregar persona a esta área» en el panel: busca a quien ya está en Colaboradores y llévala al área.')
+                + it('fa-rotate-left', '#5d7086', 'Deshacer', 'Cada cambio muestra «Deshacer» unos segundos. Se guarda en la ficha de la persona y en su historial.')
+                + it('fa-user-clock', '#8f2746', 'Sin área', 'El botón «Sin área» lista a quien le falta capturar dónde trabaja, para acomodarlo.')
+                + '</div>' },
+            { k: 'areas', t: 'Áreas y tarjetas', html: () => (editor ? '' : '<div class="og-ayuda-nota" style="margin:0 0 .7rem"><i class="fas fa-lock me-1"></i>Esto lo hace quien tiene permiso de edición en Colaboradores.</div>')
+                + '<div class="og-ayuda-grid">'
+                + it('fa-arrows-up-down-left-right', '#12304f', 'Que un área dependa de otra', (tactil ? 'Deja presionada una tarjeta y arrástrala' : 'Arrastra una tarjeta') + ' sobre otra. Te pregunta: «Que dependa» (queda a su cargo) o «Unir» (son la misma).')
+                + it('fa-pen', '#1f5f99', 'Editar la tarjeta', 'Elige el área y toca el lápiz (abajo a la derecha de la tarjeta): nombre del área, texto del cargo y si se ve su línea.')
+                + it('fa-plus', '#0f766e', 'Agregar un área', 'En el panel del área, «Agregar área a su cargo»: eliges el tipo (gerencia, coordinación, jefatura u otro) y el nombre.')
+                + it('fa-trash-can', '#b91c1c', 'Borrar una tarjeta', 'En el panel, «Borrar tarjeta». Si tiene gente, te pregunta a dónde pasa. Nada se pierde: queda en «Borradas».')
+                + it('fa-box-archive', '#5d7086', 'Borradas', 'El botón «Borradas» enseña las tarjetas que se quitaron o unieron; «Regresar» las pone de nuevo en su lugar.')
+                + it('fa-clone', '#b45309', 'Parecidas', '«Parecidas» avisa de áreas que parecen la misma escrita de dos formas, para unirlas o marcar que son distintas.')
+                + '</div>' },
+            { k: 'mas', t: 'Colores y descargar', html: () => '<div class="og-ayuda-grid">'
+                + it('fa-palette', '#8f2746', 'Colores', 'El botón <i class="fas fa-palette"></i> cambia el color de subdirecciones, gerencias y coordinaciones. Con permiso de edición, quedan para todos.')
+                + it('fa-download', '#1f5f99', 'Descargar', '«Descargar» lo da en PDF, Word o PowerPoint, con portada, la vista general y una página por subdirección. Se arma en tu equipo.')
+                + it('fa-keyboard', '#12304f', 'Atajos', '<kbd>+</kbd> <kbd>−</kbd> acercar · <kbd>0</kbd> ver todo · flechas para recorrer · <kbd>?</kbd> esta ayuda · <kbd>Esc</kbd> cancelar.')
+                + it('fa-circle-info', '#0f766e', '¿De dónde sale?', 'De Colaboradores: cada quien aparece donde está comisionado y, si no, en su plaza. Las vacantes se ven como «Vacante».')
+                + '</div>' },
+        ];
+        let actual = PESTANAS.some(p => p.k === pestana) ? pestana : 'ver';
+        const pintar = () => {
+            caja.innerHTML = '<div class="og-dlg og-ayuda" role="dialog" aria-modal="true" aria-labelledby="og-ayuda-t">'
+                + '<div class="og-ayuda-cab"><i class="fas fa-circle-question" aria-hidden="true"></i><div><h6 id="og-ayuda-t">Cómo usar el organigrama</h6>'
+                + '<small>' + (editor ? 'Tienes permiso para acomodar personas y áreas.' : 'Puedes recorrerlo, buscar y descargarlo.') + '</small></div></div>'
+                + '<div class="og-ayuda-tabs" role="tablist">' + PESTANAS.map(p => '<button type="button" role="tab" aria-selected="' + (p.k === actual) + '" data-tab="' + p.k + '"' + (p.k === actual ? ' class="on"' : '') + '>' + p.t + '</button>').join('') + '</div>'
+                + '<div class="og-ayuda-cuerpo">' + PESTANAS.find(p => p.k === actual).html() + '</div>'
+                + '<div class="og-ayuda-pie"><button type="button" class="og-b-pri" data-r="ok">Entendido</button></div></div>';
+        };
+        const cerrar = () => { caja.hidden = true; caja.innerHTML = ''; caja.onclick = null; caja.onkeydown = null; };
+        pintar();
+        caja.hidden = false;
+        caja.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
+        caja.onclick = e => {
+            if (e.target === caja) { cerrar(); return; }
+            const t = e.target.closest('[data-tab]');
+            if (t) { actual = t.dataset.tab; pintar(); caja.querySelector('[data-tab="' + actual + '"]').focus(); return; }
+            if (e.target.closest('[data-r="ok"]')) cerrar();
+        };
+        const ok = caja.querySelector('[data-r=ok]');
+        if (ok) ok.focus();
+    }
+
     function mostrarPista() {
         const h = $('og-hint');
         if (!h) return;
@@ -3830,6 +3922,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         h.innerHTML = esTactil()
             ? '<i class="fas fa-hand-pointer" aria-hidden="true"></i> Desliza para moverte · pellizca para acercar · ' + (acomoda ? 'deja presionada un área para acomodarla' : 'toca un área para ver quién está')
             : '<i class="fas fa-hand" aria-hidden="true"></i> Arrastra ' + (acomoda ? 'el fondo ' : '') + 'para moverte · rueda para acercar o alejar · ' + (acomoda ? 'arrastra un área sobre otra para que dependa de ella o unirlas' : 'doble clic en un área para verla de cerca');
+        h.innerHTML += ' · <b>?</b> ayuda';
         h.classList.remove('fuera');
         clearTimeout(_pistaT);
         _pistaT = setTimeout(() => h.classList.add('fuera'), 9000);
