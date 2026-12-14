@@ -66,9 +66,11 @@ CREATE POLICY "colab_org: quitan editores" ON public.colab_organigrama_titulares
 --   agregar  un área que no estaba
 --   ocultar  una tarjeta quitada (mientras esté vacía)
 --   distinta dos áreas de nombre parecido que no son la misma
+--   ajuste   cómo se ve su tarjeta: otro nombre del área, el texto del cargo
+--            («Encargado de la Gerencia…») y si se oculta su línea (ruta jsonb)
 CREATE TABLE IF NOT EXISTS public.colab_organigrama_areas (
   clave           text NOT NULL CHECK (length(clave) BETWEEN 3 AND 1700),
-  accion          text NOT NULL CHECK (accion IN ('mover', 'agregar', 'ocultar', 'distinta')),
+  accion          text NOT NULL CHECK (accion IN ('mover', 'agregar', 'ocultar', 'distinta', 'ajuste')),
   ruta            jsonb,                          -- {direccion, subdireccion, gerencia, coordinacion}
   origen          jsonb,                          -- de dónde venía (para mostrarlo)
   unir            boolean NOT NULL DEFAULT false,
@@ -77,6 +79,10 @@ CREATE TABLE IF NOT EXISTS public.colab_organigrama_areas (
   PRIMARY KEY (clave, accion),
   CHECK (accion NOT IN ('mover', 'agregar') OR (ruta IS NOT NULL AND jsonb_typeof(ruta) = 'object'))
 );
+-- Quien ya tenía la tabla: el tipo nuevo «ajuste».
+ALTER TABLE public.colab_organigrama_areas DROP CONSTRAINT IF EXISTS colab_organigrama_areas_accion_check;
+ALTER TABLE public.colab_organigrama_areas ADD CONSTRAINT colab_organigrama_areas_accion_check
+  CHECK (accion IN ('mover', 'agregar', 'ocultar', 'distinta', 'ajuste'));
 COMMENT ON TABLE public.colab_organigrama_areas IS 'Áreas del organigrama de Colaboradores acomodadas a mano: de quién depende cada una, agregadas y borradas.';
 
 DROP TRIGGER IF EXISTS colab_org_sello ON public.colab_organigrama_areas;

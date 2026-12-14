@@ -868,6 +868,46 @@ describe('áreas acomodadas a mano', () => {
         expect(document.getElementById('og-css').textContent).toMatch(/\.og-n-gerencia \.og-cargo\{background:linear-gradient\(180deg,var\(--og-c-gerencia/);
     });
 
+    test('editar la tarjeta: otro nombre, el texto del cargo y ocultar su línea; se guarda y se puede quitar', async () => {
+        const b = base();
+        await abrir(gente(), b);
+        puntero(tarjeta(kGSO), 'pointerdown', 10, 10);
+        tarjeta(kGSO).click();
+        expect(tarjeta(kGSO).querySelector('.og-editar')).not.toBeNull();   // el lápiz en la tarjeta elegida
+        tarjeta(kGSO).querySelector('.og-editar').click();
+        document.getElementById('og-et-nombre').value = 'Gerencia de Seguridad Operacional y Prueba';
+        document.getElementById('og-et-cargo').value = 'Encargado de la Gerencia de Prueba';
+        document.getElementById('og-et-linea').checked = true;
+        boton('Guardar').click();
+        await espera();
+        const fila = [...b.areas.values()].find(f => f.accion === 'ajuste');
+        expect(fila).toEqual(expect.objectContaining({ clave: kGSO, ruta: { nombre: 'Gerencia de Seguridad Operacional y Prueba', cargo: 'Encargado de la Gerencia de Prueba', sin_linea: true } }));
+        const t = tarjeta(kGSO);                                              // misma clave: la ficha de nadie cambia
+        expect(t.querySelector('.og-cargo').textContent).toBe('Encargado de la Gerencia de Prueba');
+        expect(t.querySelector('.og-cargo').getAttribute('title')).toBe('Gerencia de Seguridad Operacional y Prueba');
+        expect(t.closest('li').classList.contains('og-sin-linea')).toBe(true);
+        expect(document.getElementById('og-panel').textContent).toContain('Nombre cambiado');
+        // Dejarlo todo como estaba borra el ajuste.
+        tarjeta(kGSO).click();
+        acc('area-editar').click();
+        document.getElementById('og-et-nombre').value = GSO;
+        document.getElementById('og-et-cargo').value = '';
+        document.getElementById('og-et-linea').checked = false;
+        boton('Guardar').click();
+        await espera();
+        expect([...b.areas.values()].some(f => f.accion === 'ajuste')).toBe(false);
+        expect(tarjeta(kGSO).closest('li').classList.contains('og-sin-linea')).toBe(false);
+    });
+
+    test('la línea punteada del director llega sólo hasta la tarjeta más lejana y no queda sola', () => {
+        const css = document.getElementById('og-css').textContent;
+        expect(css).toMatch(/\.og-lado-in\.og-medido::before\{left:var\(--og-l-izq\);right:auto;width:var\(--og-l-ancho\)\}/);
+        expect(css).toMatch(/\.og-lado-in\.og-sin-lado::before\{display:none\}/);
+        // Las tarjetas siempre con su título completo (atributo bien cerrado).
+        expect(document.querySelector('#og-lienzo .og-cargo').getAttribute('title')).toBeTruthy();
+        expect(document.querySelector('#og-lienzo .og-cargo').outerHTML).not.toMatch(/title=""/);
+    });
+
     test('la tabla de áreas: la leen los de Colaboradores, la cambian los editores, nadie de fuera', () => {
         const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'colab_organigrama.sql'), 'utf8');
         expect(sql).toMatch(/ALTER TABLE public\.colab_organigrama_areas ENABLE ROW LEVEL SECURITY/);

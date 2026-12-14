@@ -239,7 +239,7 @@
     }
 
     function prepararAreas(filas) {
-        const a = { mover: new Map(), depende: new Map(), agregar: [], ocultar: new Set(), distintas: new Set() };
+        const a = { mover: new Map(), depende: new Map(), agregar: [], ocultar: new Set(), distintas: new Set(), ajustes: new Map() };
         (filas || []).forEach(f => {
             if (!f || !f.clave) return;
             const clave = String(f.clave);
@@ -251,6 +251,13 @@
             else if (f.accion === 'agregar' && ruta) a.agregar.push({ clave: claveDe(ruta), ruta, tipo: limpiar(f.ruta.tipo).slice(0, 40) });
             else if (f.accion === 'ocultar') a.ocultar.add(clave);
             else if (f.accion === 'distinta') a.distintas.add(clave);
+            else if (f.accion === 'ajuste' && f.ruta && typeof f.ruta === 'object') {
+                a.ajustes.set(clave, {
+                    nombre: limpiar(f.ruta.nombre).slice(0, 140),
+                    cargo: limpiar(f.ruta.cargo).slice(0, 160),
+                    sinLinea: f.ruta.sin_linea === true,
+                });
+            }
         });
         return a;
     }
@@ -561,6 +568,15 @@
 
         const total = n => { n.total = n.personas.length + n.hijos.reduce((s, h) => s + total(h), 0); return n.total; };
         m.raices.forEach(total);
+        // Cómo se ve cada tarjeta (lo que se editó a mano). La clave y la ruta no cambian:
+        // a la gente se le sigue escribiendo el nombre capturado.
+        areas.ajustes.forEach((aj, clave) => {
+            const n = m.nodos.get(clave);
+            if (!n) return;
+            if (aj.nombre && aj.nombre !== n.nombre) { n.nombreCapturado = n.nombre; n.nombre = aj.nombre; }
+            if (aj.cargo) n.cargoTexto = aj.cargo;
+            if (aj.sinLinea) n.sinLinea = true;
+        });
         m.parecidas = buscarParecidas(m, areas.distintas);
         m.nodos.forEach(n => { n.personas.sort(porRango); n.titular = elegirTitular(n, o.titulares); });
         m.sinArea.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -637,7 +653,7 @@
         const cargos = o.modo === 'cargos';
         const t = n.titular;
         const p = t && t.persona;
-        const etiqueta = (t && t.encargado ? 'Enc. ' : '') + abreviar(n.nombre);
+        const etiqueta = n.cargoTexto || ((t && t.encargado ? 'Enc. ' : '') + abreviar(n.nombre));
         const vacia = n.vacantes.length ? 'Vacante' : 'Sin titular';
         const linea = cargos ? (p ? (p.puesto || 'Titular sin puesto capturado') : vacia) : (p ? p.nombre : vacia);
         const cuenta = cargos ? n.personas.length + n.vacantes.length : n.personas.length;
@@ -653,10 +669,11 @@
             + ' aria-label="' + esc(n.nombre + ': ' + linea) + '">'
             + '<div class="og-foto">' + avatar(p, o) + '</div>'
             + '<div class="og-caja">'
-            + '<div class="og-cargo' + (etiqueta.length > 48 ? ' og-largo' : '') + '" title=""' + esc(n.nombre + (n.libre ? ' (capturada fuera del catálogo)' : '')) + '">' + esc(etiqueta) + '</div>'
+            + '<div class="og-cargo' + (etiqueta.length > 48 ? ' og-largo' : '') + '" title="' + esc(n.nombre + (n.libre ? ' (capturada fuera del catálogo)' : '')) + '">' + esc(etiqueta) + '</div>'
             + '<div class="og-nombre">' + esc(linea) + '</div>'
             + '</div>'
             + (cuenta ? '<span class="og-cnt" title="' + esc(cuentaTxt) + '">' + cuenta + '</span>' : '')
+            + (o.editable && o.areasOk && o.sel === n.clave ? '<button type="button" class="og-editar" data-editar="' + esc(n.clave) + '" title="Editar esta tarjeta: nombre, cargo y línea" aria-label="Editar la tarjeta de ' + esc(n.nombre) + '"><i class="fas fa-pen"></i></button>' : '')
             + '</div>';
     }
 
@@ -667,11 +684,11 @@
         // a las subdirecciones hacia abajo y despega al director de ellas.
         const hojas = !aLoAncho && (n.nivel === 'gerencia' || n.nivel === 'coordinacion') ? n.hijos.filter(h => h.nivel === 'coordinacion' && !h.hijos.length) : [];
         const ramas = n.hijos.filter(h => !hojas.includes(h));
-        const columna = hojas.length ? '<div class="og-col">' + hojas.map(h => tarjeta(h, o)).join('') + '</div>' : '';
+        const columna = hojas.length ? '<div class="og-col">' + hojas.map(h => tarjeta(h, o).replace('class="og-t ', h.sinLinea ? 'class="og-t og-sin-linea ' : 'class="og-t ')).join('') + '</div>' : '';
         let abajo = '';
         if (columna && !ramas.length) abajo = columna;
         else if (n.hijos.length) abajo = '<ul class="og-fila">' + (columna ? '<li class="og-li-col">' + columna + '</li>' : '') + ramas.map(h => rama(h, o, aLoAncho)).join('') + '</ul>';
-        return '<li>' + tarjeta(n, o) + abajo + '</li>';
+        return '<li' + (n.sinLinea ? ' class="og-sin-linea"' : '') + '>' + tarjeta(n, o) + abajo + '</li>';
     }
 
     function dibujarLienzo(m, opts) {
@@ -817,6 +834,7 @@
         const raiz = esRaiz(n);
         const bot = [];
         if (!raiz) bot.push('<button type="button" data-acc="area-mover"><i class="fas fa-arrows-up-down-left-right" aria-hidden="true"></i> Depender de otra o unir…</button>');
+        bot.unshift('<button type="button" data-acc="area-editar"><i class="fas fa-pen" aria-hidden="true"></i> Editar tarjeta: nombre, cargo y línea</button>');
         bot.push('<button type="button" data-acc="area-nueva"><i class="fas fa-plus" aria-hidden="true"></i> Agregar área a su cargo</button>');
         if (!raiz) bot.push('<button type="button" data-acc="area-quitar" class="og-peligro"><i class="fas fa-trash-can" aria-hidden="true"></i> Borrar tarjeta</button>');
         const cambios = [];
@@ -831,6 +849,9 @@
                 : '<li><span>Acomodada a mano</span><button type="button" data-acc="area-deshacer" data-clave="' + esc(r.clave) + '">Regresar</button></li>');
         });
         if (n.agregada) cambios.push('<li><span>Área agregada a mano.</span></li>');
+        if (n.nombreCapturado) cambios.push('<li><span>Nombre cambiado (capturado: <b>' + esc(n.nombreCapturado) + '</b>)</span></li>');
+        if (n.cargoTexto) cambios.push('<li><span>Cargo en la tarjeta: <b>' + esc(n.cargoTexto) + '</b></span></li>');
+        if (n.sinLinea) cambios.push('<li><span>Su línea está oculta.</span></li>');
         (m.ocultas || []).filter(x => x.padre === n).forEach(x => {
             cambios.push('<li><span>Borrada: <b>' + esc(abreviar(x.nombre)) + '</b></span><button type="button" data-acc="area-restaurar" data-clave="' + esc(x.clave) + '">Regresarla</button></li>');
         });
@@ -911,6 +932,19 @@
 .og-lado-in{display:flex;gap:14px;align-items:flex-start;position:relative}
 .og-lado-in::before{content:'';position:absolute;top:27px;left:30px;right:-18px;border-top:2px dashed var(--og-linea);z-index:0}
 .og-der .og-lado-in::before{left:-18px;right:30px}
+/* Medida en pantalla: la línea punteada llega sólo hasta la última tarjeta, no a todo su grupo. */
+.og-lado-in.og-medido::before{left:var(--og-l-izq);right:auto;width:var(--og-l-ancho)}
+.og-lado-in.og-sin-lado::before{display:none}
+/* Una tarjeta con su línea oculta (Editar tarjeta → Ocultar su línea). */
+ul.og-fila>li.og-sin-linea::after{border-left-color:transparent}
+ul.og-fila>li.og-sin-linea:first-child:not(:only-child)::after,ul.og-fila>li.og-sin-linea:last-child:not(:only-child)::before{border-top-color:transparent;border-right-color:transparent}
+.og-col>.og-t.og-sin-linea::before{display:none}
+/* Abajo a la derecha: lejos de la foto y del número de personas. */
+.og-editar{position:absolute;bottom:-9px;right:-9px;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:#0d2152;color:#fff;font-size:.58rem;
+  display:flex;align-items:center;justify-content:center;z-index:4;box-shadow:0 2px 6px rgba(13,33,82,.3)}
+.og-editar:hover{background:#1565c0}
+.og-dlg .og-dlg-campo input.form-control{font-size:.88rem}
+.og-dlg .og-dlg-ayuda{font-size:.74rem;color:#64748b;margin-top:3px}
 .og-centro{position:relative;align-self:stretch;display:flex;flex-direction:column;align-items:center}
 /* La línea del director baja hasta las subdirecciones, aunque lo de los lados sea más alto. */
 .og-centro::after{content:'';flex:1 0 22px;width:0;border-left:2px solid var(--og-linea)}
@@ -1374,10 +1408,46 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         if (!lienzo || !st.modelo) return;
         lienzo.className = 'og-lienzo og-modo-' + st.modo + (st.colocando ? ' og-colocando' : '');
         lienzo.innerHTML = dibujarLienzo(st.modelo, opciones());
+        ajustarLineasLaterales();
         medirLienzo();
         aplicarVista();
         pintarPanel();
         pintarResumen();
+    }
+
+    /**
+     * La línea punteada del director a lo que tiene a sus lados: de su orilla hasta la
+     * tarjeta más lejana, no hasta el final de todo su grupo (si esa tarjeta tiene
+     * áreas a su cargo en renglón, la línea se quedaba sola más allá). Lo que se pidió
+     * sin línea no cuenta; si no queda ninguna, no hay línea.
+     */
+    function ajustarLineasLaterales() {
+        const l = $('og-lienzo');
+        if (!l) return;
+        // En medidas del propio organigrama (offsetLeft), no de pantalla: así no importa el
+        // zoom ni si la vista se está moviendo en ese momento.
+        const izqEn = (el, caja) => { let x = 0; for (let e = el; e && e !== caja; e = e.offsetParent) x += e.offsetLeft; return x; };
+        l.querySelectorAll('.og-lado-in').forEach(box => {
+            const der = Boolean(box.closest('.og-der'));
+            const cards = Array.from(box.children).filter(u => u.matches('ul.og-suelta'))
+                .map(u => u.querySelector(':scope > li')).filter(li => li && !li.classList.contains('og-sin-linea'))
+                .map(li => li.querySelector(':scope > .og-t')).filter(Boolean);
+            box.classList.remove('og-medido', 'og-sin-lado');
+            if (!cards.length) { box.classList.add('og-sin-lado'); return; }
+            const ancho = box.offsetWidth;
+            if (!ancho) return;                                // aún sin medidas (oculto): se queda como estaba
+            const pos = cards.map(t => izqEn(t, box));
+            if (der) {
+                const fin = Math.max(...pos) + 30;
+                box.style.setProperty('--og-l-izq', '-18px');
+                box.style.setProperty('--og-l-ancho', Math.max(0, fin + 18) + 'px');
+            } else {
+                const ini = Math.min(...pos) + 30;
+                box.style.setProperty('--og-l-izq', ini + 'px');
+                box.style.setProperty('--og-l-ancho', Math.max(0, ancho + 18 - ini) + 'px');
+            }
+            box.classList.add('og-medido');
+        });
     }
 
     function pintarPanel() {
@@ -1432,9 +1502,15 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     function seleccionar(clave, llevarAVista) {
         st.sel = clave;
         root.document.querySelectorAll('#og-lienzo .og-t.og-sel').forEach(x => x.classList.remove('og-sel'));
+        root.document.querySelectorAll('#og-lienzo .og-editar').forEach(x => x.remove());
         const t = clave ? tarjetaDe(clave) : null;
         if (t) {
             t.classList.add('og-sel');
+            // El lápiz para editar la tarjeta ahí mismo (quien puede acomodar áreas).
+            const o = opciones();
+            if (o.editable && o.areasOk && st.modelo.nodos.has(clave)) {
+                t.insertAdjacentHTML('beforeend', '<button type="button" class="og-editar" data-editar="' + esc(clave) + '" title="Editar esta tarjeta: nombre, cargo y línea" aria-label="Editar esta tarjeta"><i class="fas fa-pen"></i></button>');
+            }
             if (llevarAVista) {
                 enfocar(t, st.zoom < 0.6 ? 0.85 : st.zoom, true);
                 t.classList.remove('og-luz');
@@ -2162,6 +2238,59 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         input.setSelectionRange(input.value.length, input.value.length);
     }
 
+    /**
+     * Editar la tarjeta: el nombre del área (en todo el organigrama), el texto del cargo en
+     * su franja de color («Encargado de la Gerencia…») y si se oculta su línea. La ficha de
+     * cada persona no cambia: ahí sigue lo capturado.
+     */
+    function dialogoEditarTarjeta(clave) {
+        if (!st.areasOk) { aviso(SIN_TABLA_AREAS, true); return; }
+        const n = st.modelo.nodos.get(clave);
+        if (!n) return;
+        const original = n.nombreCapturado || n.nombre;
+        const t = n.titular;
+        const defecto = (t && t.encargado ? 'Enc. ' : '') + abreviar(n.nombre);
+        const caja = $('og-dialogo');
+        caja.innerHTML = '<div class="og-dlg" role="dialog" aria-modal="true"><h6>Editar tarjeta</h6>'
+            + '<div class="og-dlg-campo"><label for="og-et-nombre">Nombre del área</label><input type="text" id="og-et-nombre" class="form-control" maxlength="140" value="' + esc(n.nombre) + '">'
+            + '<div class="og-dlg-ayuda">Así se llama en todo el organigrama.' + (n.nombreCapturado ? ' Capturado: «' + esc(original) + '».' : '') + ' La ficha de cada persona no cambia.</div></div>'
+            + '<div class="og-dlg-campo"><label for="og-et-cargo">Cargo en la tarjeta <span style="font-weight:400;color:#94a3b8">(la franja de color)</span></label>'
+            + '<input type="text" id="og-et-cargo" class="form-control" maxlength="160" value="' + esc(n.cargoTexto || '') + '" placeholder="' + esc(defecto) + '">'
+            + '<div class="og-dlg-ayuda">Por ejemplo «Encargado de la Gerencia de Operaciones Edificio Terminal». Vacío: «' + esc(defecto) + '».</div></div>'
+            + (esRaiz(n) ? '' : '<label class="og-dlg-chk"><input type="checkbox" id="og-et-linea"' + (n.sinLinea ? ' checked' : '') + '> Ocultar la línea que la une con su área de arriba</label>')
+            + '<div class="og-dlg-bot"><button type="button" class="og-b-sec" data-r="no">Cancelar</button>'
+            + '<button type="button" class="og-b-pri" data-r="ok">Guardar</button></div></div>';
+        caja.hidden = false;
+        const cerrar = () => { caja.hidden = true; caja.innerHTML = ''; caja.onclick = null; caja.onkeydown = null; };
+        const guardar = () => {
+            const nombre = limpiar($('og-et-nombre').value);
+            const cargo = limpiar($('og-et-cargo').value);
+            const sinLinea = Boolean($('og-et-linea') && $('og-et-linea').checked);
+            const ruta = {};
+            if (nombre && nombre !== original) ruta.nombre = nombre;
+            if (cargo && cargo !== defecto) ruta.cargo = cargo;
+            if (sinLinea) ruta.sin_linea = true;
+            cerrar();
+            const habia = Boolean(n.nombreCapturado || n.cargoTexto || n.sinLinea);
+            if (!Object.keys(ruta).length && !habia) return;
+            cambiarAreas([Object.keys(ruta).length ? { fila: { clave: n.clave, accion: 'ajuste', ruta } } : { fila: { clave: n.clave, accion: 'ajuste' }, borrar: true }],
+                'Listo: tarjeta actualizada.', n.clave);
+        };
+        caja.onkeydown = e => {
+            if (e.key === 'Escape') { e.stopPropagation(); cerrar(); }
+            else if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type === 'text') { e.preventDefault(); guardar(); }
+        };
+        caja.onclick = e => {
+            if (e.target === caja) { cerrar(); return; }
+            const b = e.target.closest('button[data-r]');
+            if (!b) return;
+            if (b.dataset.r === 'ok') guardar(); else cerrar();
+        };
+        const i = $('og-et-nombre');
+        i.focus();
+        i.select();
+    }
+
     /** Todas las parejas que parecen la misma área, de la más parecida a la menos. */
     function dialogoParecidas() {
         const caja = $('og-dialogo');
@@ -2322,7 +2451,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const panel = el.querySelector('#og-panel');
         const scroll = el.querySelector('#og-scroll');
         if (typeof root.ResizeObserver === 'function') {
-            const ro = new root.ResizeObserver(() => { medirLienzo(); limitar(); aplicarVista(); });
+            const ro = new root.ResizeObserver(() => { ajustarLineasLaterales(); medirLienzo(); limitar(); aplicarVista(); });
             ro.observe(lienzo);
             ro.observe(scroll);
         }
@@ -2554,6 +2683,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         }, { passive: false });
 
         lienzo.addEventListener('click', e => {
+            const ed = e.target.closest('[data-editar]');
+            if (ed) { e.stopPropagation(); dialogoEditarTarjeta(ed.dataset.editar); return; }
             const t = e.target.closest('.og-t');
             if (!t) return;
             if (st.colocandoArea) {
@@ -2627,6 +2758,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (acc === 'quitar-titular') { quitarTitular(st.sel); return; }
             if (acc === 'area-mover') { empezarColocarArea(st.sel); return; }
             if (acc === 'area-nueva') { dialogoNuevaArea(st.sel); return; }
+            if (acc === 'area-editar') { dialogoEditarTarjeta(st.sel); return; }
             if (acc === 'area-quitar') { borrarTarjeta(st.sel); return; }
             if (acc === 'area-parecida') { acomodarParecida(st.modelo.nodos.get(st.sel), st.modelo.nodos.get(b.dataset.clave)); return; }
             if (acc === 'area-distinta') { marcarDistintas(st.sel, b.dataset.clave); return; }
