@@ -124,6 +124,12 @@ function _agPopulateAreaSelect() {
         ..._ag.reuniones.map(r => r.area),
     ]);
     sel.innerHTML = '<option value="all">Todas las áreas</option>';
+    if (_agMisAreas().length && !_agIsAdmin()) {
+        const opt = document.createElement('option');
+        opt.value = _AG_MIAS;
+        opt.textContent = `Sólo mis áreas (${_agMisAreas().join(', ')})`;
+        sel.appendChild(opt);
+    }
     Object.entries(AG_AREA).forEach(([key, ac]) => {
         if (!usedAreas.has(key)) return;
         const opt = document.createElement('option');
@@ -132,7 +138,7 @@ function _agPopulateAreaSelect() {
         sel.appendChild(opt);
     });
     // Restaurar selección previa si sigue siendo válida
-    if (current && (current === 'all' || usedAreas.has(current))) sel.value = current;
+    if (current && (current === 'all' || usedAreas.has(current) || (current === _AG_MIAS && sel.querySelector(`option[value="${_AG_MIAS}"]`)))) sel.value = current;
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -140,6 +146,7 @@ function _agPopulateAreaSelect() {
 ───────────────────────────────────────────────────────────────────*/
 function agFilterArea(area, btn) {
     _ag.activeArea = area;
+    setTimeout(() => { if (typeof _agPintarMiAcceso === 'function') _agPintarMiAcceso(); }, 0);
 
     /* Sincronizar el select desplegable */
     const sel = document.getElementById('ag-area-select');
@@ -260,9 +267,17 @@ function _agAreaActiva() {
     const sel = document.getElementById('ag-area-select');
     return (sel && sel.value) || _ag.activeArea || 'all';
 }
+const _AG_MIAS = '__mias';
+/** ¿Esa área entra en el filtro? («Sólo mis áreas» junta las que agenda quien entró.) */
+function _agEnFiltro(area, filtro) {
+    const f = filtro || _agAreaActiva();
+    if (f === 'all') return true;
+    if (f === _AG_MIAS) return _agMisAreas().includes(area);
+    return area === f;
+}
 function _agSesionesVisibles() {
     const area = _agAreaActiva();
-    return area === 'all' ? _ag.reuniones : _ag.reuniones.filter(r => _agAreaDe(r) === area);
+    return area === 'all' ? _ag.reuniones : _ag.reuniones.filter(r => _agEnFiltro(_agAreaDe(r), area));
 }
 /** Sesiones del mismo día que empiezan a menos de una hora entre sí. */
 function _agChoquesDe(lista) {
@@ -356,6 +371,13 @@ function _agCss() {
     .ag2-ley-ayuda { margin-left:auto; border:0; background:none; color:var(--ag2-ac); font-weight:700; cursor:pointer; padding:0; }
     .ag2-ley-ayuda:hover { text-decoration:underline; }
     /* Choques: plegado */
+    .ag-mi-acceso { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; padding:9px 14px; border-radius:12px;
+        background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; font-size:.84rem; }
+    .ag-mi-acceso > i { font-size:1rem; }
+    .ag-mi-acceso > span { flex:1; min-width:16rem; }
+    .ag-mi-acceso.is-consulta { background:#f1f5f9; border-color:#e2e8f0; color:#334155; }
+    .ag-mi-btn { border:1px solid #059669; background:#fff; color:#065f46; border-radius:999px; padding:4px 12px; font-size:.78rem; font-weight:700; }
+    .ag-mi-btn[aria-pressed="true"] { background:#059669; color:#fff; }
     .ag2-libre { margin:2px 2px 0 0; padding:2px 9px; font-size:.75rem; }
     .ag2-resp-lista { display:grid; gap:8px; margin-top:14px; }
     .ag2-resp-area { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--ag2-bd); border-radius:10px; }
@@ -1434,7 +1456,7 @@ async function agResponsables() {
     if (!sb) return;
     _agPintarModal(_agCabecera(null, '', '<i class="fas fa-user-tag me-2" style="color:var(--ag2-ac)"></i>Responsables por área',
         'Quién agenda los comités y sesiones de cada área') + '<div class="ag2-m-body" id="ag2-resp"><div class="ag2-vacio">Cargando…</div></div>');
-    const [rl, rp] = await Promise.all([sb.rpc('agenda_responsables_lista'), sb.rpc('agenda_alertas_personas')]);
+    const [rl, rp, rs] = await Promise.all([sb.rpc('agenda_responsables_lista'), sb.rpc('agenda_alertas_personas'), sb.rpc('agenda_sin_area')]);
     const box = document.getElementById('ag2-resp');
     if (!box) return;
     if (rl.error) {
@@ -1442,18 +1464,22 @@ async function agResponsables() {
             ? 'Falta correr <b>db/agenda_areas_seguridad.sql</b> en Supabase.' : _agEsc(rl.error.message)}</span></div>`;
         return;
     }
-    _ag.resp = { lista: rl.data || [], personas: (rp.data || []).slice().sort((a, b) => String(a.nombre || a.email).localeCompare(String(b.nombre || b.email), 'es')) };
+    _ag.resp = { sinArea: rs && !rs.error ? rs.data || [] : [], lista: rl.data || [], personas: (rp.data || []).slice().sort((a, b) => String(a.nombre || a.email).localeCompare(String(b.nombre || b.email), 'es')) };
     _agPintarResponsables();
 }
 function _agPintarResponsables() {
     const box = document.getElementById('ag2-resp');
     if (!box || !_ag.resp) return;
-    const { lista, personas } = _ag.resp;
+    const { lista, personas, sinArea } = _ag.resp;
     const porArea = {};
     lista.forEach(x => { (porArea[x.area] = porArea[x.area] || []).push(x); });
     const areas = Object.keys(AG_AREA).filter(k => porArea[k] || _ag.comites.some(c => c.area === k));
-    box.innerHTML = `<p class="ag2-m-nota" style="margin:0 0 10px">Cada responsable <b>ve toda la agenda</b> y <b>agenda, reagenda y cancela</b> sólo lo de sus áreas. Una persona puede llevar varias áreas.
-        Primero crea su usuario en <b>Usuarios</b> (con rol <b>Lector</b> basta) y luego asígnalo aquí.</p>
+    const avisoSin = (sinArea || []).length ? `<div class="ag2-aviso is-warn" style="margin-top:0"><i class="fas fa-user-clock"></i><span>
+        <b>${sinArea.length === 1 ? 'Una persona tiene' : sinArea.length + ' personas tienen'} la Agenda pero ningún área</b>: entran y sólo pueden consultar.
+        ${sinArea.map(p => `<button type="button" class="ag2-chip" onclick="_agElegirPersonaResp('${p.user_id}')">${_agEsc(p.nombre || p.email)}</button>`).join(' ')}</span></div>` : '';
+    box.innerHTML = avisoSin + `<p class="ag2-m-nota" style="margin:0 0 10px">Cada responsable <b>ve toda la agenda</b> y <b>agenda, reagenda y cancela</b> sólo lo de sus áreas. Una persona puede llevar varias áreas.
+        Lo más fácil es elegir su área al <b>crear su usuario</b> (rol <b>Lector</b> y el módulo «Agenda de Comités»); aquí se cambia después.
+        La persona debe <b>volver a entrar</b> para ver sus permisos nuevos.</p>
         <div class="ag2-f" style="align-items:end">
             <div><label class="ag2-lbl" for="ag2-resp-persona">Persona</label><select class="ag2-in" id="ag2-resp-persona"><option value="">Elige a la persona…</option>
                 ${personas.map(p => `<option value="${_agEsc(p.user_id)}">${_agEsc(p.nombre || p.email)}${p.nombre && p.email ? ' · ' + _agEsc(p.email) : ''}</option>`).join('')}</select></div>
@@ -1467,6 +1493,13 @@ function _agPintarResponsables() {
                 : '<small class="ag2-resp-nadie">Sin responsable: sólo los administradores agendan lo de esta área.</small>'}</div>`).join('')}</div>`;
     if (window.ComboBonito) ['ag2-resp-persona', 'ag2-resp-area'].forEach(id => { const s = document.getElementById(id); if (s) window.ComboBonito.mejorar(s); });
 }
+function _agElegirPersonaResp(uid) {
+    const sel = document.getElementById('ag2-resp-persona');
+    if (!sel) return;
+    sel.value = uid;
+    sel.dispatchEvent(new Event('change'));
+    document.getElementById('ag2-resp-area')?.focus();
+}
 async function _agAsignarResponsable() {
     const uid = document.getElementById('ag2-resp-persona')?.value;
     const area = document.getElementById('ag2-resp-area')?.value;
@@ -1474,7 +1507,7 @@ async function _agAsignarResponsable() {
     const { error } = await _agSB().from('agenda_responsables').insert({ user_id: uid, area });
     if (error && error.code !== '23505') { _agToast('No se asignó: ' + error.message, '#dc2626'); return; }
     window.logHistory?.('EDITAR', 'agenda_responsables', uid, { summary: `Responsable de agenda asignado al área ${area}` });
-    _agToast('Listo: ya agenda lo de ' + area + '. Lo verá al volver a entrar.', '#059669');
+    _agToast('Listo: ya agenda lo de ' + area + '. Dile que salga y vuelva a entrar para ver sus permisos.', '#059669');
     await agResponsables();
 }
 async function _agQuitarResponsable(uid, area) {
@@ -2512,7 +2545,7 @@ async function agLoadComites() {
     await _agEnsureData();
 
     const area    = _ag.activeArea || 'all';
-    const comites = area === 'all' ? _ag.comites : _ag.comites.filter(c => c.area === area);
+    const comites = area === 'all' ? _ag.comites : _ag.comites.filter(c => _agEnFiltro(c.area, area));
 
     if (loading) loading.style.display = 'none';
 
@@ -2624,7 +2657,7 @@ async function agLoadReuniones() {
     const filtEstatus = document.getElementById('ag-reuniones-filtro-estatus')?.value || '';
     const filtMes    = document.getElementById('ag-reuniones-filtro-mes')?.value || '';  // YYYY-MM
 
-    let reuniones = area === 'all' ? [..._ag.reuniones] : _ag.reuniones.filter(r => r.area === area);
+    let reuniones = area === 'all' ? [..._ag.reuniones] : _ag.reuniones.filter(r => _agEnFiltro(_agAreaDe(r), area));
     if (filtEstatus) reuniones = reuniones.filter(r => r.estatus === filtEstatus);
     if (filtMes)     reuniones = reuniones.filter(r => r.fecha_sesion.startsWith(filtMes));
 
@@ -2697,7 +2730,8 @@ async function agLoadAcuerdos() {
         .order('created_at', { ascending: false })
         .limit(200);
     if (filtEstatus) q = q.eq('estatus', filtEstatus);
-    if (area !== 'all') q = q.eq('area', area);
+    if (area === _AG_MIAS) q = q.in('area', _agMisAreas().length ? _agMisAreas() : ['-']);
+    else if (area !== 'all') q = q.eq('area', area);
 
     const { data, error } = await q;
     if (loading) loading.style.display = 'none';
@@ -2808,6 +2842,46 @@ function _agShowAdminButtons() {
     const b7 = document.getElementById('ag-btn-planear');
     if (b7) b7.style.display = can ? '' : 'none';
     if (typeof window.agAlertasAccesos === 'function') window.agAlertasAccesos();
+    _agPintarMiAcceso();
+}
+
+/**
+ * Franja arriba de las pestañas: qué puede hacer quien entró. Al responsable le dice sus
+ * áreas y le deja ver sólo lo suyo; a quien sólo consulta, a quién pedir acceso.
+ */
+function _agPintarMiAcceso() {
+    const tabs = document.getElementById('ag-main-tabs');
+    if (!tabs || !tabs.parentNode) return;
+    _agCss();
+    let box = document.getElementById('ag-mi-acceso');
+    if (_agIsAdmin()) { if (box) box.remove(); return; }
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'ag-mi-acceso';
+        box.className = 'ag-mi-acceso';
+        box.setAttribute('role', 'status');
+        tabs.parentNode.insertBefore(box, tabs);
+    }
+    const mias = _agMisAreas();
+    if (!mias.length) {
+        box.className = 'ag-mi-acceso is-consulta';
+        box.innerHTML = `<i class="fas fa-eye" aria-hidden="true"></i><span><b>Tu acceso a la agenda es de consulta.</b>
+            Si agendas los comités de un área, pide a un administrador que te asigne en <b>Responsables</b> y vuelve a entrar.</span>`;
+        return;
+    }
+    const nombres = mias.map(k => `<b>${_agEsc(k)}</b>${AG_AREA[k] ? ' · ' + _agEsc(AG_AREA[k].name) : ''}`).join(', ');
+    const soloMias = _agAreaActiva() === _AG_MIAS;
+    box.className = 'ag-mi-acceso';
+    box.innerHTML = `<i class="fas fa-user-tag" aria-hidden="true"></i><span>Agendas por ${nombres}. Ves la agenda de todas las áreas para coordinarte;
+        agendas, reagendas y cancelas sólo lo de ${mias.length === 1 ? 'tu área' : 'tus áreas'}.</span>
+        <button type="button" class="ag-mi-btn" onclick="agSoloMisAreas()" aria-pressed="${soloMias}">${soloMias ? 'Ver todas las áreas' : 'Sólo mis áreas'}</button>`;
+}
+function agSoloMisAreas() {
+    const sel = document.getElementById('ag-area-select');
+    const ya = _agAreaActiva() === _AG_MIAS;
+    if (sel && !sel.querySelector(`option[value="${_AG_MIAS}"]`)) _agPopulateAreaSelect();
+    agFilterArea(ya ? 'all' : _AG_MIAS);
+    _agPintarMiAcceso();
 }
 
 /* ── Helpers UI ──────────────────────────────────────────────────── */

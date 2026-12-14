@@ -352,3 +352,11 @@ body.dark-mode .au2-cs-hero { background:linear-gradient(135deg,rgba(37,99,235,.
 .au2-cargo-linea { display:flex; align-items:center; gap:6px; font-size:.82rem; font-weight:600; color:var(--au-ac); margin:1px 0 2px; }
 .au2-cargo-linea i { font-size:.78rem; opacity:.85; }
 .au2-cargo .au2-hint { color:var(--au-mu); font-weight:500; display:flex; align-items:center; gap:5px; }
+
+/* Alta de usuario · Agenda de Comités: el área que agenda (script.js _auAgendaPintar) */
+.au2-agenda { border:1px solid #a7f3d0; background:#f0fdf9; border-radius:12px; padding:10px 12px; }
+.au2-agenda-tit { font-size:.85rem; color:#065f46; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.au2-agenda-areas { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.au2-agenda-area { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:999px; padding:3px 10px; font-size:.76rem; font-weight:700; }
+.au2-agenda-area:hover { border-color:#059669; }
+.au2-agenda-area.is-on { background:#059669; border-color:#059669; color:#fff; }

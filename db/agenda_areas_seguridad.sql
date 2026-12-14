@@ -2,8 +2,10 @@
 -- AGENDA DE COMITÉS · Cada área agenda lo suyo, sin choques de horario
 --
 --   · Responsables por área: un administrador elige quién agenda por cada área
---     (varias personas por área; una persona puede llevar varias áreas). También
---     sigue valiendo el rol con la clave del área (p. ej. rol «DA»).
+--     (varias personas por área; una persona puede llevar varias áreas), al dar de
+--     alta al usuario o en Agenda → Responsables. También vale el rol con la clave
+--     del área (p. ej. rol «DA»). El área de organización del usuario (Usuarios →
+--     Área) NO da permiso de agendar: sólo dice dónde trabaja.
 --   · Todos los usuarios de la plataforma VEN la agenda completa (para coordinarse);
 --     cada quien CREA y CAMBIA sólo los comités y sesiones de sus áreas. Los demás
 --     roles (editor, lector, los de otros módulos) sólo ven. Borrar: sólo
@@ -79,7 +81,8 @@ AS $$
                     AND lower(ua.rol) IN ('admin', 'superadmin', 'superuser'));
 $$;
 
-/** Las áreas que agenda quien está conectado: las asignadas y la de su rol, sólo si es un área válida. */
+/** Las áreas que agenda quien está conectado: las asignadas y la de su rol, sólo si es un área válida.
+    El área de organización (permissions.area) no cuenta: muchas personas la tienen y no agendan. */
 CREATE OR REPLACE FUNCTION public.agenda_mis_areas()
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
@@ -88,7 +91,6 @@ AS $$
    WHERE auth.uid() IS NOT NULL AND a.clave IN (
          SELECT r.area FROM public.agenda_responsables r WHERE r.user_id = auth.uid()
          UNION SELECT ur.role FROM public.user_roles ur WHERE ur.user_id = auth.uid()
-         UNION SELECT ur.permissions->>'area' FROM public.user_roles ur WHERE ur.user_id = auth.uid()
          UNION SELECT ua.rol FROM public.usuarios_aplicaciones ua JOIN public.aplicaciones ap ON ap.id = ua.aplicacion_id
                 WHERE ua.usuario_id = auth.uid() AND ap.clave = 'OPERACIONES' AND ua.estado = 'ACTIVO'
          UNION SELECT CASE ur.role WHEN 'operacion' THEN 'DO' WHEN 'administracion' THEN 'DA' WHEN 'planeacion' THEN 'DPE'
@@ -140,6 +142,27 @@ BEGIN
   SELECT r.user_id, public._agenda_alertas_nombre(u.raw_user_meta_data, u.email), u.email::text, r.area, r.asignado_en
     FROM public.agenda_responsables r JOIN auth.users u ON u.id = r.user_id
    ORDER BY r.area, 2;
+END;
+$$;
+
+/** Para el aviso del administrador: quién tiene el módulo de la Agenda marcado pero ningún área asignada. */
+CREATE OR REPLACE FUNCTION public.agenda_sin_area()
+RETURNS TABLE (user_id uuid, nombre text, email text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, auth
+AS $$
+BEGIN
+  IF NOT public.agenda_es_admin() THEN RAISE EXCEPTION 'Sólo un administrador lo ve.' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY
+  SELECT DISTINCT u.id, public._agenda_alertas_nombre(u.raw_user_meta_data, u.email), u.email::text
+    FROM auth.users u
+   WHERE (EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = u.id
+                   AND coalesce(ur.permissions->'allowed_sections', '[]'::jsonb) ? 'agenda')
+       OR EXISTS (SELECT 1 FROM public.usuarios_aplicaciones ua JOIN public.aplicaciones a ON a.id = ua.aplicacion_id
+                   WHERE ua.usuario_id = u.id AND a.clave = 'OPERACIONES' AND ua.estado = 'ACTIVO'
+                     AND coalesce(ua.permisos->'allowed_sections', '[]'::jsonb) ? 'agenda'))
+     AND NOT EXISTS (SELECT 1 FROM public.agenda_responsables r WHERE r.user_id = u.id)
+     AND NOT EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = u.id AND lower(ur.role) IN ('admin', 'superadmin', 'superuser'))
+   ORDER BY 2;
 END;
 $$;
 
@@ -345,7 +368,7 @@ CREATE OR REPLACE FUNCTION public._agenda_usuarios_de_area(p_area text)
 RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
   SELECT r.user_id FROM public.agenda_responsables r WHERE r.area = p_area
-  UNION SELECT ur.user_id FROM public.user_roles ur WHERE ur.role = p_area OR ur.permissions->>'area' = p_area;
+  UNION SELECT ur.user_id FROM public.user_roles ur WHERE ur.role = p_area;
 $$;
 
 CREATE OR REPLACE FUNCTION public._agenda_avisar_reagenda()
@@ -467,8 +490,8 @@ DROP TRIGGER IF EXISTS trg_agenda_reuniones_bitacora ON public.agenda_reuniones;
 CREATE TRIGGER trg_agenda_reuniones_bitacora AFTER INSERT OR UPDATE OR DELETE ON public.agenda_reuniones
   FOR EACH ROW EXECUTE FUNCTION public._agenda_anotar();
 
-REVOKE ALL ON FUNCTION public.agenda_mis_areas(), public.agenda_puede_ver(), public.agenda_responsables_lista() FROM public, anon;
-GRANT EXECUTE ON FUNCTION public.agenda_mis_areas(), public.agenda_puede_ver(), public.agenda_responsables_lista() TO authenticated;
+REVOKE ALL ON FUNCTION public.agenda_mis_areas(), public.agenda_puede_ver(), public.agenda_responsables_lista(), public.agenda_sin_area() FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.agenda_mis_areas(), public.agenda_puede_ver(), public.agenda_responsables_lista(), public.agenda_sin_area() TO authenticated;
 
 COMMIT;
 

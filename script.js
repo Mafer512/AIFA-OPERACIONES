@@ -37375,7 +37375,41 @@ async function _conciSaveBulkEdits() {
         if (!AU_ROLES_TOTALES.includes(rol) && modo === 'all' && !document.getElementById('au-reg-full-ok')?.checked) faltan.push('confirmar el acceso a todos los módulos');
         return { rol, modo, marcados, todos, total, area, faltan, nombre: val('au-reg-fullname'), usuario: val('au-reg-username') };
     }
+    /* ── Agenda de Comités: ¿por qué área agenda? ─────────────────────
+       Al marcar el módulo de la Agenda se elige aquí mismo su área (o
+       áreas); se guarda en agenda_responsables al crear el usuario. Así no
+       queda con la Agenda «de sólo consulta» por olvidar el segundo paso. */
+    const _auAgendaSel = new Set();
+    function _auAgendaAreas() {
+        try { if (typeof AG_AREA !== 'undefined' && AG_AREA) return Object.keys(AG_AREA).map(k => [k, AG_AREA[k].name]); } catch (_) {}
+        return [['DG', 'Dirección General'], ['DO', 'Dirección de Operación'], ['DPE', 'Planeación Estratégica'], ['DCS', 'Comercial y Servicios'],
+            ['DA', 'Administración'], ['DJ', 'Dirección Jurídica'], ['GSO', 'Gerencia Seg. Operacional'], ['GC', 'Gerencia de Calidad'], ['UT', 'Unidad de Transparencia']];
+    }
+    function _auAgendaVisible() {
+        const rol = document.getElementById('au-reg-role')?.value || 'lector';
+        if (AU_ROLES_TOTALES.includes(rol)) return false;
+        const modo = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
+        return modo !== 'manual' || Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="agenda"]:checked'));
+    }
+    window._auAgendaToggle = function (k) {
+        if (_auAgendaSel.has(k)) _auAgendaSel.delete(k); else _auAgendaSel.add(k);
+        _auAgendaPintar();
+    };
+    function _auAgendaPintar() {
+        const box = document.getElementById('au-reg-agenda');
+        if (!box) return;
+        const ver = _auAgendaVisible();
+        box.hidden = !ver;
+        if (!ver) return;
+        box.innerHTML = `<div class="au2-agenda-tit"><i class="fas fa-calendar-check"></i><b>Agenda de Comités:</b> ¿agenda los comités de algún área?
+            <span class="small text-muted">Si no eliges ninguna, sólo la consulta.</span></div>
+            <div class="au2-agenda-areas">${_auAgendaAreas().map(([k, n]) => `<button type="button" class="au2-agenda-area${_auAgendaSel.has(k) ? ' is-on' : ''}"
+                aria-pressed="${_auAgendaSel.has(k)}" title="${_auEsc(n)}" onclick="_auAgendaToggle('${k}')">${_auEsc(k)}</button>`).join('')}</div>
+            ${_auAgendaSel.size ? `<div class="small mt-1">Agendará, reagendará y cancelará lo de <b>${[..._auAgendaSel].map(_auEsc).join(', ')}</b>; verá la agenda de todas las áreas.</div>` : ''}`;
+    }
+
     window.auRegResumen = function () {
+        _auAgendaPintar();
         const box = document.getElementById('au-reg-resumen');
         const e = _auRegEstado();
         const conteo = document.getElementById('au-reg-conteo');
@@ -37399,6 +37433,7 @@ async function _conciSaveBulkEdits() {
     };
 
     window.auRegLimpiar = function () {
+        _auAgendaSel.clear();
         ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email', 'au-reg-cargo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         window.auRegUsuarioTocado = false;
         auRegMostrarLogin();
@@ -37678,6 +37713,13 @@ async function _conciSaveBulkEdits() {
             // El inicio de sesión lee OPERACIONES primero: copiar ahí área y aplicaciones.
             let avisoSync = '';
             try { await auSincronizarOperaciones(userId); } catch (se) { avisoSync = se.message; }
+            // Agenda de Comités: las áreas que agenda.
+            const agendaAreas = _auAgendaVisible() ? [..._auAgendaSel] : [];
+            if (agendaAreas.length) {
+                const { error: ae } = await window.supabaseClient.from('agenda_responsables')
+                    .insert(agendaAreas.map(area => ({ user_id: userId, area })));
+                if (ae) avisoSync = (avisoSync ? avisoSync + ' · ' : '') + 'No se guardó su área en la Agenda (asígnala en Agenda → Responsables): ' + ae.message;
+            }
 
             const modsTxt = esAdmin || viewMode !== 'manual' ? 'todos los módulos'
                 : `${selectedSecs.length} ${selectedSecs.length === 1 ? 'módulo' : 'módulos'}`;
@@ -37692,7 +37734,7 @@ async function _conciSaveBulkEdits() {
                 <span class="au2-listo-ico"><i class="fas fa-check"></i></span>
                 <div class="flex-grow-1">
                     <b>${_auEsc(fullName)} ya tiene acceso</b>
-                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}</div>
+                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}${agendaAreas.length ? ' · agenda los comités de ' + agendaAreas.map(_auEsc).join(', ') : ''}</div>
                     <div class="au2-cred"><span>Usuario <code>${_auEsc(username)}</code></span><span>Contraseña <code>${_auEsc(password)}</code></span>
                         <button type="button" class="au2-btn is-pri" onclick="auAbrirPase()"><i class="fas fa-id-card"></i>Ver y enviar su pase</button>
                         <button type="button" class="au2-btn" onclick="auCopiarCredenciales(this)"><i class="far fa-copy"></i>Copiar datos</button></div>

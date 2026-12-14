@@ -609,3 +609,61 @@ describe('choques, responsables y planeación (db/agenda_areas_seguridad.sql)', 
         expect(sql).toMatch(/agenda_actas_archivos_select" ON storage\.objects FOR SELECT TO authenticated\s+USING \(bucket_id = 'agenda-actas' AND public\.agenda_actas_puede_editar/);
     });
 });
+
+describe('quién agenda y cómo lo sabe', () => {
+    afterEach(() => {
+        ev('_ag.misAreas = undefined');
+        sessionStorage.setItem('user_role', 'superadmin');
+        sessionStorage.setItem('user_area', '');
+        document.getElementById('ag-mi-acceso')?.remove();
+    });
+    const conTabs = () => { if (!document.getElementById('ag-main-tabs').parentNode) throw new Error('sin pestañas'); };
+
+    test('el responsable ve qué áreas agenda y puede ver sólo lo suyo', () => {
+        conTabs();
+        sessionStorage.setItem('user_role', 'lector');
+        ev("_ag.misAreas = ['DA']");
+        ev('_agPopulateAreaSelect(); _agShowAdminButtons()');
+        const box = document.getElementById('ag-mi-acceso');
+        expect(box.textContent).toContain('Agendas por DA');
+        expect(box.textContent).toContain('Administración');
+        const sel = document.getElementById('ag-area-select');
+        expect([...sel.options].some(o => o.value === '__mias')).toBe(true);
+        box.querySelector('button').click();
+        expect(sel.value).toBe('__mias');
+        expect(ev('_agSesionesVisibles()').every(r => r.area === 'DA')).toBe(true);
+        expect(ev('_agSesionesVisibles()').length).toBeGreaterThan(0);
+        expect(document.getElementById('ag-mi-acceso').querySelector('button').textContent).toContain('Ver todas');
+        document.getElementById('ag-mi-acceso').querySelector('button').click();
+        expect(sel.value).toBe('all');
+    });
+
+    test('a quien no tiene área se le dice que su acceso es de consulta y a quién pedirlo', () => {
+        sessionStorage.setItem('user_role', 'lector');
+        ev('_ag.misAreas = []');
+        ev('_agShowAdminButtons()');
+        expect(document.getElementById('ag-mi-acceso').textContent).toMatch(/de consulta[\s\S]*Responsables/);
+        expect(ev('_agCanEditAny()')).toBe(false);
+    });
+
+    test('al administrador no se le pone la franja', () => {
+        ev('_agShowAdminButtons()');
+        expect(document.getElementById('ag-mi-acceso')).toBeNull();
+    });
+
+    test('el área de organización del usuario ya no da permiso de agendar', () => {
+        const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'agenda_areas_seguridad.sql'), 'utf8');
+        const mis = sql.slice(sql.indexOf('FUNCTION public.agenda_mis_areas()'), sql.indexOf('FUNCTION public.agenda_puede_editar'));
+        expect(mis).not.toMatch(/permissions->>'area'/);
+        expect(sql).toMatch(/FUNCTION public\.agenda_sin_area\(\)/);
+    });
+});
+
+describe('alta de usuario: el área que agenda (script.js)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+    test('al marcar la Agenda se elige el área, y se guarda en agenda_responsables al crearlo', () => {
+        expect(src).toMatch(/au-reg-sec\[value="agenda"\]:checked/);
+        expect(src).toMatch(/from\('agenda_responsables'\)\s*\.insert\(agendaAreas\.map\(area => \(\{ user_id: userId, area \}\)\)\)/);
+        expect(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')).toContain('id="au-reg-agenda"');
+    });
+});
