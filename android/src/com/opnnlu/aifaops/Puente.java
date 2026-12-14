@@ -32,7 +32,7 @@ final class Puente {
     @JavascriptInterface public String estado(String p) throws Exception {
         if (!ok(p)) return "{}";
         Guardado g = new Guardado(a);
-        return new JSONObject().put("version", a.version()).put("activo", g.activo()).put("permiso", Avisos.permitidos(a))
+        return new JSONObject().put("version", a.version()).put("activo", g.activo()).put("deseado", g.deseado()).put("permiso", Avisos.permitidos(a))
                 .put("bateria", a.sinLimiteDeBateria()).put("llave", g.llave()).put("revisado", g.revisado()).put("pausaMinutos", g.pausaMinutos()).put("pausaFin", g.pausaFin())
                 .put("telefono", Build.MANUFACTURER + " " + Build.MODEL).put("ajusteArranque", a.ajusteDeArranque() != null).toString();
     }
@@ -43,7 +43,7 @@ final class Puente {
         AvisosService.iniciar(a);
         return true;
     }
-    @JavascriptInterface public void quitar(String p) { if (ok(p)) { new Guardado(a).quitar(); AvisosService.detener(a); } }
+    @JavascriptInterface public void quitar(String p) { if (ok(p)) { new Guardado(a).olvidar(); AvisosService.detener(a); } }
     @JavascriptInterface public void probar(String p) {
         if (!ok(p)) return;
         Avisos.canales(a);

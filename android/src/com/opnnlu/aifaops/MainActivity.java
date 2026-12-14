@@ -91,7 +91,14 @@ public class MainActivity extends Activity {
                 "s.dispatchEvent(new MessageEvent('message',{data:{tipo:'aifa-abrir-tarea',url:" + JSONObject.quote(destino(i)) + ",tarea:" + JSONObject.quote(t) + "}}));return true}catch(e){return false}})()",
                 r -> { if (!"true".equals(r)) web.loadUrl(destino(i)); });
     }
-    @Override protected void onResume() { super.onResume(); web.onResume(); AvisosService.iniciar(this); }
+    private static boolean permisoPedido;
+    @Override protected void onResume() {
+        super.onResume();
+        web.onResume();
+        AvisosService.iniciar(this);
+        // Si los quería y el teléfono le quitó el permiso (p. ej. al actualizar la app), se vuelve a pedir una vez.
+        if (!permisoPedido && new Guardado(this).deseado() && !Avisos.permitidos(this)) { permisoPedido = true; pedirPermisoDeAvisos(); }
+    }
     @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
     @Override protected void onDestroy() { cerrarVentana(); raiz.removeAllViews(); web.destroy(); super.onDestroy(); }
     @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); }

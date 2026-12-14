@@ -269,13 +269,17 @@
             const s = soporte();
             if (nativa()) {
                 // Activa en este teléfono: pasa a la cuenta que tiene la sesión (una vez por sesión).
-                if (!nativa().estado().activo) return { ok: false, motivo: 'inactivo' };
-                if (!forzar && sessionStorage.getItem('aifa.push.sync')) return { ok: true, motivo: 'reciente' };
+                // Si se habían activado y la app los perdió (al actualizarla, o porque la base no
+                // reconoció su llave), se vuelven a activar solos: nadie debe tener que activarlos otra vez.
+                const e = nativa().estado();
+                const recuperar = !e.activo && (e.deseado === true || marcado());
+                if (!e.activo && !recuperar) return { ok: false, motivo: 'inactivo' };
+                if (!forzar && !recuperar && sessionStorage.getItem('aifa.push.sync')) return { ok: true, motivo: 'reciente' };
                 const c = await sb();
                 const { data: ses } = c && c.auth && c.auth.getSession ? await c.auth.getSession() : { data: null };
                 if (!ses || !ses.session) return { ok: false, motivo: 'sin_sesion' };
                 const r = await registrarNativa(nativa());
-                if (r.ok) sessionStorage.setItem('aifa.push.sync', String(Date.now()));
+                if (r.ok) { sessionStorage.setItem('aifa.push.sync', String(Date.now())); marcar(true); if (recuperar) avisarCambio(); }
                 return r;
             }
             if (!s.ok || Notification.permission !== 'granted') return { ok: false, motivo: s.motivo || 'sin_permiso' };

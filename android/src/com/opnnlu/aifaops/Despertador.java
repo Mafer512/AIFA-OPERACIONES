@@ -12,6 +12,9 @@ public class Despertador extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         // Un recordatorio del Calendario agendado: suena aquí mismo, sin preguntar a la red.
         if (Recordatorios.SONAR.equals(i.getAction())) { Recordatorios.sonar(c, i); return; }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
+            try { new Guardado(c).anotar("app actualizada a " + c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName); } catch (Exception e) { /* nada */ }
+        }
         PendingResult p = goAsync();
         AvisosService.revisar(c, AvisosService.REVISAR.equals(i.getAction()) ? "alarma" : i.getAction() == null ? "vigilante" : "arranque", p::finish);
         AvisosService.iniciar(c);

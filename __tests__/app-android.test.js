@@ -65,6 +65,41 @@ describe('la plataforma dentro de la app', () => {
         expect(rpc).toHaveBeenCalledWith('app_quitar', { p_llave: LLAVE });
         expect(guardado.activo).toBe(false);
     });
+    test('si la app perdió los avisos (al actualizarla), al abrirla se vuelven a activar solos', async () => {
+        await window.AifaPush.activar();
+        // Lo que dejaba la app al actualizarse: sin llave, pero quien la usa sí quería avisos.
+        guardado.activo = false; guardado.llave = ''; guardado.deseado = true;
+        sessionStorage.clear();
+        rpc.mockClear();
+        const r = await window.AifaPush.sincronizar();
+        expect(r).toEqual({ ok: true });
+        expect(rpc).toHaveBeenCalledWith('app_registrar', expect.objectContaining({ p_llave: null }));
+        expect(guardado.activo).toBe(true);
+        expect(await window.AifaPush.estado()).toBe('activo');
+        // Con la app vieja (sin «deseado») basta con que se hubieran activado en esta página.
+        guardado.activo = false; guardado.llave = ''; delete guardado.deseado;
+        sessionStorage.setItem('aifa.push.sync', '1');           // aunque ya se haya sincronizado en esta sesión
+        expect((await window.AifaPush.sincronizar()).ok).toBe(true);
+        expect(guardado.activo).toBe(true);
+    });
+    test('si la persona los desactivó, no se vuelven a activar solos', async () => {
+        await window.AifaPush.activar();
+        await window.AifaPush.desactivar();
+        guardado.deseado = false;
+        rpc.mockClear();
+        expect(await window.AifaPush.sincronizar(true)).toEqual({ ok: false, motivo: 'inactivo' });
+        expect(rpc).not.toHaveBeenCalled();
+    });
+    test('la app no suelta la llave por una sola respuesta rara ni olvida que se querían avisos', () => {
+        const java = n => leer('android/src/com/opnnlu/aifaops/' + n);
+        expect(java('AvisosService.java')).toMatch(/!sigue && \+\+rechazos >= 3/);
+        expect(java('AvisosService.java')).toMatch(/g\.rechazada\(\)/);
+        expect(java('Guardado.java')).toMatch(/void rechazada\(\) \{\s+p\.edit\(\)\.remove\("llave"\)/);
+        expect(java('Guardado.java')).not.toMatch(/void quitar\(\)/);
+        expect(java('Puente.java')).toMatch(/put\("deseado", g\.deseado\(\)\)/);
+        expect(java('Puente.java')).toMatch(/new Guardado\(a\)\.olvidar\(\)/);
+        expect(java('MainActivity.java')).toMatch(/deseado\(\) && !Avisos\.permitidos\(this\)/);
+    });
     test('si falta el SQL, lo dice', async () => {
         guardado.permiso = true;
         rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });

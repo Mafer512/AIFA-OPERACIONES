@@ -20,8 +20,15 @@ final class Guardado {
     int pausaMinutos() { return p.getInt("pausa", 0); }
     long pausaFin() { return p.getLong("pausaFin", 0); }
 
+    /**
+     * La persona quiere avisos en este teléfono. Sobrevive a actualizaciones y a que la base
+     * no reconozca la llave: sólo se apaga si ella misma los desactiva. Con esto la página
+     * vuelve a registrar el teléfono sola, sin pedirle que los active otra vez.
+     */
+    boolean deseado() { return p.getBoolean("deseado", activo()); }
+
     void activar(String llave, String url, String clave) {
-        SharedPreferences.Editor e = p.edit().putString("url", url).putString("clave", clave);
+        SharedPreferences.Editor e = p.edit().putString("url", url).putString("clave", clave).putBoolean("deseado", true);
         if (!llave.equals(llave())) e.putString("llave", llave).putLong("desde", -1).putString("vistos", "").remove("revisado").remove("pausa").remove("pausaFin");
         e.apply();
     }
@@ -33,7 +40,17 @@ final class Guardado {
         p.edit().putString("bitacora", s.toString()).apply();
     }
     String bitacora() { return p.getString("bitacora", ""); }
-    void quitar() { p.edit().clear().apply(); }
+    /** Ella desactivó los avisos: se olvida todo menos la bitácora. */
+    void olvidar() {
+        String b = bitacora();
+        p.edit().clear().putString("bitacora", b).putBoolean("deseado", false).apply();
+        anotar("avisos desactivados en este teléfono");
+    }
+    /** La base ya no reconoce la llave: se suelta, pero se sigue queriendo avisos (la página la renueva). */
+    void rechazada() {
+        p.edit().remove("llave").remove("desde").remove("vistos").remove("agendados").apply();
+        anotar("la base no reconoció la llave: se renovará al abrir la app");
+    }
     void revisado(long ultimo) {
         long ahora = System.currentTimeMillis(), hueco = revisado() > 0 ? ahora - revisado() : 0;
         SharedPreferences.Editor e = p.edit().putLong("revisado", ahora);

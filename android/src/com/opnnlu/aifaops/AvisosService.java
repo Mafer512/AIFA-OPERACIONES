@@ -48,6 +48,8 @@ public class AvisosService extends Service {
     private static volatile int fallas;
     private static volatile long ultimoIntento;
     private static volatile boolean enFila;
+    /** Veces seguidas que la base dijo que no conoce la llave. Una sola no basta para soltarla. */
+    private static volatile int rechazos;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final Runnable ciclo = () -> revisar(this, "reloj", null);
     private ConnectivityManager.NetworkCallback red;
@@ -169,7 +171,8 @@ public class AvisosService extends Service {
                 }
                 g.anotar(motivo + (encendida(c) ? " · encendido" : " · bloqueado") + " · " + como + " en " + (SystemClock.elapsedRealtime() - empezo) / 1000.0 + " s");
                 if (fallas == 0 && vivo != null) Avisos.actualizarServicio(c);
-                if (!sigue) { Log.w(TAG, "La llave ya no sirve"); g.quitar(); detener(c); return; }
+                if (!sigue && ++rechazos >= 3) { Log.w(TAG, "La llave ya no sirve"); rechazos = 0; g.rechazada(); detener(c); return; }
+                if (sigue) rechazos = 0;
                 long normal = encendida(c) ? ENCENDIDA : APAGADA;
                 // Recién desbloqueado la red tarda en volver: se insiste a los 3, 6, 9 y 12 segundos.
                 if (fallas > 0 && fallas <= 4 && encendida(c)) { ultimoIntento = 0; programar(c, 3000L * fallas); }
