@@ -152,6 +152,8 @@ REVOKE ALL ON FUNCTION public.agpriv_mis_avisos(uuid, boolean, boolean) FROM pub
 GRANT EXECUTE ON FUNCTION public.agpriv_mis_avisos(uuid, boolean, boolean) TO authenticated;
 
 -- 3. La app de Android (APK): pregunta con su llave y también recibe éstos ---------------
+-- Desde la versión 1.6 también recibe los de las próximas 48 horas y los agenda en el
+-- reloj del teléfono: así suenan a tiempo con el teléfono bloqueado.
 -- (La misma de db/app_android.sql, más los recordatorios. Si vuelves a correr aquel
 -- script, corre éste después.)
 DO $do$
@@ -169,6 +171,7 @@ DECLARE
   v_ultimo bigint;
   v_avisos jsonb := '[]'::jsonb;
   v_cal    jsonb := '[]'::jsonb;
+  v_prox   jsonb := '[]'::jsonb;
 BEGIN
   IF coalesce(p_llave, '') !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('ok', false); END IF;
   SELECT * INTO v_disp FROM public.app_dispositivos WHERE huella = sha256(convert_to(p_llave, 'UTF8'));
@@ -192,6 +195,7 @@ BEGIN
     -- Recordatorios del Calendario: los de los últimos 10 minutos (la app recuerda cuáles
     -- ya mostró). El número va aparte para no confundirse con los de Seguimiento.
     SELECT coalesce(jsonb_agg(jsonb_build_object('id', 9000500000000 + a.id, 'tipo', 'calendario', 'tarea', NULL,
+             'clave', a.tarea_id::text || '@' || floor(extract(epoch FROM a.momento))::bigint,
              'titulo', '⏰ ' || CASE WHEN m.avisos_titulo THEN k.titulo ELSE 'Tienes una actividad' END,
              'cuerpo', 'A las ' || to_char(k.hora, 'HH24:MI') || CASE WHEN m.avisos_titulo AND k.lugar IS NOT NULL THEN ' · ' || k.lugar ELSE '' END) ORDER BY a.id), '[]'::jsonb)
       INTO v_cal
@@ -201,7 +205,25 @@ BEGIN
       JOIN public.agpriv_miembros m ON m.agenda_id = k.agenda_id AND m.email = lower(u.email)
      WHERE a.user_id = v_disp.user_id AND a.creado_en > now() - interval '10 minutes';
   END IF;
-  RETURN jsonb_build_object('ok', true, 'ultimo', coalesce(v_ultimo, 0), 'avisos', v_avisos || v_cal);
+  -- Los que vienen en las próximas 48 horas: el teléfono los agenda en su propio reloj y
+  -- suenan a la hora aunque esté bloqueado y dormido (sin esperar a preguntar). La «clave»
+  -- es la misma de arriba: si también llega por la fila, no se repite.
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'clave', k.id::text || '@' || floor(extract(epoch FROM w.mo))::bigint,
+           'cuando', floor(extract(epoch FROM w.mo) * 1000)::bigint,
+           'titulo', '⏰ ' || CASE WHEN m.avisos_titulo THEN k.titulo ELSE 'Tienes una actividad' END,
+           'cuerpo', 'A las ' || to_char(k.hora, 'HH24:MI') || CASE WHEN m.avisos_titulo AND k.lugar IS NOT NULL THEN ' · ' || k.lugar ELSE '' END)
+         ORDER BY w.mo), '[]'::jsonb)
+    INTO v_prox
+    FROM public.agpriv_tareas k
+    JOIN public.agpriv_miembros m ON m.agenda_id = k.agenda_id AND coalesce(m.avisos, m.rol IN ('dueno', 'captura'))
+    JOIN auth.users u ON u.id = v_disp.user_id AND lower(u.email) = m.email
+   CROSS JOIN LATERAL (SELECT public._agpriv_inicio(k.fecha, k.hora) - make_interval(mins => k.avisar_min) AS mo) w
+   WHERE k.avisar_min IS NOT NULL AND k.hora IS NOT NULL AND k.estado = 'pendiente'
+     AND k.fecha BETWEEN (now() AT TIME ZONE 'America/Mexico_City')::date - 1 AND (now() AT TIME ZONE 'America/Mexico_City')::date + 3
+     AND w.mo > now() - interval '1 minute' AND w.mo < now() + interval '48 hours'
+     AND public._agpriv_activa(m.email);
+  RETURN jsonb_build_object('ok', true, 'ultimo', coalesce(v_ultimo, 0), 'avisos', v_avisos || v_cal, 'proximos', v_prox);
 END;
 $$;
   $f$;

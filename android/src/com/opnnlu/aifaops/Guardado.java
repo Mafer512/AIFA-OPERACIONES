@@ -41,6 +41,20 @@ final class Guardado {
         if (ultimo > desde()) e.putLong("desde", ultimo);
         e.apply();
     }
+    /** Lo mismo para los recordatorios del Calendario, por su clave (tarea@momento). */
+    synchronized boolean nuevoClave(String clave) {
+        String v = p.getString("vistosCal", "");
+        if (("\n" + v + "\n").contains("\n" + clave + "\n")) return false;
+        String[] l = v.isEmpty() ? new String[0] : v.split("\n");
+        StringBuilder s = new StringBuilder(clave);
+        for (int i = 0; i < l.length && i < 79; i++) s.append('\n').append(l[i]);
+        p.edit().putString("vistosCal", s.toString()).commit();
+        return true;
+    }
+    /** Los recordatorios agendados en el reloj del teléfono (una clave por renglón). */
+    String agendados() { return p.getString("agendados", ""); }
+    void agendados(String v) { p.edit().putString("agendados", v).apply(); }
+
     /** true sólo la primera vez que aparece ese aviso. */
     synchronized boolean nuevo(long id) {
         String v = p.getString("vistos", "");

@@ -26,6 +26,30 @@ describe('la base', () => {
     });
 });
 
+describe('la app de Android', () => {
+    const sql = require('fs').readFileSync(require('path').join(__dirname, '..', 'db', 'calendario_avisos.sql'), 'utf8');
+    const java = n => require('fs').readFileSync(require('path').join(__dirname, '..', 'android', 'src', 'com', 'opnnlu', 'aifaops', n), 'utf8');
+
+    test('recibe los de las próximas 48 horas con la misma clave que los de la fila, para no repetirlos', () => {
+        expect(sql).toMatch(/'proximos', v_prox/);
+        const claves = sql.match(/'clave', [a-z]\.(?:tarea_)?id::text \|\| '@' \|\| floor\(extract\(epoch FROM [a-z]\.(?:momento|mo)\)\)::bigint/g) || [];
+        expect(claves).toHaveLength(2);
+        expect(sql).toMatch(/w\.mo < now\(\) \+ interval '48 hours'/);
+    });
+
+    test('los agenda en el reloj del teléfono y los muestra sin red, una sola vez', () => {
+        const r = java('Recordatorios.java');
+        expect(r).toMatch(/setAlarmClock|setExactAndAllowWhileIdle/);
+        expect(r).toMatch(/am\.cancel\(p\)/);                     // la tarea que cambió o se canceló
+        expect(r).toMatch(/nuevoClave\(clave\)/);
+        expect(java('AvisosService.java')).toMatch(/g\.nuevoClave\(clave\)/);
+        expect(java('Despertador.java')).toMatch(/Recordatorios\.SONAR\.equals/);
+        expect(java('Avisos.java')).toMatch(/canales\(c\);\s+\/\/ puede sonar una alarma/);
+        const m = require('fs').readFileSync(require('path').join(__dirname, '..', 'android', 'AndroidManifest.xml'), 'utf8');
+        expect(m).toMatch(/android\.permission\.USE_EXACT_ALARM/);
+    });
+});
+
 describe('la función que los manda', () => {
     const ts = leer('supabase/functions/agenda-alertas/index.ts');
     const js = stripTypeScriptTypes(ts).replace(/^import .*$/gm, '').replace(/^export /gm, '').replace(/Deno\.serve\([\s\S]*$/, '');

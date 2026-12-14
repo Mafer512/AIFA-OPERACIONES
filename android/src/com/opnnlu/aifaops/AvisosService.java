@@ -206,9 +206,14 @@ public class AvisosService extends Service {
             for (int i = 0; l != null && i < l.length(); i++) {
                 JSONObject a = l.getJSONObject(i);
                 long id = a.getLong("id");
-                if (g.nuevo(id)) Avisos.mostrar(c, (int) (id % 1_000_000_000L) + 10, a.optString("tipo"), a.isNull("tarea") ? "" : a.optString("tarea"),
+                String clave = a.optString("clave", "");
+                if (!clave.isEmpty()) {
+                    // Recordatorio del Calendario: quizá ya sonó con la alarma del teléfono.
+                    if (g.nuevoClave(clave)) Recordatorios.mostrar(c, clave, a.optString("titulo", "AIFA Ops"), a.isNull("cuerpo") ? "" : a.optString("cuerpo"));
+                } else if (g.nuevo(id)) Avisos.mostrar(c, (int) (id % 1_000_000_000L) + 10, a.optString("tipo"), a.isNull("tarea") ? "" : a.optString("tarea"),
                         a.optString("titulo", "AIFA Ops"), a.isNull("cuerpo") ? "" : a.optString("cuerpo"));
             }
+            if (r.has("proximos")) Recordatorios.agendar(c, g, r.optJSONArray("proximos"));
             g.revisado(r.optLong("ultimo", 0));
             return true;
         } finally { x.disconnect(); }

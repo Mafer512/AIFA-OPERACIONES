@@ -357,6 +357,7 @@ public class MainActivity extends Activity {
         String t = "AIFA Ops " + version() + "\n" + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + (emui == null || emui.isEmpty() ? "" : " · " + emui) +
                 "\nAvisos activados: " + (g.activo() ? "sí" : "no") + " · permitidos: " + (Avisos.permitidos(this) ? "sí" : "no") +
                 "\nSin límite de batería: " + (sinLimiteDeBateria() ? "sí" : "NO") + " · alarmas exactas: " + (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms() ? "sí" : "NO") +
+                "\nRecordatorios del Calendario agendados en el teléfono: " + (g.agendados().isEmpty() ? 0 : g.agendados().split("\n").length) +
                 "\nMotor web: " + motorWeb() + "\n\nÚltimas revisiones:\n" + (g.bitacora().isEmpty() ? "ninguna" : g.bitacora());
         new AlertDialog.Builder(this).setTitle("Diagnóstico de avisos").setMessage(t)
                 .setPositiveButton("Compartir", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Enviar diagnóstico")))

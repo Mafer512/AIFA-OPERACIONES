@@ -10,6 +10,8 @@ import android.content.Intent;
  */
 public class Despertador extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
+        // Un recordatorio del Calendario agendado: suena aquí mismo, sin preguntar a la red.
+        if (Recordatorios.SONAR.equals(i.getAction())) { Recordatorios.sonar(c, i); return; }
         PendingResult p = goAsync();
         AvisosService.revisar(c, AvisosService.REVISAR.equals(i.getAction()) ? "alarma" : i.getAction() == null ? "vigilante" : "arranque", p::finish);
         AvisosService.iniciar(c);

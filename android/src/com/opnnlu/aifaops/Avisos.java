@@ -71,6 +71,7 @@ final class Avisos {
 
     @SuppressWarnings("deprecation")
     static void mostrar(Context c, int id, String tipo, String tarea, String titulo, String cuerpo) {
+        canales(c);   // puede sonar una alarma sin que el servicio haya arrancado: sin canal, Android no lo muestra
         PendingIntent ir = abrir(c, tarea, id);
         Notification.Builder b = base(c, TAREAS).setContentTitle(titulo).setContentText(cuerpo)
                 .setStyle(new Notification.BigTextStyle().bigText(cuerpo))
