@@ -20254,7 +20254,7 @@ body:not(.dark-mode) .ag-tb-chip-tooltip::after {
 body:not(.dark-mode) .ag-tip-title { color: #0f172a; border-bottom-color: rgba(20, 33, 61, .12); }
 body:not(.dark-mode) .ag-tip-area, body:not(.dark-mode) .ag-tip-row { color: #475569; }
 body:not(.dark-mode) .ag-tip-area i, body:not(.dark-mode) .ag-tip-row i { color: #94a3b8; }
-body:not(.dark-mode) .ag-tip-hint { color: #4f46e5; border-top-color: rgba(20, 33, 61, .1); }
+body:not(.dark-mode) .ag-tip-hint { color: #1f5f99; border-top-color: rgba(20, 33, 61, .1); }
 
 /* ══════════════════════════════════════════════════════════════════════════
    NAV DECK — RESPONSIVE (tablet & mobile)

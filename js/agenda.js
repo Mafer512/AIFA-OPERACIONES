@@ -9,7 +9,7 @@ const AG_AREA = {
     DG:      { bg:'#e0f2fe', color:'#0c4a6e', border:'#0ea5e9', name:'Dirección General' },
     // ── Nivel 2 / Direcciones ─────────────────────────────────────
     DO:      { bg:'#ecfdf5', color:'#064e3b', border:'#059669', name:'Dirección de Operación' },
-    DPE:     { bg:'#eef2ff', color:'#312e81', border:'#4f46e5', name:'Planeación Estratégica' },
+    DPE:     { bg:'#e8eef5', color:'#0b1b33', border:'#12304f', name:'Planeación Estratégica' },
     DCS:     { bg:'#eff6ff', color:'#1e3a8a', border:'#2563eb', name:'Comercial y Servicios' },
     DA:      { bg:'#fffbeb', color:'#78350f', border:'#d97706', name:'Administración' },
     DJ:      { bg:'#fef2f2', color:'#7f1d1d', border:'#ef4444', name:'Dirección Jurídica' },
@@ -18,8 +18,8 @@ const AG_AREA = {
     SMS:     { bg:'#ecfeff', color:'#155e75', border:'#06b6d4', name:'SMS' },
     // ── Nivel 3 / Subdirecciones de DO ───────────────────────────
     'SD-SO': { bg:'#e0f2fe', color:'#075985', border:'#0ea5e9', name:'Subdirección Seg. Operacional' },
-    'SD-SA': { bg:'#eef2ff', color:'#3730a3', border:'#6366f1', name:'Subdirección Seg. Aviación' },
-    'SD-ING':{ bg:'#f5f3ff', color:'#4c1d95', border:'#8b5cf6', name:'Subdirección de Ingeniería' },
+    'SD-SA': { bg:'#e8f1f9', color:'#12304f', border:'#1f5f99', name:'Subdirección Seg. Aviación' },
+    'SD-ING':{ bg:'#f2f6e9', color:'#3d4d16', border:'#5d7422', name:'Subdirección de Ingeniería' },
     'SD-SC': { bg:'#f0fdfa', color:'#134e4a', border:'#14b8a6', name:'Subdirección Servicios Conexos' },
     // ── Nivel 3 / Subdirecciones de DPE ──────────────────────────
     'SD-CE':   { bg:'#e0f2fe', color:'#075985', border:'#0ea5e9', name:'Subdirección Coordinación Estratégica' },
@@ -33,14 +33,14 @@ const AG_AREA = {
     'SD-RH':   { bg:'#fffbeb', color:'#92400e', border:'#f59e0b', name:'Subdirección Recursos Humanos' },
     'SD-RM':   { bg:'#fef3c7', color:'#78350f', border:'#d97706', name:'Subdirección Recursos Materiales' },
     'SD-RF':   { bg:'#fde68a', color:'#713f12', border:'#b45309', name:'Subdirección Recursos Financieros' },
-    'SD-SIS':  { bg:'#faf5ff', color:'#581c87', border:'#a855f7', name:'Subdirección de Sistemas' },
+    'SD-SIS':  { bg:'#f1f4f7', color:'#334155', border:'#5d7086', name:'Subdirección de Sistemas' },
     // ── Nivel 3 / Subdirecciones de DJ ───────────────────────────
     'SD-CONS': { bg:'#fef2f2', color:'#991b1b', border:'#ef4444', name:'Subdirección Consultiva' },
     'SD-CONT': { bg:'#fee2e2', color:'#7f1d1d', border:'#dc2626', name:'Subdirección Contenciosa' },
     'SD-ACORP':{ bg:'#fecaca', color:'#6b2222', border:'#f87171', name:'Subdirección Asuntos Corporativos' },
     // ── Nivel 4 / Gerencias (pueden aparecer en comités) ─────────
-    GSO:     { bg:'#f5f3ff', color:'#4c1d95', border:'#7c3aed', name:'Gerencia Seg. Operacional' },
-    GC:      { bg:'#fdf2f8', color:'#831843', border:'#db2777', name:'Gerencia de Calidad' },
+    GSO:     { bg:'#f8eef1', color:'#5e1a2f', border:'#8f2746', name:'Gerencia Seg. Operacional' },
+    GC:      { bg:'#fbf0ea', color:'#7a3410', border:'#b9501a', name:'Gerencia de Calidad' },
     UT:      { bg:'#ecfeff', color:'#164e63', border:'#0891b2', name:'Unidad de Transparencia' },
     // ── Fallback ──────────────────────────────────────────────────
     AFAC:    { bg:'#f8fafc', color:'#1e293b', border:'#475569', name:'AFAC / General' },
@@ -191,7 +191,7 @@ async function agNavToDate(dateStr) {
             cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
             /* Pulso visual para que sea obvio */
             cell.style.transition = 'outline .1s';
-            cell.style.outline = '3px solid #4f46e5';
+            cell.style.outline = '3px solid #1f5f99';
             cell.style.outlineOffset = '2px';
             setTimeout(function() { cell.style.outline = ''; cell.style.outlineOffset = ''; }, 1800);
         }
@@ -305,10 +305,10 @@ function _agCss() {
     s.id = 'ag2-css';
     s.textContent = `
     #agenda-section, .ag2-modal { --ag2-tx:#0f172a; --ag2-mu:#64748b; --ag2-fa:#94a3b8; --ag2-bd:#e2e8f0; --ag2-bd2:#cbd5e1;
-        --ag2-sf:#fff; --ag2-sf2:#f8fafc; --ag2-ac:#4f46e5; --ag2-ac-s:#eef2ff; --ag2-ok:#059669; --ag2-ok-s:#ecfdf5;
+        --ag2-sf:#fff; --ag2-sf2:#f8fafc; --ag2-ac:#1f5f99; --ag2-ac-s:#e8f1f9; --ag2-ok:#059669; --ag2-ok-s:#ecfdf5;
         --ag2-wa:#d97706; --ag2-wa-s:#fffbeb; --ag2-da:#dc2626; --ag2-da-s:#fef2f2; }
     body.dark-mode #agenda-section, body.dark-mode .ag2-modal { --ag2-tx:#e2e8f0; --ag2-mu:#94a3b8; --ag2-fa:#64748b; --ag2-bd:#334155;
-        --ag2-bd2:#475569; --ag2-sf:#1e293b; --ag2-sf2:#0f172a; --ag2-ac:#818cf8; --ag2-ac-s:rgba(99,102,241,.16);
+        --ag2-bd2:#475569; --ag2-sf:#1e293b; --ag2-sf2:#0f172a; --ag2-ac:#6fa8dc; --ag2-ac-s:rgba(31,95,153,.16);
         --ag2-ok-s:rgba(5,150,105,.16); --ag2-wa-s:rgba(217,119,6,.16); --ag2-da-s:rgba(220,38,38,.16); }
     .ag2-cargando { text-align:center; padding:56px 0; color:var(--ag2-mu); font-size:.85rem; }
     .ag2-cargando p { margin:10px 0 0; }
@@ -592,8 +592,8 @@ function _agCss() {
     /* Íconos del expediente en la tabla del comité */
     .ag2-expi { display:inline-flex; align-items:center; gap:3px; height:24px; padding:0 6px; margin-right:2px; border:0; border-radius:6px; background:none;
         color:#cbd5e1; font-size:.74rem; cursor:pointer; }
-    .ag2-expi:hover { background:#eef2ff; color:#4f46e5; }
-    .ag2-expi.is-on { color:#4f46e5; }
+    .ag2-expi:hover { background:#e8f1f9; color:#1f5f99; }
+    .ag2-expi.is-on { color:#1f5f99; }
     .ag2-expi.is-on .fa-file-pdf { color:#dc2626; }
     .ag2-expi span { font-weight:800; font-size:.7rem; }
     `;
@@ -1688,7 +1688,7 @@ async function _agGuardarReagenda(id) {
     _agRefreshActiveTab();
     agAbrirSesion(id);
     _agDespacharAvisos();
-    _agToast('Sesión reagendada al ' + _agFechaCorta(fecha) + ' ✓', '#4f46e5');
+    _agToast('Sesión reagendada al ' + _agFechaCorta(fecha) + ' ✓', '#1f5f99');
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -1706,7 +1706,7 @@ function agNuevaSesion(opts) {
     const editables = _ag.comites.filter(c => _agCanEdit(c.area));
     if (!editables.length) {   // sin comités todavía: primero se crea el comité
         agNuevoComite({ luegoSesion: { fecha: o.fecha || '' } });
-        _agToast('Tu área aún no tiene comités: créalo y enseguida agendas la sesión.', '#4f46e5');
+        _agToast('Tu área aún no tiene comités: créalo y enseguida agendas la sesión.', '#1f5f99');
         return;
     }
     const area = _agAreaActiva();
@@ -1825,7 +1825,7 @@ async function _agGuardarNueva() {
     setTimeout(() => {
         const cell = document.getElementById('ag-cal-day-' + fecha);
         if (cell && cell.scrollIntoView) cell.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        if (cell && cell.animate) cell.animate([{ boxShadow: '0 0 0 3px #4f46e5' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1400 });
+        if (cell && cell.animate) cell.animate([{ boxShadow: '0 0 0 3px #1f5f99' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1400 });
     }, 350);
 }
 
@@ -2400,16 +2400,16 @@ function _agAnualDraw() {
         html += `
         <div class="col-12 col-sm-6 col-xl-4">
           <div class="card border-0" style="border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.08);
-              ${isCurrentMonth ? 'outline:2px solid #4f46e5;outline-offset:-1px;' : ''}">
+              ${isCurrentMonth ? 'outline:2px solid #1f5f99;outline-offset:-1px;' : ''}">
 
             <!-- Cabecera del mes -->
-            <div class="card-header border-0 px-3 py-0" style="background:${isCurrentMonth?'#eef2ff':'#f8fafc'};
+            <div class="card-header border-0 px-3 py-0" style="background:${isCurrentMonth?'#e8f1f9':'#f8fafc'};
                 border-radius:12px 12px 0 0;cursor:pointer" onclick="_agAnualGoMonth(${m})">
               <div class="d-flex align-items-center justify-content-between" style="padding:10px 0 6px">
                 <div class="d-flex align-items-center gap-2">
-                  <span class="fw-bold" style="font-size:1rem;color:${isCurrentMonth?'#4338ca':'#1e293b'}">${AG_MONTHS_FULL[m]}</span>
+                  <span class="fw-bold" style="font-size:1rem;color:${isCurrentMonth?'#12304f':'#1e293b'}">${AG_MONTHS_FULL[m]}</span>
                   ${totalMes > 0
-                    ? `<span style="background:${isCurrentMonth?'#4f46e5':'#475569'};color:#fff;border-radius:20px;padding:1px 8px;font-size:.62rem;font-weight:700">${totalMes} ses.</span>`
+                    ? `<span style="background:${isCurrentMonth?'#1f5f99':'#475569'};color:#fff;border-radius:20px;padding:1px 8px;font-size:.62rem;font-weight:700">${totalMes} ses.</span>`
                     : `<span style="font-size:.65rem;color:#9ca3af">Sin sesiones</span>`}
                 </div>
                 <div class="d-flex align-items-center gap-2">
@@ -2420,7 +2420,7 @@ function _agAnualDraw() {
               </div>
               ${totalMes > 0 ? `
               <div style="height:3px;background:#e2e8f0;border-radius:2px;margin-bottom:8px">
-                <div style="height:3px;width:${pct}%;background:${pct===100?'#059669':'#4f46e5'};border-radius:2px;transition:width .3s"></div>
+                <div style="height:3px;width:${pct}%;background:${pct===100?'#059669':'#1f5f99'};border-radius:2px;transition:width .3s"></div>
               </div>` : ''}
             </div>
 
@@ -2443,7 +2443,7 @@ function _agAnualDraw() {
 
                 /* Color del encabezado de día */
                 let dayBg = '#f8fafc', dayColor = '#64748b';
-                if (isToday2)      { dayBg = '#4f46e5'; dayColor = '#fff'; }
+                if (isToday2)      { dayBg = '#1f5f99'; dayColor = '#fff'; }
                 else if (allCel)   { dayBg = '#ecfdf5'; dayColor = '#059669'; }
                 else if (allCan)   { dayBg = '#fef2f2'; dayColor = '#dc2626'; }
                 else if (isSoon2)  { dayBg = '#fffbeb'; dayColor = '#92400e'; }
@@ -2451,11 +2451,11 @@ function _agAnualDraw() {
                 html += `<div style="border-bottom:1px solid #f1f5f9">
                   <!-- Encabezado del día -->
                   <div style="display:flex;align-items:center;gap:6px;padding:5px 12px 3px;background:${dayBg}">
-                    <span style="background:${isToday2?'#fff':'rgba(0,0,0,.08)'};color:${isToday2?'#4f46e5':dayColor};
+                    <span style="background:${isToday2?'#fff':'rgba(0,0,0,.08)'};color:${isToday2?'#1f5f99':dayColor};
                       border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;
                       font-size:.72rem;font-weight:800;flex-shrink:0">${d}</span>
                     <span style="font-size:.65rem;font-weight:600;color:${dayColor};text-transform:uppercase;letter-spacing:.05em">${dow}</span>
-                    ${isToday2 ? `<span style="font-size:.57rem;background:#fff;color:#4f46e5;border-radius:10px;padding:0 5px;font-weight:700">HOY</span>` : ''}
+                    ${isToday2 ? `<span style="font-size:.57rem;background:#fff;color:#1f5f99;border-radius:10px;padding:0 5px;font-weight:700">HOY</span>` : ''}
                     ${isSoon2 && !isToday2 ? `<span style="font-size:.57rem;color:#d97706"><i class="fas fa-bell"></i></span>` : ''}
                   </div>
                   <!-- Sesiones del día -->

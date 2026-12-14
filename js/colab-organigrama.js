@@ -999,7 +999,7 @@ ul.og-suelta>li{padding-top:0}
 .og-vacia .og-foto{background:#eef0f4;color:#6b7280}
 .og-caja{background:#fff;border:1px solid var(--og-linea);border-radius:7px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .og-cargo{background:linear-gradient(180deg,var(--og-c-coordinacion,#cf6a1d),var(--og-c-coordinacion-2,#a24a0e));color:var(--og-c-coordinacion-t,#fff);font-weight:800;font-size:10.5px;line-height:1.2;
-  padding:4px 6px 4px 30px;text-align:center;overflow-wrap:anywhere;hyphens:auto}
+  padding:4px 13px 4px 30px;text-align:center;overflow-wrap:break-word;hyphens:manual}
 /* Nombres largos: letra un poco más chica, pero siempre completos. */
 .og-cargo.og-largo{font-size:9.5px;line-height:1.15}
 .og-nombre{font-size:10.5px;line-height:1.25;font-weight:600;padding:4px 6px 5px 30px;text-align:center;color:#111827;min-height:18px}

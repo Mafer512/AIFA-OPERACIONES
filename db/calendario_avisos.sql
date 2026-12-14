@@ -160,6 +160,8 @@ DO $do$
 BEGIN
   IF to_regclass('public.app_dispositivos') IS NULL OR to_regclass('public.seguimiento_notificaciones') IS NULL THEN RETURN; END IF;
   EXECUTE $f$
+-- Ojo: db/vehiculos_avisos.sql vuelve a definir app_avisos con los avisos de vehículos.
+-- Si se corre este archivo después, hay que volver a correr aquél.
 CREATE OR REPLACE FUNCTION public.app_avisos(p_llave text, p_desde bigint DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql

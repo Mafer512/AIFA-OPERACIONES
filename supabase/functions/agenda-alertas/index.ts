@@ -40,12 +40,12 @@ const json = (data: unknown, status = 200) =>
 
 /* Colores de cada área (los mismos de la Agenda, js/agenda.js AG_AREA). */
 const AREA_COLOR: Record<string, string> = {
-    DG: '#0ea5e9', DO: '#059669', DPE: '#4f46e5', DCS: '#2563eb', DA: '#d97706', DJ: '#ef4444',
-    GPE: '#0284c7', SMS: '#06b6d4', 'SD-SO': '#0ea5e9', 'SD-SA': '#6366f1', 'SD-ING': '#8b5cf6',
+    DG: '#0ea5e9', DO: '#059669', DPE: '#12304f', DCS: '#2563eb', DA: '#d97706', DJ: '#ef4444',
+    GPE: '#0284c7', SMS: '#06b6d4', 'SD-SO': '#0ea5e9', 'SD-SA': '#1f5f99', 'SD-ING': '#5d7422',
     'SD-SC': '#14b8a6', 'SD-CE': '#0ea5e9', 'SD-PROY': '#06b6d4', 'SD-SCPE': '#22d3ee', 'SD-CYS': '#3b82f6',
     'SD-SAYC': '#60a5fa', 'SD-MYC': '#93c5fd', 'SD-RH': '#f59e0b', 'SD-RM': '#d97706', 'SD-RF': '#b45309',
-    'SD-SIS': '#a855f7', 'SD-CONS': '#ef4444', 'SD-CONT': '#dc2626', 'SD-ACORP': '#f87171',
-    GSO: '#7c3aed', GC: '#db2777', UT: '#0891b2', AFAC: '#475569',
+    'SD-SIS': '#5d7086', 'SD-CONS': '#ef4444', 'SD-CONT': '#dc2626', 'SD-ACORP': '#f87171',
+    GSO: '#8f2746', GC: '#b9501a', UT: '#0891b2', AFAC: '#475569',
 };
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -54,11 +54,11 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 /* Seguimiento: color y nombre de cada subdirección (los de js/seguimiento-core.js). */
 const SUBDIR: Record<string, { color: string; nombre: string }> = {
-    SSO: { color: '#2563eb', nombre: 'Seguridad Operacional' },
-    SSA: { color: '#7c3aed', nombre: 'Seguridad de la Aviación' },
-    SSC: { color: '#ea580c', nombre: 'Servicios Conexos' },
+    SSO: { color: '#2b77b8', nombre: 'Seguridad Operacional' },
+    SSA: { color: '#0f766e', nombre: 'Seguridad de la Aviación' },
+    SSC: { color: '#b9501a', nombre: 'Servicios Conexos' },
     SI: { color: '#16a34a', nombre: 'Ingeniería' },
-    SGE: { color: '#ca8a04', nombre: 'Gestión Energética' },
+    SGE: { color: '#a86f12', nombre: 'Gestión Energética' },
     DO: { color: '#334155', nombre: 'Dirección' },
 };
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -136,6 +136,44 @@ export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | nu
                 { ico: 'persona', txt: (d.de || '').trim() || 'Seguimiento' },
                 { ico: 'calendario', txt: lim ? `Vence ${lim.getUTCDate()} ${MESES_CORTOS[lim.getUTCMonth()]}` : 'Sin fecha límite' },
                 { ico: 'lugar', txt: sd.nombre || 'Dirección de Operación' },
+            ],
+        },
+    };
+}
+
+/* Vehículos: vencimientos de póliza, verificación y próximo mantenimiento (db/vehiculos_avisos.sql).
+   El título y el texto los arma la base (los mismos de la app de Android). */
+type ItemVeh = { codigo?: string; nombre?: string; rubro?: string; fecha?: string; dias?: number };
+const RUBRO_VEH: Record<string, string> = { poliza: 'Póliza', verificacion: 'Verificación', mantenimiento: 'Mantenimiento' };
+
+export function avisoVehiculos(d: { items?: ItemVeh[]; aviso_titulo?: string; aviso_cuerpo?: string; prueba?: boolean }, id: number, hoy: string) {
+    const items = Array.isArray(d.items) ? d.items : [];
+    const primero = items[0] || {};
+    const dias = Number(primero.dias);
+    const vencido = items.some(i => Number(i.dias) < 0);
+    const color = vencido ? '#b91c1c' : dias <= 7 ? '#c2410c' : '#12304f';
+    const etiqueta = !items.length ? 'PRUEBA'
+        : dias < 0 ? 'VENCIDO' : dias === 0 ? 'VENCE HOY' : dias === 1 ? 'VENCE MAÑANA' : `EN ${dias} DÍAS`;
+    const f = primero.fecha ? diaDe(String(primero.fecha)) : null;
+    return {
+        v: 2,
+        tipo: 'veh_vence',
+        titulo: d.aviso_titulo || '🚗 Vencimientos de vehículos',
+        cuerpo: d.aviso_cuerpo || '',
+        tag: d.prueba ? `veh-prueba-${id}` : `veh-${hoy}`,
+        insistente: vencido || dias <= 1,
+        url: '?veh_aviso=1#coord-auditoria',
+        accion: 'Ver los vehículos',
+        vehiculos: true,
+        sesion: {
+            siglas: items.length > 1 ? `${items.length} avisos` : (primero.codigo || 'AIFA'),
+            nombre: items.length > 1 ? 'Vencimientos de vehículos' : (primero.nombre || 'Vehículos'),
+            color, fecha: primero.fecha || hoy, hora: '',
+            etiqueta, marca: 'AIFA · VEHÍCULOS', area: '',
+            bloques: [
+                { ico: 'calendario', txt: f ? `${f.getUTCDate()} ${MESES_CORTOS[f.getUTCMonth()]} ${f.getUTCFullYear()}` : 'Sin fecha' },
+                { ico: 'clip', txt: items.length > 1 ? [...new Set(items.map(i => RUBRO_VEH[i.rubro || ''] || ''))].filter(Boolean).join(', ') : (RUBRO_VEH[primero.rubro || ''] || 'Vehículos') },
+                { ico: 'lugar', txt: 'Catálogo de vehículos' },
             ],
         },
     };
@@ -241,6 +279,7 @@ function linkGoogle(f: Fila, siglas: string) {
 /** Lo que recibe el teléfono. sw.js dibuja con «sesion» el ícono y la imagen. */
 export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     if (f.tipo === 'seg_entrega') return avisoEntrega(f.datos || {}, f.tarea_id || null, ahora.fecha);
+    if (f.tipo === 'veh_vence') return avisoVehiculos(f.datos || {}, f.id, ahora.fecha);
     if (SEG_AVISO[f.tipo]) return avisoSeguimiento(f.tipo, f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'prueba') {
         return {
@@ -406,7 +445,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : f.tipo === 'veh_vence' ? 12 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);

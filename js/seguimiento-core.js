@@ -18,15 +18,15 @@
     // Las subdirecciones de la Dirección de Operación. "DO" es la propia
     // Dirección: Coord. Auditoría, GPyC y Archivo le reportan directo.
     const SUBDIRECCIONES = Object.freeze([
-        { clave: 'SSO', nombre: 'Subdirección de Seguridad Operacional', corto: 'Seguridad Operacional', icono: 'plane-departure', color: '#2563eb',
+        { clave: 'SSO', nombre: 'Subdirección de Seguridad Operacional', corto: 'Seguridad Operacional', icono: 'plane-departure', color: '#2b77b8',
           gerencias: ['Gerencia de Operaciones Parte Aeronáutica', 'Gerencia de Operaciones Edificio Terminal', 'Gerencia de Seguridad Operacional', 'Gerencia de Servicios Médicos'] },
-        { clave: 'SSA', nombre: 'Subdirección de Seguridad de la Aviación', corto: 'Seguridad de la Aviación', icono: 'user-shield', color: '#7c3aed',
+        { clave: 'SSA', nombre: 'Subdirección de Seguridad de la Aviación', corto: 'Seguridad de la Aviación', icono: 'user-shield', color: '#0f766e',
           gerencias: ['Gerencia de Seguridad', 'Gerencia de Identificación Aeroportuaria', 'Gerencia de Programas de Seguridad', 'Gerencia de Protección Civil'] },
-        { clave: 'SSC', nombre: 'Subdirección de Servicios Conexos', corto: 'Servicios Conexos', icono: 'truck-ramp-box', color: '#ea580c',
+        { clave: 'SSC', nombre: 'Subdirección de Servicios Conexos', corto: 'Servicios Conexos', icono: 'truck-ramp-box', color: '#b9501a',
           gerencias: ['Gerencia de Carga', 'Gerencia de Combustibles', 'Gerencia de Aviación General'] },
         { clave: 'SI', nombre: 'Subdirección de Ingeniería', corto: 'Ingeniería', icono: 'helmet-safety', color: '#16a34a',
           gerencias: ['Gerencia de Ingeniería Civil', 'Gerencia de Ingeniería Electromecánica', 'Gerencia de Operación y Mantenimiento de Instalaciones Hidráulicas'] },
-        { clave: 'SGE', nombre: 'Subdirección de Gestión Energética', corto: 'Gestión Energética', icono: 'bolt', color: '#ca8a04',
+        { clave: 'SGE', nombre: 'Subdirección de Gestión Energética', corto: 'Gestión Energética', icono: 'bolt', color: '#a86f12',
           gerencias: ['Gerencia de Generación', 'Gerencia de Transformación y Distribución'] },
         { clave: 'DO', nombre: 'Dirección de Operación', corto: 'Dirección', icono: 'sitemap', color: '#334155',
           gerencias: ['Coordinación de Auditoría', 'Gerencia de Proyectos y Concursos', 'Archivo'] },
@@ -40,11 +40,11 @@
     // (db/seguimiento_incompleta.sql).
     const ESTATUS = Object.freeze([
         { clave: 'pendiente',   nombre: 'Pendiente',   color: '#64748b', icono: 'circle' },
-        { clave: 'en_proceso',  nombre: 'En proceso',  color: '#2563eb', icono: 'circle-half-stroke' },
-        { clave: 'en_revision', nombre: 'En revisión', color: '#9333ea', icono: 'magnifying-glass' },
-        { clave: 'detenida',    nombre: 'Detenida',    color: '#ea580c', icono: 'circle-pause' },
-        { clave: 'por_validar', nombre: 'Por validar', color: '#0891b2', icono: 'stamp' },
-        { clave: 'incompleta',  nombre: 'Incompleta',  color: '#e11d48', icono: 'circle-exclamation' },
+        { clave: 'en_proceso',  nombre: 'En proceso',  color: '#2b77b8', icono: 'circle-half-stroke' },
+        { clave: 'en_revision', nombre: 'En revisión', color: '#8f2746', icono: 'magnifying-glass' },
+        { clave: 'detenida',    nombre: 'Detenida',    color: '#b9501a', icono: 'circle-pause' },
+        { clave: 'por_validar', nombre: 'Por validar', color: '#0e7f96', icono: 'stamp' },
+        { clave: 'incompleta',  nombre: 'Incompleta',  color: '#be123c', icono: 'circle-exclamation' },
         { clave: 'completada',  nombre: 'Completada',  color: '#16a34a', icono: 'circle-check' },
         { clave: 'cancelada',   nombre: 'Cancelada',   color: '#94a3b8', icono: 'circle-xmark' },
     ]);
@@ -52,7 +52,7 @@
     const PRIORIDADES = Object.freeze([
         { clave: 'urgente', nombre: 'Urgente', color: '#dc2626', peso: 0 },
         { clave: 'alta',    nombre: 'Alta',    color: '#f59e0b', peso: 1 },
-        { clave: 'normal',  nombre: 'Normal',  color: '#3b82f6', peso: 2 },
+        { clave: 'normal',  nombre: 'Normal',  color: '#5b8fc4', peso: 2 },
         { clave: 'baja',    nombre: 'Baja',    color: '#94a3b8', peso: 3 },
     ]);
 
@@ -204,11 +204,11 @@
 
     const SITUACIONES = Object.freeze({
         vencida:    { nombre: 'Vencidas',     color: '#dc2626', orden: 0 },
-        vence_hoy:  { nombre: 'Vencen hoy',   color: '#ea580c', orden: 1 },
+        vence_hoy:  { nombre: 'Vencen hoy',   color: '#b9501a', orden: 1 },
         por_vencer: { nombre: 'Por vencer',   color: '#d97706', orden: 2 },
         a_tiempo:   { nombre: 'A tiempo',     color: '#16a34a', orden: 3 },
         sin_fecha:  { nombre: 'Sin fecha',    color: '#64748b', orden: 4 },
-        por_validar: { nombre: 'Por validar', color: '#0891b2', orden: 5 },
+        por_validar: { nombre: 'Por validar', color: '#0e7f96', orden: 5 },
         completada: { nombre: 'Completadas',  color: '#16a34a', orden: 6 },
         cancelada:  { nombre: 'Canceladas',   color: '#94a3b8', orden: 7 },
     });
@@ -1204,12 +1204,12 @@
        reporta un .csv como «application/vnd.ms-excel» y no es un Excel. */
     const ARCHIVOS = Object.freeze({
         pdf:  { mime: 'application/pdf', icono: 'file-pdf', color: '#dc2626', nombre: 'PDF' },
-        doc:  { mime: 'application/msword', icono: 'file-word', color: '#2563eb', nombre: 'Word' },
-        docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', icono: 'file-word', color: '#2563eb', nombre: 'Word' },
+        doc:  { mime: 'application/msword', icono: 'file-word', color: '#2b77b8', nombre: 'Word' },
+        docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', icono: 'file-word', color: '#2b77b8', nombre: 'Word' },
         xls:  { mime: 'application/vnd.ms-excel', icono: 'file-excel', color: '#16a34a', nombre: 'Excel' },
         xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', icono: 'file-excel', color: '#16a34a', nombre: 'Excel' },
-        jpg:  { mime: 'image/jpeg', icono: 'file-image', color: '#7c3aed', nombre: 'Imagen' },
-        png:  { mime: 'image/png', icono: 'file-image', color: '#7c3aed', nombre: 'Imagen' },
+        jpg:  { mime: 'image/jpeg', icono: 'file-image', color: '#0f766e', nombre: 'Imagen' },
+        png:  { mime: 'image/png', icono: 'file-image', color: '#0f766e', nombre: 'Imagen' },
     });
     const MAX_ARCHIVO = 25 * 1024 * 1024;
 
@@ -1299,7 +1299,7 @@
         return (palabras[0][0] + apellido[0]).toUpperCase();
     }
 
-    const PALETA_PERSONAS = ['#4f46e5', '#0891b2', '#be185d', '#15803d', '#b45309', '#7c3aed', '#0f766e', '#c2410c', '#1d4ed8', '#9f1239'];
+    const PALETA_PERSONAS = ['#12304f', '#0e7f96', '#be185d', '#15803d', '#b45309', '#0f766e', '#0f766e', '#9a4215', '#1d4ed8', '#9f1239'];
     function colorDeNombre(nombre) {
         const s = normalizar(nombre);
         let h = 0;

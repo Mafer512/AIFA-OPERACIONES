@@ -1114,7 +1114,7 @@
             state.entrega = { id: t.id, extra: Object.assign({}, patchIn), archivos: [], resolve, enviando: false, quienes: null };
             m.hidden = false;
             m.innerHTML = '<div class="seg-modal-box seg-ent-box" role="dialog" aria-modal="true" aria-labelledby="seg-ent-t">' +
-                '<div class="seg-modal-head"><i class="fas fa-box-archive" style="color:#0891b2"></i><h3 id="seg-ent-t">Entregar para validación</h3>' +
+                '<div class="seg-modal-head"><i class="fas fa-box-archive" style="color:#0e7f96"></i><h3 id="seg-ent-t">Entregar para validación</h3>' +
                 '<button type="button" class="seg-icon-btn" data-ent="cancelar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
                 '<div class="seg-modal-body">' +
                   tarjetaTarea(t) +
@@ -1343,16 +1343,16 @@
         const que = 'te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya';
         let items, html;
         if (!enApp && !motivo) {
-            items = puedeInstalar ? [{ valor: 'instalar', texto: 'Instalar la app', icono: 'download', color: '#0891b2' }] : [];
+            items = puedeInstalar ? [{ valor: 'instalar', texto: 'Instalar la app', icono: 'download', color: '#0e7f96' }] : [];
             html = '<div class="seg-avisos-txt"><i class="fas fa-mobile-screen"></i><span>Los avisos de tareas llegan <b>sólo a la app instalada</b>, para que se vean como de <b>AIFA Ops</b> (con su nombre e ícono) y no de Chrome. ' +
                 'Instálala, ábrela desde su ícono y activa aquí los avisos.</span></div>';
         } else {
             items = est === 'activo'
                 ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' },
-                    ...(app ? [] : esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#4f46e5' }] : []),
-                    { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0891b2' },
+                    ...(app ? [] : esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#12304f' }] : []),
+                    { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0e7f96' },
                     { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
-                : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0891b2' }];
+                : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0e7f96' }];
             html = '<div class="seg-avisos-txt">' + (est === 'activo'
                 ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en la app: te llega aquí cuando ' + que + '.'
                 : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
@@ -1362,7 +1362,7 @@
         if (app && est === 'activo') {
             const e = app.estado();
             if (!e.bateria) items.unshift({ valor: 'bateria', texto: 'Permitir que trabaje en segundo plano', icono: 'battery-full', color: '#d97706' });
-            if (e.ajusteArranque) items.splice(e.bateria ? 1 : 2, 0, { valor: 'arranque', texto: 'Evitar que el teléfono la cierre', icono: 'shield-halved', color: '#4f46e5' });
+            if (e.ajusteArranque) items.splice(e.bateria ? 1 : 2, 0, { valor: 'arranque', texto: 'Evitar que el teléfono la cierre', icono: 'shield-halved', color: '#12304f' });
             // El teléfono la tuvo dormida hace poco: es señal de que falta el ajuste.
             if (e.pausaMinutos && Date.now() - e.pausaFin < 24 * 3600e3) {
                 const cuanto = e.pausaMinutos < 90 ? plural(e.pausaMinutos, 'minuto', 'minutos') : Math.round(e.pausaMinutos / 60) + ' horas';
@@ -1674,14 +1674,14 @@
        que entregaste quedó validada o te la regresaron.
        ========================================================================== */
     const CAMPANA_TIPO = {
-        asignada: { ico: 'folder-plus', color: '#2563eb', nombre: 'Tarea nueva' },
-        entrega: { ico: 'box-archive', color: '#0891b2', nombre: 'Por validar' },
+        asignada: { ico: 'folder-plus', color: '#2b77b8', nombre: 'Tarea nueva' },
+        entrega: { ico: 'box-archive', color: '#0e7f96', nombre: 'Por validar' },
         validada: { ico: 'circle-check', color: '#16a34a', nombre: 'Validada' },
         regresada: { ico: 'reply', color: '#d97706', nombre: 'Regresada' },
-        incompleta: { ico: 'circle-exclamation', color: '#e11d48', nombre: 'Incompleta' },
-        subtarea: { ico: 'hand-point-right', color: '#7c3aed', nombre: 'Te toca' },
-        subentrega: { ico: 'box-archive', color: '#0891b2', nombre: 'Avance' },
-        subregreso: { ico: 'reply', color: '#e11d48', nombre: 'Te la regresaron' },
+        incompleta: { ico: 'circle-exclamation', color: '#be123c', nombre: 'Incompleta' },
+        subtarea: { ico: 'hand-point-right', color: '#0f766e', nombre: 'Te toca' },
+        subentrega: { ico: 'box-archive', color: '#0e7f96', nombre: 'Avance' },
+        subregreso: { ico: 'reply', color: '#be123c', nombre: 'Te la regresaron' },
     };
     const campana = { lista: [], cargada: false, sinTabla: false, abierta: false };
 
@@ -2140,7 +2140,7 @@
         const enCurso = ['en_proceso', 'en_revision', 'detenida', 'incompleta'];
         const igual = (a, b) => a.length === b.length && a.every(x => b.includes(x));
         const kpis = [
-            { id: 'abiertas', lbl: 'Pendientes', ico: 'list-check', c: '#4f46e5', val: s.abiertas,
+            { id: 'abiertas', lbl: 'Pendientes', ico: 'list-check', c: '#12304f', val: s.abiertas,
               sub: s.pendientes + ' sin iniciar · ' + s.en_proceso + ' en curso', on: !f.situacion && !f.estatus.length,
               ayuda: 'Todo lo que sigue abierto. Clic para ver la lista completa.' },
             { id: 'vencidas', lbl: 'Vencidas', ico: 'triangle-exclamation', c: '#dc2626', val: s.vencidas,
@@ -2149,13 +2149,13 @@
             { id: 'por_vencer', lbl: 'Por vencer', ico: 'hourglass-half', c: '#d97706', val: s.por_vencer,
               sub: 'Dentro de su plazo de aviso', on: f.situacion === 'por_vencer',
               ayuda: 'Vencen pronto: ya entraron en los días de aviso de cada tarea. Clic para verlas.' },
-            { id: 'en_curso', lbl: 'En curso', ico: 'circle-half-stroke', c: '#2563eb', val: s.en_proceso,
+            { id: 'en_curso', lbl: 'En curso', ico: 'circle-half-stroke', c: '#2b77b8', val: s.en_proceso,
               sub: 'En proceso, revisión, detenidas o incompletas', on: igual(f.estatus, enCurso),
               ayuda: 'Ya se empezaron pero no se terminan. Clic para verlas.' },
             { id: 'completadas', lbl: 'Completadas', ico: 'circle-check', c: '#16a34a', val: s.completadas,
               sub: s.completadas_mes + ' este mes' + (s.por_validar ? ' · ' + s.por_validar + ' por validar' : ''), on: igual(f.estatus, ['completada']),
               ayuda: 'Tareas palomeadas como hechas. Clic para verlas.' },
-            { id: 'cumplimiento', lbl: 'A tiempo', ico: 'bullseye', c: '#0891b2', val: s.cumplimiento == null ? '—' : s.cumplimiento + '%',
+            { id: 'cumplimiento', lbl: 'A tiempo', ico: 'bullseye', c: '#0e7f96', val: s.cumplimiento == null ? '—' : s.cumplimiento + '%',
               sub: s.con_fecha_cerradas ? s.a_tiempo + ' de ' + s.con_fecha_cerradas + ' cerradas en fecha' : 'Aún sin cierres con fecha', on: false,
               ayuda: 'De las que se cerraron con fecha límite, cuántas se hicieron a tiempo. Clic para ver el resumen.' },
         ];
@@ -2194,7 +2194,7 @@
                 tip(c.nombre, c.ayuda, { ico: c.icono }) + '>' +
                 '<span class="seg-esp-ico"><i class="fas fa-' + c.icono + '"></i>' + (atrasadas ? '<span class="seg-esp-alerta" aria-hidden="true"></span>' : '') + '</span>' +
                 '<span class="seg-esp-txt"><b>' + esc(c.nombre) + '</b><small>' + esc(sub) + '</small></span>' +
-                (porValidar ? '<span class="seg-esp-val"' + tip(plural(porValidar, 'tarea espera', 'tareas esperan') + ' tu validación', 'En ' + c.nombre + '.', { ico: 'stamp', c: '#0891b2' }) + '><i class="fas fa-stamp"></i>' + porValidar + '</span>' : '') +
+                (porValidar ? '<span class="seg-esp-val"' + tip(plural(porValidar, 'tarea espera', 'tareas esperan') + ' tu validación', 'En ' + c.nombre + '.', { ico: 'stamp', c: '#0e7f96' }) + '><i class="fas fa-stamp"></i>' + porValidar + '</span>' : '') +
                 '</button>';
         }).join('');
     }
@@ -2217,10 +2217,10 @@
         const kpis = [
             { id: 'hoy', lbl: 'Para hoy', ico: 'sun', c: '#d97706', val: d.hoy.length, sub: d.manana.length ? plural(d.manana.length, 'más mañana', 'más mañana') : 'Lo que toca hoy' },
             { id: 'atrasadas', lbl: 'Atrasadas', ico: 'triangle-exclamation', c: '#dc2626', val: d.atrasadas.length, sub: d.atrasadas.length ? 'De días anteriores' : 'Nada atrasado' },
-            { id: 'semana', lbl: 'Esta semana', ico: 'calendar-week', c: '#2563eb', val: d.semana.length, sub: 'Los próximos 7 días' },
-            { id: 'entregadas', lbl: 'Entregadas', ico: 'stamp', c: '#0891b2', val: d.entregadas.length, sub: puedeValidar() ? 'Esperan tu validación' : 'Esperan validación' },
+            { id: 'semana', lbl: 'Esta semana', ico: 'calendar-week', c: '#2b77b8', val: d.semana.length, sub: 'Los próximos 7 días' },
+            { id: 'entregadas', lbl: 'Entregadas', ico: 'stamp', c: '#0e7f96', val: d.entregadas.length, sub: puedeValidar() ? 'Esperan tu validación' : 'Esperan validación' },
             { id: 'hechas', lbl: 'Hechas hoy', ico: 'circle-check', c: '#16a34a', val: d.hechas.length, sub: 'Validadas hoy' },
-            { id: 'rutinas', lbl: 'Rutinas', ico: 'repeat', c: '#7c3aed', val: rutinas, sub: 'Se repiten solas' },
+            { id: 'rutinas', lbl: 'Rutinas', ico: 'repeat', c: '#0f766e', val: rutinas, sub: 'Se repiten solas' },
         ];
         el.innerHTML = kpis.map(k =>
             '<button type="button" class="seg-kpi" style="--c:' + k.c + '" data-kpi="dia:' + k.id + '"' + tip(k.lbl + ': ' + k.val, 'Clic para ir a esa parte.', { c: k.c }) + '>' +
@@ -2373,7 +2373,7 @@
         const base = C.filtrar(delEspacio(), Object.assign({}, state.filtros, { subdirecciones: [], situacion: '', estatus: [], verCerradas: false }), hoy());
         if (areaRestringida()) {
             const sd = C.SUBDIR[state.area.subdireccion] || {};
-            el.innerHTML = '<span class="seg-area-tag" style="--c:' + (sd.color || '#4f46e5') + '"' + tip('Tu área en Seguimiento', explicarArea(), { ico: 'lock' }) + '>' +
+            el.innerHTML = '<span class="seg-area-tag" style="--c:' + (sd.color || '#12304f') + '"' + tip('Tu área en Seguimiento', explicarArea(), { ico: 'lock' }) + '>' +
                 '<i class="fas fa-' + (state.area.tipo === 'gerencia' ? 'building' : (sd.icono || 'sitemap')) + '"></i>' +
                 '<span class="seg-area-tag-k">Tu área</span>' + esc(C.nombreAlcanceArea(state.area)) +
                 (state.area.tipo === 'gerencia' ? '<span class="seg-area-tag-sd">' + esc(sd.corto || '') + '</span>' : '') +
@@ -2381,7 +2381,7 @@
             return;
         }
         const sel = state.filtros.subdirecciones;
-        el.innerHTML = '<button type="button" class="seg-chip' + (sel.length ? '' : ' is-on') + '" data-sd="" style="--c:#4f46e5"' +
+        el.innerHTML = '<button type="button" class="seg-chip' + (sel.length ? '' : ' is-on') + '" data-sd="" style="--c:#12304f"' +
             tip('Todas las subdirecciones', plural(base.length, 'tarea abierta', 'tareas abiertas'), { ico: 'layer-group' }) + '>' +
             '<i class="fas fa-layer-group" style="color:var(--seg-accent)"></i>Todas<span class="seg-chip-n">' + base.length + '</span></button>' +
             C.SUBDIRECCIONES.map(s => {
@@ -2634,7 +2634,7 @@
             const adm = puedeValidar();
             return '<button type="button" class="seg-hecho is-validar' + (chica ? ' seg-hecho-sm' : '') + '" data-accion="completar"' + (dis || '') +
                 tip(adm ? 'Entregada · falta tu validación' : 'Entregada · espera validación',
-                    textoEntrega(t) + ' ' + (adm ? 'Clic para validarla y darla por terminada.' : 'El Director (o quien valida) la revisa y la valida. Clic para retirar la entrega.'), { c: '#0891b2', ico: 'stamp' }) +
+                    textoEntrega(t) + ' ' + (adm ? 'Clic para validarla y darla por terminada.' : 'El Director (o quien valida) la revisa y la valida. Clic para retirar la entrega.'), { c: '#0e7f96', ico: 'stamp' }) +
                 ' aria-label="' + (adm ? 'Validar tarea' : 'Retirar entrega') + '"><i class="fas fa-hourglass-half"></i></button>';
         }
         const hecha = t.estatus === 'completada';
@@ -3364,7 +3364,7 @@
             html: '<div class="seg-menu-nota-box"><textarea class="seg-menu-nota" maxlength="' + C.LIMITES.nota + '" rows="3" ' +
                 'placeholder="Ej. Tú consigues la cotización y la mandas el viernes.">' + esc(actual || '') + '</textarea>' +
                 '<small class="seg-menu-nota-ayuda">Se le manda en su recordatorio por WhatsApp.</small></div>',
-            items: [{ valor: 'guardar', texto: 'Guardar nota', icono: 'check', color: '#4f46e5' }]
+            items: [{ valor: 'guardar', texto: 'Guardar nota', icono: 'check', color: '#12304f' }]
                 .concat(actual ? [{ valor: 'quitar', texto: 'Quitar la nota', icono: 'trash-can', peligro: true }] : []),
             montar(el) {
                 const ta = el.querySelector('.seg-menu-nota');
@@ -5944,7 +5944,7 @@
        quien lo descarga y los filtros activos (subdirección, búsqueda…).
        ========================================================================== */
     const REP_LOGO = 'images/aifa-logo.png';
-    const REP_TONO = { rojo: '#dc2626', ambar: '#d97706', verde: '#16a34a', azul: '#2563eb', cian: '#0891b2', gris: '#64748b' };
+    const REP_TONO = { rojo: '#dc2626', ambar: '#d97706', verde: '#16a34a', azul: '#2b77b8', cian: '#0e7f96', gris: '#64748b' };
     const REP_TONO_SUAVE = { rojo: '#fef2f2', ambar: '#fffbeb', verde: '#f0fdf4', azul: '#eff6ff', cian: '#ecfeff', gris: '#f1f5f9' };
     const REP_MAX_FILAS = 40;   // en el PDF; el Excel lleva todo
 
@@ -6021,16 +6021,16 @@
     const REP_CSS =
         '.rp{width:736px;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;font-size:10.5px;line-height:1.42;background:#fff}' +
         '.rp *{box-sizing:border-box}' +
-        '.rp-head{background:linear-gradient(120deg,#1e1b4b 0%,#312e81 45%,#4f46e5 100%);color:#fff;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:18px}' +
+        '.rp-head{background:linear-gradient(120deg,#0b1b33 0%,#12304f 50%,#0f766e 100%);color:#fff;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:18px}' +
         '.rp-brand{display:flex;gap:14px;align-items:center;min-width:0}' +
         '.rp-logo{width:58px;height:58px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;flex:none}' +
         '.rp-logo img{max-width:100%;max-height:100%}' +
-        '.rp-head small{display:block;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#c7d2fe;font-weight:700}' +
+        '.rp-head small{display:block;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#bfd3f2;font-weight:700}' +
         '.rp-head h1{margin:4px 0 2px;font-size:21px;font-weight:800;letter-spacing:-.01em;line-height:1.15}' +
-        '.rp-head p{margin:0;color:#e0e7ff;font-size:10.5px}' +
+        '.rp-head p{margin:0;color:#dbe7f5;font-size:10.5px}' +
         '.rp-meta{display:flex;flex-direction:column;gap:5px;width:230px;flex:none}' +
         '.rp-meta div{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:5px 9px}' +
-        '.rp-meta span{display:block;font-size:7.5px;letter-spacing:.12em;text-transform:uppercase;color:#c7d2fe;font-weight:800}' +
+        '.rp-meta span{display:block;font-size:7.5px;letter-spacing:.12em;text-transform:uppercase;color:#bfd3f2;font-weight:800}' +
         '.rp-meta b{font-size:10px;font-weight:700}' +
         '.rp-grupo{margin-top:14px}' +
         '.rp-grupo-h{display:flex;align-items:center;gap:8px;font-size:8.5px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:#64748b;margin:0 0 6px}' +
@@ -6044,8 +6044,8 @@
         '.rp-box{border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-top:14px;background:#fff;page-break-inside:avoid}' +
         '.rp-box.is-dest{background:#f8fafc}' +
         '.rp h2{font-size:11.5px;font-weight:800;color:#1e1b4b;margin:0 0 9px;display:flex;align-items:center;gap:8px}' +
-        '.rp h2 .n{display:inline-block;line-height:13px;font-size:8.5px;color:#fff;background:#4f46e5;border-radius:999px;padding:0 7px;font-weight:700}' +
-        '.rp h2 .n.r{background:#dc2626}.rp h2 .n.c{background:#0891b2}.rp h2 .n.v{background:#16a34a}.rp h2 .n.a{background:#d97706}' +
+        '.rp h2 .n{display:inline-block;line-height:13px;font-size:8.5px;color:#fff;background:#12304f;border-radius:999px;padding:0 7px;font-weight:700}' +
+        '.rp h2 .n.r{background:#dc2626}.rp h2 .n.c{background:#0e7f96}.rp h2 .n.v{background:#16a34a}.rp h2 .n.a{background:#d97706}' +
         '.rp-dest{list-style:none;margin:0;padding:0}' +
         '.rp-dest li{display:flex;gap:9px;align-items:flex-start;font-size:10.5px;padding:3px 0}' +
         '.rp-dest i{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none;margin-top:5px}' +
@@ -6066,7 +6066,7 @@
         '.rp-sec{margin-top:12px;padding-top:5px}' +
         '.rp .nw{white-space:nowrap}' +
         '.rp table{width:100%;border-collapse:collapse;font-size:9.5px}' +
-        '.rp th{background:#eef2ff;color:#312e81;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:6px 7px;font-weight:800}' +
+        '.rp th{background:#e8f1f9;color:#12304f;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:6px 7px;font-weight:800}' +
         '.rp th:first-child{border-radius:7px 0 0 7px}.rp th:last-child{border-radius:0 7px 7px 0}' +
         '.rp td{padding:6px 7px;border-bottom:1px solid #eef0f4;vertical-align:top}' +
         '.rp tr{page-break-inside:avoid}' +
@@ -6101,7 +6101,7 @@
             const a = s.abiertas - s.vencidas;
             const w = n => (n / maxSd * 100).toFixed(1) + '%';
             return '<div class="rp-sd-f"><span class="rp-sd-n" style="--c:' + s.color + '"><i></i>' + esc(s.corto) + '</span>' +
-                '<span class="rp-barra"><i style="width:' + w(s.vencidas) + ';background:#dc2626"></i><i style="width:' + w(a) + ';background:#6366f1"></i><i style="width:' + w(s.porValidar) + ';background:#06b6d4"></i></span>' +
+                '<span class="rp-barra"><i style="width:' + w(s.vencidas) + ';background:#dc2626"></i><i style="width:' + w(a) + ';background:#1f5f99"></i><i style="width:' + w(s.porValidar) + ';background:#0e7f96"></i></span>' +
                 '<span class="rp-sd-v"><b>' + s.abiertas + '</b> abiertas' + (s.terminadas ? ' · ' + s.terminadas + ' ✓' : '') + '</span></div>';
         };
 
@@ -6139,16 +6139,16 @@
               '<div><span>Alcance</span><b>' + esc(rep.meta.alcance) + '</b></div></div></header>' +
 
             '<div class="rp-grupo"><div class="rp-grupo-h">Hoy, al corte</div><div class="rp-kpis">' +
-              kpi('Abiertas', k.abiertas, k.porVencer ? k.porVencer + ' por vencer' : 'En trabajo', '#4f46e5') +
+              kpi('Abiertas', k.abiertas, k.porVencer ? k.porVencer + ' por vencer' : 'En trabajo', '#12304f') +
               kpi('Vencidas', k.vencidas, k.vencidas ? 'Requieren atención' : 'Nada vencido', k.vencidas ? '#dc2626' : '#16a34a') +
-              kpi('Por validar', k.porValidar, 'Esperan al Director', '#0891b2') +
+              kpi('Por validar', k.porValidar, 'Esperan al Director', '#0e7f96') +
               kpi('Avance general', repPct(k.avance), k.total + ' tareas en total', '#16a34a') +
             '</div></div>' +
             '<div class="rp-grupo"><div class="rp-grupo-h">En el periodo · ' + esc(rep.periodo.nombre.toLowerCase()) + '</div><div class="rp-kpis">' +
-              kpi('Nuevas', k.nuevas, 'Se registraron', '#2563eb') +
+              kpi('Nuevas', k.nuevas, 'Se registraron', '#2b77b8') +
               kpi('Terminadas', k.terminadas, k.entregadas + ' entregadas', '#16a34a') +
-              kpi('A tiempo', repPct(k.aTiempoPct), k.conFecha ? k.aTiempo + ' de ' + k.conFecha + ' con fecha' : 'Sin cierres con fecha', '#0891b2') +
-              kpi('Tiempo de atención', k.diasPromedio == null ? '—' : k.diasPromedio, 'Promedio por tarea', '#7c3aed', 'días') +
+              kpi('A tiempo', repPct(k.aTiempoPct), k.conFecha ? k.aTiempo + ' de ' + k.conFecha + ' con fecha' : 'Sin cierres con fecha', '#0e7f96') +
+              kpi('Tiempo de atención', k.diasPromedio == null ? '—' : k.diasPromedio, 'Promedio por tarea', '#0f766e', 'días') +
               kpi('Validación', k.validacionPromedio == null ? '—' : k.validacionPromedio, 'Promedio del Director', '#d97706', 'días') +
             '</div></div>' +
 
@@ -6160,7 +6160,7 @@
                 '<div class="rp-ley">' + rep.estatus.map(e => '<div style="--c:' + e.color + '"><i></i>' + esc(e.nombre) + '<b>' + e.n + '</b></div>').join('') + '</div></div></section>' +
               '<section class="rp-box"><h2>Por subdirección</h2>' +
                 (sds.length ? '<div class="rp-sd">' + sds.map(barraSd).join('') + '</div>' +
-                  '<div class="rp-ley2"><span><i style="background:#dc2626"></i>Vencidas</span><span><i style="background:#6366f1"></i>Abiertas</span><span><i style="background:#06b6d4"></i>Por validar</span><span>✓ terminadas en el periodo</span></div>'
+                  '<div class="rp-ley2"><span><i style="background:#dc2626"></i>Vencidas</span><span><i style="background:#1f5f99"></i>Abiertas</span><span><i style="background:#0e7f96"></i>Por validar</span><span>✓ terminadas en el periodo</span></div>'
                   : '<div class="vacio">Sin tareas en el alcance.</div>') + '</section>' +
             '</div>' +
 

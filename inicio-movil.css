@@ -113,7 +113,7 @@
     body.navdeck-mode:not(.navdeck-active) .header-right-content .btn:not(#btn-mapa-header):not(.d-none) { width: 37px; height: 37px; min-height: 37px; }
     body.navdeck-mode:not(.navdeck-active) .hdr-user-btn .hdr-user-icono { width: 29px; height: 29px; }
 }
-@media (max-width: 767.98px) { body.dark-mode .seg-mando-toggle { color: #a5b4fc; } }
+@media (max-width: 767.98px) { body.dark-mode .seg-mando-toggle { color: #8cc0ec; } }
 /* En oscuro, las cifras de Pendientes en tonos que sí se leen. */
 @media (max-width: 767.98px) {
     body.dark-mode .seg-mando-chip.is-rojo { --k: #f87171; }

@@ -1357,7 +1357,7 @@ Fecha de hoy: ${todayStr}.\n`;
 /* ── Overlay modo voz ────────────────────────────────────────── */
 #_aga-voice-overlay {
     position:fixed; inset:0; z-index:2000;
-    background:linear-gradient(145deg,#3730a3 0%,#4f46e5 50%,#7c3aed 100%);
+    background:linear-gradient(145deg,#0b1b33 0%,#12304f 50%,#0f766e 100%);
     display:flex; flex-direction:column; align-items:center; justify-content:center;
     gap:18px; opacity:0; pointer-events:none;
     transition:opacity .25s ease;
