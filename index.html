@@ -10516,6 +10516,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                         .ctbl-btn-export.green { color: #1b5e20; border-color: #81c784; }
                         .ctbl-btn-export.green:hover { background: #e8f5e9; border-color: #388e3c; }
                         .ctbl-table-wrap { flex: 1; overflow: auto; min-height: 0; }
+                        .ctbl-archivo { display:inline-flex; align-items:center; gap:.3rem; font-size:.74rem; font-weight:700; color:#1f5f99; background:#e8f1f9; border-radius:999px; padding:.1rem .55rem; }
+                        .ctbl-archivo .fa-file-pdf { color:#c2410c; }
+                        .ctbl-lista { font-size:.76rem; color:#475569; background:#f1f5f9; border-radius:999px; padding:.1rem .55rem; }
                         #colabTablaModal .modal-content { display: flex; flex-direction: column; overflow: hidden; height: 100%; }
                         .ctbl-table {
                             width: 100%; border-collapse: collapse; font-size: .82rem;
@@ -19249,9 +19252,33 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                            tabla se queda vacía. Por eso las dos salen de aquí.
 
                            La palomita se lee como Sí/No: "true" no le dice nada a nadie. */
+                        /* Lo que se ve en cada celda. Un archivo guardado dentro de la tabla (una foto
+                           o un PDF de varios MB) o una lista de datos (vacaciones) no se escribe tal
+                           cual: una sola celda así hacía la tabla de 33 millones de píxeles de ancho y
+                           cada filtro u orden tardaba varias veces más. */
+                        const CTBL_LARGO_MAX = 90;
+                        function ctblClasificar(v) {
+                            const t = String(v ?? '').trim();
+                            if (!t) return { tipo: 'vacio', texto: '—' };
+                            if (/^data:[\w.+\/-]+;base64,/i.test(t) || /\/storage\/v1\/object\//i.test(t)) {
+                                const pdf = /^data:application\/pdf|\.pdf(\?|$)/i.test(t);
+                                return { tipo: 'archivo', texto: pdf ? 'PDF adjunto' : 'Imagen adjunta', pdf };
+                            }
+                            if (/^[\[{]/.test(t) && t.length >= 2) {
+                                try {
+                                    const j = JSON.parse(t);
+                                    const n = Array.isArray(j) ? j.length : Object.keys(j || {}).length;
+                                    return { tipo: 'lista', texto: n ? `${n} ${n === 1 ? 'registro' : 'registros'}` : '—' };
+                                } catch (_) { /* no era JSON: texto normal */ }
+                            }
+                            if (t.length > CTBL_LARGO_MAX) return { tipo: 'largo', texto: t.slice(0, CTBL_LARGO_MAX - 1).trimEnd() + '…', completo: t.slice(0, 400) };
+                            return { tipo: 'texto', texto: t };
+                        }
+
                         function ctblValorFiltro(r, col) {
                             if (ctblEsPerteneceCol(col)) return ctblPertenece(r) ? 'Sí' : 'No';
-                            return String(r[col] ?? '').trim() || '—';
+                            const c = ctblClasificar(r[col]);
+                            return c.tipo === 'archivo' || c.tipo === 'lista' ? c.texto : (String(r[col] ?? '').trim() || '—');
                         }
 
                         /* Depurar el padrón son ráfagas de clics, y el Resumen ni siquiera
@@ -19835,13 +19862,17 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                 if (ctblEsPerteneceCol(col)) {
                                     return '<td class="ctbl-td-pert">' + ctblPerteneceCeldaHtml(r, dataIndex) + '</td>';
                                 }
+                                const clase = ctblClasificar(r[col]);
+                                if (clase.tipo === 'archivo') return `<td><span class="ctbl-archivo"><i class="fas ${clase.pdf ? 'fa-file-pdf' : 'fa-image'}"></i>${clase.texto}</span></td>`;
+                                if (clase.tipo === 'lista') return `<td><span class="ctbl-lista">${esc(clase.texto)}</span></td>`;
+                                if (clase.tipo === 'largo' && !CTBL_WRAP_COLS.has(col)) return `<td title="${esc(clase.completo)}">${esc(clase.texto)}</td>`;
                                 const v = String(r[col] ?? '').trim() || '—';
                                 const style = CTBL_WRAP_COLS.has(col) ? ' style="max-width:200px;white-space:normal"' : '';
                                 const content = /^estatus$/i.test(col)
                                     ? statusHtml(v)
                                     : /^fecha\s+de\s+nacimiento$/i.test(col)
                                         ? esc(colabFormatBirthDateDisplay(v))
-                                        : esc(v);
+                                        : esc(clase.tipo === 'largo' ? clase.completo : v);
                                 return `<td${style}>${content}</td>`;
                             });
                             const semTd = `<td class="ctbl-td-conducta">${colabSemaforoHtml(r, true)}</td>`;
@@ -19992,6 +20023,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                         /* En un Excel, "true" no dice nada: la palomita se exporta como Sí/No. */
                         function ctblValorExport(r, k) {
                             if (ctblEsPerteneceCol(k)) return ctblPertenece(r) ? 'Sí' : 'No';
+                            // Un archivo de varios MB no cabe en una celda de Excel (32 767 caracteres) y rompía el archivo.
+                            const c = ctblClasificar(r[k]);
+                            if (c.tipo === 'archivo') return c.texto + ' (ver en la ficha)';
                             return String(r[k] ?? '');
                         }
 
