@@ -360,3 +360,8 @@ body.dark-mode .au2-cs-hero { background:linear-gradient(135deg,rgba(37,99,235,.
 .au2-agenda-area { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:999px; padding:3px 10px; font-size:.76rem; font-weight:700; }
 .au2-agenda-area:hover { border-color:#059669; }
 .au2-agenda-area.is-on { background:#059669; border-color:#059669; color:#fff; }
+.au2-seg { border-color:#bfdbfe; background:#f5f9ff; }
+.au2-seg .au2-agenda-tit { color:#1e3a8a; }
+.au2-seg-campos { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px 12px; margin-top:8px; font-size:.8rem; font-weight:600; color:#334155; }
+.au2-seg-campos label { display:flex; flex-direction:column; gap:3px; }
+.au2-seg-campos label.au2-seg-valida { flex-direction:row; align-items:center; gap:6px; font-weight:500; }

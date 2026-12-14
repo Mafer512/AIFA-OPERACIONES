@@ -1160,6 +1160,62 @@ test('al volver a tener acceso, reaparece', async () => {
     expect(document.getElementById('menu-seguimiento').style.display).toBe('');
 });
 
+test('si Seguimiento es su único módulo y no tiene acceso, se le dice por qué no ve nada (no una pantalla en blanco)', async () => {
+    const antes = window.getDefaultAllowedSection;
+    window.getDefaultAllowedSection = () => 'seguimiento';
+    rol = null;
+    seccion().classList.add('active');
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+    expect(seccion().textContent).toContain('no tiene acceso a Seguimiento');
+    expect(seccion().textContent).toContain('Seguimiento → Acceso');
+    window.getDefaultAllowedSection = antes;
+    rol = 'admin';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+});
+
+test('quien está en Acceso ve el módulo aunque la lista de módulos de Usuarios lo esconda', async () => {
+    const link = document.getElementById('menu-seguimiento');
+    link.classList.add('perm-hidden');
+    rol = 'editor';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+    expect(link.classList.contains('perm-hidden')).toBe(false);
+    // Y si los permisos de la plataforma se aplican después, se vuelve a mostrar.
+    link.classList.add('perm-hidden');
+    await esperar(2);
+    expect(link.classList.contains('perm-hidden')).toBe(false);
+    rol = 'admin';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+});
+
+test('Acceso avisa quién tiene el módulo marcado pero no está dado de alta, y lo deja listo con un clic', async () => {
+    const original = sb.rpc.getMockImplementation();
+    sb.rpc.mockImplementation(async nombre => (nombre === 'seguimiento_pendientes_acceso'
+        ? { data: [{ email: 'persona.prueba@aifa.operaciones', nombre: 'Persona Prueba' }], error: null }
+        : original(nombre)));
+    await entrar();
+    document.getElementById('seg-btn-acceso').click();
+    await esperar();
+    const barra = document.querySelector('#seg-acc-lista .seg-acc-bar.is-pend');
+    expect(barra.textContent).toContain('1 persona tiene Seguimiento marcado en Usuarios pero no está aquí');
+    barra.querySelector('[data-acc-pend]').click();
+    expect(document.getElementById('seg-acc-user').value).toBe('persona.prueba@aifa.operaciones');
+    expect(document.getElementById('seg-acc-nombre').value).toBe('Persona Prueba');
+    sb.rpc.mockImplementation(original);
+    document.querySelector('#seg-modal [data-m="cerrar"]')?.click();
+    seccion().classList.remove('active');
+});
+
+test('la plataforma deja entrar a Seguimiento sin la casilla de Usuarios: ahí manda Acceso (script.js)', () => {
+    const src = leer('script.js');
+    expect(src).toMatch(/if \(sectionKey === 'seguimiento'\) return true;/);
+    expect(src).toMatch(/from\('seguimiento_acceso'\)\.insert\(fila\)/);
+    expect(leer('index.html')).toContain('id="au-reg-seg"');
+});
+
 test('index.html sólo agrega el botón oculto y los archivos del módulo', () => {
     const html = leer('index.html');
     expect(html).toMatch(/<a class="menu-item si-link si-link--l2" href="#" data-section="seguimiento" id="menu-seguimiento" style="display:none;" aria-hidden="true">/);

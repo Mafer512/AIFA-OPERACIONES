@@ -131,7 +131,7 @@
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
     <link rel="stylesheet" href="style.css?v=20261210-arranque">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
-    <link rel="stylesheet" href="admin.css?v=20261214-agenda">
+    <link rel="stylesheet" href="admin.css?v=20261214-seg">
     <link rel="stylesheet" href="miscelanea.css?v=1">
     <link rel="stylesheet" href="director-general.css?v=20261210-movil">
     <link rel="icon" type="image/png" sizes="192x192" href="images/icons/aifa-app-icon-192.png?v=20251126">
@@ -3236,6 +3236,8 @@ FF
                                                 </div>
                                                 <!-- Agenda de Comités: el área que agenda (script.js _auAgendaPintar) -->
                                                 <div id="au-reg-agenda" class="au2-agenda mt-3" hidden></div>
+                                                <!-- Seguimiento: rol, área y si valida (script.js _auSegPintar) -->
+                                                <div id="au-reg-seg" class="au2-agenda au2-seg mt-2" hidden></div>
                                             </div>
                                         </div>
                                     </div>
@@ -42362,12 +42364,12 @@ FF
     <script src="js/vehiculos.js?v=5"></script>
     <script src="js/muebles-bienes.js?v=9"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=42">
+    <link rel="stylesheet" href="seguimiento.css?v=43">
     <link rel="stylesheet" href="inicio-movil.css?v=1">
     <link rel="stylesheet" href="modulo-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=22"></script>
-    <script src="js/seguimiento.js?v=59"></script>
+    <script src="js/seguimiento.js?v=60"></script>
     <link rel="stylesheet" href="agenda-privada.css?v=10">
     <script src="js/tono-iphone.js?v=1"></script>
     <script src="js/agenda-privada.js?v=10"></script>
@@ -42572,7 +42574,7 @@ FF
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261214-agenda" defer></script>
+    <script src="script.js?v=20261214-seg" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

@@ -2296,6 +2296,9 @@ function isSectionAllowed(sectionKey) {
     // El Calendario privado no depende de la lista de vistas: quién entra lo decide la
     // base de datos (db/agenda_privada.sql), y a los demás no se les muestra nada.
     if (sectionKey === 'agenda-privada') return true;
+    // Seguimiento igual: quién entra lo decide su propia lista (Seguimiento → Acceso) y la
+    // base; sin estar ahí, el módulo sólo le muestra «no tienes acceso».
+    if (sectionKey === 'seguimiento') return true;
     if (!Array.isArray(userSectionWhitelist) || !userSectionWhitelist.length) return true;
     return userSectionWhitelist.includes(permisoDeSeccion(sectionKey));
 }
@@ -37408,8 +37411,62 @@ async function _conciSaveBulkEdits() {
             ${_auAgendaSel.size ? `<div class="small mt-1">Agendará, reagendará y cancelará lo de <b>${[..._auAgendaSel].map(_auEsc).join(', ')}</b>; verá la agenda de todas las áreas.</div>` : ''}`;
     }
 
+    /* ── Seguimiento: su rol, su área y si valida ──────────────────────
+       Lo que cada quien ve adentro lo decide Seguimiento → Acceso. Al marcar
+       el módulo se elige aquí mismo y se guarda al crear el usuario. Sólo un
+       administrador de Seguimiento puede dar ese acceso (la base lo exige):
+       a los demás se les dice a quién pedírselo. */
+    let _auSegAdmin = null;       // null = no se ha preguntado
+    const _auSeg = { dar: true, rol: 'editor', area: '', valida: false, tocado: false };
+    function _auSegVisible() {
+        const rol = document.getElementById('au-reg-role')?.value || 'lector';
+        const modo = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
+        return AU_ROLES_TOTALES.includes(rol) || modo !== 'manual'
+            || Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="seguimiento"]:checked'));
+    }
+    function _auSegOpcionesArea() {
+        const C = window.SeguimientoCore;
+        const subs = (C && Array.isArray(C.SUBDIRECCIONES)) ? C.SUBDIRECCIONES : [];
+        const op = (v, t) => `<option value="${_auEsc(v)}"${v === _auSeg.area ? ' selected' : ''}>${_auEsc(t)}</option>`;
+        return op('', 'Toda la Dirección') + subs.map(sd => `<optgroup label="${_auEsc(sd.nombre)}">${op(sd.clave + '|', (sd.corto || sd.nombre) + ' · toda la subdirección')}${(sd.gerencias || []).map(g => op(sd.clave + '|' + g, g)).join('')}</optgroup>`).join('');
+    }
+    window._auSegCambio = function (campo, valor) {
+        _auSeg[campo] = valor;
+        _auSeg.tocado = true;
+        if (campo === 'rol' && valor !== 'editor') _auSeg.valida = false;
+        _auSegPintar();
+    };
+    async function _auSegPintar() {
+        const box = document.getElementById('au-reg-seg');
+        if (!box) return;
+        const ver = _auSegVisible();
+        box.hidden = !ver;
+        if (!ver) return;
+        // Con todos los módulos (o administrador) no se da Seguimiento por omisión: es de la Dirección.
+        const manual = Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="seguimiento"]:checked'));
+        if (!_auSeg.tocado) _auSeg.dar = manual;
+        if (_auSegAdmin === null) {
+            _auSegAdmin = false;
+            try { const { data } = await window.supabaseClient.rpc('seguimiento_mi_rol'); _auSegAdmin = data === 'admin'; } catch (_) { _auSegAdmin = false; }
+        }
+        if (!_auSegAdmin) {
+            box.innerHTML = `<div class="au2-agenda-tit"><i class="fas fa-list-check"></i><b>Seguimiento:</b> lo que verá adentro lo da un <b>administrador de Seguimiento</b> en Seguimiento → Acceso.
+                <span class="small text-muted">Ahí le aparecerá como pendiente en cuanto lo crees.</span></div>`;
+            return;
+        }
+        box.innerHTML = `<label class="au2-agenda-tit" style="cursor:pointer"><input type="checkbox" ${_auSeg.dar ? 'checked' : ''} onchange="_auSegCambio('dar', this.checked)">
+                <i class="fas fa-list-check"></i><b>Darle acceso a Seguimiento</b> <span class="small text-muted">sin esto, entra y no ve tareas</span></label>
+            ${_auSeg.dar ? `<div class="au2-seg-campos">
+                <label>Rol<select class="form-select form-select-sm" onchange="_auSegCambio('rol', this.value)">
+                    ${[['editor', 'Editor · crea y edita'], ['lector', 'Lector · consulta y comenta'], ['admin', 'Admin · ve todo y administra el acceso']].map(([v, t]) => `<option value="${v}"${v === _auSeg.rol ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+                <label>Área que ve<select class="form-select form-select-sm" onchange="_auSegCambio('area', this.value)"${_auSeg.rol === 'admin' ? ' disabled' : ''}>${_auSegOpcionesArea()}</select></label>
+                <label class="au2-seg-valida"><input type="checkbox" ${_auSeg.valida ? 'checked' : ''}${_auSeg.rol === 'editor' ? '' : ' disabled'} onchange="_auSegCambio('valida', this.checked)"> Valida las tareas entregadas de su área</label>
+            </div>` : ''}`;
+    }
+
     window.auRegResumen = function () {
         _auAgendaPintar();
+        _auSegPintar();
         const box = document.getElementById('au-reg-resumen');
         const e = _auRegEstado();
         const conteo = document.getElementById('au-reg-conteo');
@@ -37434,6 +37491,7 @@ async function _conciSaveBulkEdits() {
 
     window.auRegLimpiar = function () {
         _auAgendaSel.clear();
+        Object.assign(_auSeg, { dar: true, rol: 'editor', area: '', valida: false, tocado: false });
         ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email', 'au-reg-cargo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         window.auRegUsuarioTocado = false;
         auRegMostrarLogin();
@@ -37713,6 +37771,22 @@ async function _conciSaveBulkEdits() {
             // El inicio de sesión lee OPERACIONES primero: copiar ahí área y aplicaciones.
             let avisoSync = '';
             try { await auSincronizarOperaciones(userId); } catch (se) { avisoSync = se.message; }
+            // Seguimiento: su rol, su área y si valida (sólo si quien lo crea administra Seguimiento).
+            let segTxt = '';
+            if (_auSegVisible() && _auSegAdmin && _auSeg.dar) {
+                const [sd, ...ger] = String(_auSeg.area || '').split('|');
+                const fila = { email: authEmail.toLowerCase(), nombre: fullName || username, rol: _auSeg.rol,
+                    agregado_por: sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || null };
+                if (_auSeg.rol !== 'admin' && sd) { fila.subdireccion = sd; fila.gerencia = ger.join('|').trim() || null; }
+                if (_auSeg.rol === 'editor' && _auSeg.valida) fila.puede_validar = true;
+                let { error: se2 } = await window.supabaseClient.from('seguimiento_acceso').insert(fila);
+                if (se2 && /column|PGRST204|42703/i.test((se2.message || '') + se2.code)) {
+                    delete fila.subdireccion; delete fila.gerencia; delete fila.puede_validar;
+                    ({ error: se2 } = await window.supabaseClient.from('seguimiento_acceso').insert(fila));
+                }
+                if (se2) avisoSync = (avisoSync ? avisoSync + ' · ' : '') + 'No se le dio acceso a Seguimiento (dáselo en Seguimiento → Acceso): ' + se2.message;
+                else segTxt = ' · Seguimiento como ' + _auSeg.rol;
+            }
             // Agenda de Comités: las áreas que agenda.
             const agendaAreas = _auAgendaVisible() ? [..._auAgendaSel] : [];
             if (agendaAreas.length) {
@@ -37734,7 +37808,7 @@ async function _conciSaveBulkEdits() {
                 <span class="au2-listo-ico"><i class="fas fa-check"></i></span>
                 <div class="flex-grow-1">
                     <b>${_auEsc(fullName)} ya tiene acceso</b>
-                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}${agendaAreas.length ? ' · agenda los comités de ' + agendaAreas.map(_auEsc).join(', ') : ''}</div>
+                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}${agendaAreas.length ? ' · agenda los comités de ' + agendaAreas.map(_auEsc).join(', ') : ''}${_auEsc(segTxt)}</div>
                     <div class="au2-cred"><span>Usuario <code>${_auEsc(username)}</code></span><span>Contraseña <code>${_auEsc(password)}</code></span>
                         <button type="button" class="au2-btn is-pri" onclick="auAbrirPase()"><i class="fas fa-id-card"></i>Ver y enviar su pase</button>
                         <button type="button" class="au2-btn" onclick="auCopiarCredenciales(this)"><i class="far fa-copy"></i>Copiar datos</button></div>

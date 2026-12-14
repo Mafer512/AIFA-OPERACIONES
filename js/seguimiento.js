@@ -368,6 +368,11 @@
             html = '<div class="seg-empty seg-gate"><div class="seg-empty-ico" style="color:var(--seg-danger);background:var(--seg-danger-soft)"><i class="fas fa-plug-circle-xmark"></i></div>' +
                 '<h3>No se pudo cargar Seguimiento</h3><p>' + esc(state.errorCarga || 'Revisa tu conexión.') + '</p>' +
                 '<button type="button" class="seg-btn seg-btn-primary" id="seg-reintentar-acceso"><i class="fas fa-rotate"></i>Reintentar</button></div>';
+        } else if (tipo === 'sin_acceso') {
+            html = '<div class="seg-empty seg-gate"><div class="seg-empty-ico"><i class="fas fa-user-lock"></i></div>' +
+                '<h3>Tu usuario no tiene acceso a Seguimiento</h3>' +
+                '<p>Pídeselo a un administrador de Seguimiento: te da de alta en <b>Seguimiento → Acceso</b> con tu área. Después vuelve a entrar.</p>' +
+                '<button type="button" class="seg-btn seg-btn-primary" id="seg-reintentar-acceso"><i class="fas fa-rotate"></i>Ya me lo dieron, revisar de nuevo</button></div>';
         } else {
             html = '';
         }
@@ -387,6 +392,26 @@
         const ver = Boolean(state.rol);
         link.style.display = ver ? '' : 'none';
         link.setAttribute('aria-hidden', ver ? 'false' : 'true');
+        // Quién entra lo decide Acceso (y la base), no la lista de módulos de Usuarios:
+        // si está en Acceso, el menú y la sección se le muestran aunque falte esa casilla.
+        if (ver) {
+            link.classList.remove('perm-hidden');
+            $('seguimiento-section')?.classList.remove('perm-hidden');
+            for (let g = link.parentElement; g; g = g.parentElement) if (g.classList && g.classList.contains('si-group')) g.classList.remove('perm-hidden');
+        }
+        // Los permisos de la plataforma se aplican a su ritmo: si vuelven a esconder el
+        // enlace (o su grupo) a alguien que sí está en Acceso, se vuelve a mostrar.
+        if (!link.dataset.segVigila && typeof MutationObserver === 'function') {
+            link.dataset.segVigila = '1';
+            const vigila = new MutationObserver(() => {
+                if (!state.rol) return;
+                const tapado = link.classList.contains('perm-hidden')
+                    || [...document.querySelectorAll('#sidebar-nav .si-group.perm-hidden')].some(g => g.contains(link));
+                if (tapado) pintarMenu();
+            });
+            vigila.observe(link, { attributes: true, attributeFilter: ['class'] });
+            for (let g = link.parentElement; g; g = g.parentElement) if (g.classList && g.classList.contains('si-group')) vigila.observe(g, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function revisarAcceso() {
@@ -507,10 +532,12 @@
     function salirDeSeccion() {
         const shell = $('seg-shell');
         if (shell) shell.innerHTML = '';
-        if (state.sinSesion || typeof window.showSection !== 'function') return;
+        if (state.sinSesion) return;
+        if (typeof window.showSection !== 'function') { pintarPuerta('sin_acceso'); return; }
         let destino = 'operaciones-totales';
         try { if (typeof window.getDefaultAllowedSection === 'function') destino = window.getDefaultAllowedSection() || destino; } catch (_) { /* nada */ }
         if (destino !== 'seguimiento') window.showSection(destino);
+        else pintarPuerta('sin_acceso');      // es su único módulo: que sepa por qué no ve nada
     }
 
     function pintarCargando() {
@@ -5611,11 +5638,14 @@
 
     async function cargarAcceso() {
         const c = await sb();
-        const [{ data, error }, , est] = await Promise.all([
+        const [{ data, error }, , est, pend] = await Promise.all([
             c.from('seguimiento_acceso').select('*').order('creado_en'), cargarDirectorio(),
             // Estado de cada cuenta en la plataforma (db/seguimiento_acceso_bajas.sql).
             Promise.resolve(c.rpc('seguimiento_acceso_estado')).catch(e => ({ error: e })),
+            // Quién tiene el módulo marcado en Usuarios pero no está aquí (db/seguimiento_acceso_alta.sql).
+            Promise.resolve(c.rpc('seguimiento_pendientes_acceso')).catch(e => ({ error: e })),
         ]);
+        const pendientes = pend && !pend.error && Array.isArray(pend.data) ? pend.data : [];
         const cont = $('seg-acc-lista');
         if (!cont) return;
         if (error) { cont.innerHTML = '<div class="seg-vacio-mini">No se pudo leer: ' + esc(errTxt(error)) + '</div>'; return; }
@@ -5653,10 +5683,14 @@
                 (esYo ? '<span></span>' : '<button type="button" class="seg-icon-btn" data-acc-quitar="' + esc(a.email) + '"' + tip('Quitar acceso', 'Deja de ver el módulo en cuanto vuelva a entrar.') + ' aria-label="Quitar acceso"><i class="fas fa-user-minus"></i></button>') +
                 '</div>';
         }).join('');
-        state.acceso = Object.assign(state.acceso, { filas, conArea, sugerencias, conValidadores, bajas });
+        state.acceso = Object.assign(state.acceso, { filas, conArea, sugerencias, conValidadores, bajas, pendientes });
         const add = $('seg-acc-area');
         if (add) add.disabled = !conArea;
         cont.innerHTML =
+            (pendientes.length ? '<div class="seg-acc-bar is-pend"><i class="fas fa-user-clock"></i><span><b>' +
+                plural(pendientes.length, 'persona tiene', 'personas tienen') + ' Seguimiento marcado en Usuarios pero no está aquí</b>: entran y no ven nada. Toca su nombre para darle acceso: ' +
+                pendientes.map((p, i) => '<button type="button" class="seg-chip-pend" data-acc-pend="' + i + '">' + esc(p.nombre || String(p.email).split('@')[0]) + '</button>').join(' ') +
+                '</span></div>' : '') +
             (conArea ? '' : '<div class="seg-acc-aviso"><i class="fas fa-database"></i><div><b>Falta un paso en la base para separar por áreas.</b> Corre <code>db/seguimiento_alcance_por_area.sql</code> en Supabase (SQL Editor → Run). Mientras tanto, todos ven toda la Dirección.</div></div>') +
             (bajas.length ? '<div class="seg-acc-bar is-bajas"><i class="fas fa-user-slash"></i><span>' + plural(bajas.length, 'cuenta dada de baja ya no se muestra', 'cuentas dadas de baja ya no se muestran') +
                 ': ' + esc(bajas.map(a => a.nombre || a.email.split('@')[0]).join(', ')) + '. Ya no entran a la plataforma.</span>' +
@@ -5856,6 +5890,18 @@
     }
 
     /* Al escribir una cuenta nueva se propone su área según Colaboradores. */
+    /** Toca a una persona pendiente: se llenan usuario y nombre, y se sugiere su área. */
+    function elegirPendiente(i) {
+        const p = (state.acceso.pendientes || [])[i];
+        if (!p || !$('seg-acc-user')) return;
+        $('seg-acc-user').value = String(p.email || '');
+        $('seg-acc-nombre').value = p.nombre || '';
+        state.acceso.areaTocada = false;
+        cerrarSugCuentas();
+        sugerirAreaNueva();
+        $('seg-acc-rol')?.focus();
+    }
+
     function sugerirAreaNueva() {
         const hint = $('seg-acc-hint');
         const sel = $('seg-acc-area');
@@ -7130,6 +7176,8 @@
             if (resolverDuplicado && (e.target === e.currentTarget || e.target.closest('[data-m="cerrar"]'))) { terminarDuplicado('cancelar'); return; }
             if (e.target.closest('[data-m="nueva"]')) { e.currentTarget.hidden = true; e.currentTarget.innerHTML = ''; nuevaTarea(); return; }
             if (e.target === e.currentTarget || e.target.closest('[data-m="cerrar"]')) { e.currentTarget.hidden = true; e.currentTarget.innerHTML = ''; return; }
+            const pend = e.target.closest('[data-acc-pend]');
+            if (pend) { elegirPendiente(+pend.dataset.accPend); return; }
             const cuenta = e.target.closest('[data-acc-cuenta]');
             if (cuenta) { elegirCuenta(+cuenta.dataset.accCuenta); return; }
             if (!e.target.closest('.seg-acc-add, #seg-acc-sugs')) cerrarSugCuentas();

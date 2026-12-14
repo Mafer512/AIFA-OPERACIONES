@@ -2703,3 +2703,9 @@ body.dark-mode .seg-tag.is-mi-ok { color: #86efac; }
 .seg-cf-archivos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .8rem; color: var(--seg-muted); text-align: left; }
 .seg-cf-archivos input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .seg-cf-archivos input:focus-visible + span { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+
+/* Acceso: quién tiene el módulo marcado en Usuarios pero no está dado de alta aquí */
+.seg-acc-bar.is-pend { background: #fff8e6; border-color: #f3dfa9; color: #5c4300; }
+.seg-acc-bar.is-pend > i { color: #b7791f; }
+.seg-chip-pend { border: 1px solid #e8c36b; background: #fff; color: #5c4300; border-radius: 999px; padding: 1px 10px; font-size: .76rem; font-weight: 700; margin: 2px 2px 0 0; }
+.seg-chip-pend:hover { background: #fdf0cf; }
