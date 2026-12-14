@@ -75,6 +75,25 @@ describe('carga segura de fotografías de empleados', () => {
         expect(result.publicUrl).toMatch(/^https:\/\/storage\.test\/employee-photos\/1541-2\.jpg\?v=\d+$/);
     });
 
+    test('recuerda quién no tiene foto o la tiene en png, para no volver a pedirla; al subir una, se olvida', async () => {
+        expect(photoUpload.fotoConocida('9001')).toBeUndefined();
+        photoUpload.recordarFoto('9001', '');
+        photoUpload.recordarFoto('9002', 'png');
+        expect(photoUpload.fotoConocida('9001')).toBe('');
+        expect(photoUpload.fotoConocida(' 9002 ')).toBe('png');
+        photoUpload.recordarFoto('9002', 'jpg');                 // lo normal no se apunta
+        expect(photoUpload.fotoConocida('9002')).toBeUndefined();
+        photoUpload.olvidarFoto('9001');
+        expect(photoUpload.fotoConocida('9001')).toBeUndefined();
+
+        photoUpload.recordarFoto('1541-2', '');
+        const file = testFile('retrato.jpg', 'image/jpeg');
+        const bucket = { upload: jest.fn().mockResolvedValue({ data: {}, error: null }), getPublicUrl: jest.fn().mockReturnValue({ data: { publicUrl: 'https://s/1541-2.jpg' } }) };
+        const client = { auth: { getSession: jest.fn().mockResolvedValue({ data: { session: { access_token: 't' } }, error: null }) }, storage: { from: () => bucket } };
+        await photoUpload.upload({ client, file, employeeNumber: '1541-2' });
+        expect(photoUpload.fotoConocida('1541-2')).toBeUndefined();   // ya tiene foto: se vuelve a pedir
+    });
+
     test.each([
         [{ statusCode: 400, code: 'NoSuchBucket', message: 'Bucket not found' }, 'BUCKET_NOT_CONFIGURED'],
         [{ statusCode: 401, message: 'Invalid JWT' }, 'AUTHENTICATION_REQUIRED'],

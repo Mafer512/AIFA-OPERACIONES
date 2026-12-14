@@ -13500,11 +13500,11 @@ FF
                     <script src="js/colab-candado.js?v=20261208"></script>
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
-                    <script src="js/employee-photo-upload.js?v=20260804"></script>
+                    <script src="js/employee-photo-upload.js?v=20261214-memoria"></script>
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
-                    <script src="js/colab-organigrama.js?v=20261215-vivo"></script>
+                    <script src="js/colab-organigrama.js?v=20261214-fotos"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -13977,13 +13977,17 @@ FF
                         const EMPLOYEE_CVDOCS_BASE  = 'https://fgstncvuuhpgyzmjceyr.supabase.co/storage/v1/object/public/employee-cvs/';
                         const EMPLOYEE_PHOTO_EXTS  = ['jpg', 'jpeg', 'png', 'webp'];
 
+                        // Qué foto tiene cada quien (6 h en este navegador): no volver a pedir las que no existen.
+                        const fotoMem = () => window.employeePhotoUpload || { fotoConocida: () => undefined, recordarFoto: () => {} };
                         window.colabAvatarFallback = function(img) {
                             const numEmpl = img.dataset.numEmpl;
                             const tryExt  = parseInt(img.dataset.tryExt || '0', 10) + 1;
                             if (numEmpl && tryExt < EMPLOYEE_PHOTO_EXTS.length) {
                                 img.dataset.tryExt = tryExt;
                                 img.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + EMPLOYEE_PHOTO_EXTS[tryExt];
+                                img.onload = () => { img.onload = null; fotoMem().recordarFoto(numEmpl, EMPLOYEE_PHOTO_EXTS[tryExt]); };
                             } else {
+                                if (numEmpl) fotoMem().recordarFoto(numEmpl, '');
                                 img.style.display = 'none';
                                 img.removeAttribute('data-num-empl');
                                 const p = document.getElementById('colab-avatar-placeholder');
@@ -14252,11 +14256,20 @@ FF
                                     avatarImg.src = fotoUrl;
                                     avatarImg.style.display = 'block';
                                     avatarPh.style.display = 'none';
+                                } else if (numEmpl && fotoMem().fotoConocida(numEmpl) === '') {
+                                    // Ya se sabe que no tiene foto: ni se pide.
+                                    delete avatarImg.dataset.numEmpl;
+                                    avatarImg.removeAttribute('src');
+                                    avatarImg.style.display = 'none';
+                                    avatarPh.style.display = '';
                                 } else if (numEmpl) {
                                     // Intentar cargar desde el bucket por número de empleado (jpg ? png ? webp)
+                                    const sabida = fotoMem().fotoConocida(numEmpl);
+                                    const iExt = Math.max(0, EMPLOYEE_PHOTO_EXTS.indexOf(sabida));
+                                    avatarImg.onload = null;
                                     avatarImg.dataset.numEmpl = numEmpl;
-                                    avatarImg.dataset.tryExt  = '0';
-                                    avatarImg.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + EMPLOYEE_PHOTO_EXTS[0];
+                                    avatarImg.dataset.tryExt  = String(iExt);
+                                    avatarImg.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + EMPLOYEE_PHOTO_EXTS[iExt];
                                     avatarImg.style.display = 'block';
                                     avatarPh.style.display = 'none';
                                 } else {
@@ -44937,6 +44950,12 @@ window.AeropuertosModule = (function () {
             }
             const sb = _sb();
             if (!sb) return;
+            // Sin sesión (pantalla de entrada) la base niega la lectura y lo anota como
+            // error: se espera a que alguien entre (abajo, al iniciar sesión).
+            try {
+                const ses = sb.auth && typeof sb.auth.getSession === 'function' ? await sb.auth.getSession() : null;
+                if (ses && !(ses.data && ses.data.session)) { _escucharEntrada(sb); return; }
+            } catch (_) {}
 
             const today    = new Date();
             const tomorrow = new Date(today);
@@ -44974,6 +44993,15 @@ window.AeropuertosModule = (function () {
             });
             console.warn('[AgendaBar]', err);
         }
+    }
+
+    let _escuchando = false;
+    function _escucharEntrada(sb) {
+        if (_escuchando || !sb.auth || typeof sb.auth.onAuthStateChange !== 'function') return;
+        _escuchando = true;
+        sb.auth.onAuthStateChange(function(ev, session) {
+            if (session && (ev === 'SIGNED_IN' || ev === 'INITIAL_SESSION')) setTimeout(_load, 0);
+        });
     }
 
     window.addEventListener('load', function() { setTimeout(_load, 3000); });

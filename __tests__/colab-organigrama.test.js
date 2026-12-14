@@ -1057,3 +1057,170 @@ describe('áreas acomodadas a mano', () => {
         ['INSERT', 'UPDATE', 'DELETE'].forEach(op => expect(sql).toMatch(new RegExp('ON public\\.colab_organigrama_areas\\s+FOR ' + op + ' TO authenticated (USING|WITH CHECK) \\(\\(SELECT public\\.is_colab_editor\\(\\)\\)\\)')));
     });
 });
+
+describe('descargar (PDF, Word, PowerPoint) y moverse sin rueda', () => {
+    const DO = 'Dirección de Operación';
+    const espera = ms => new Promise(r => setTimeout(r, ms || 20));
+    const gente = () => [
+        fila({ subdireccion: SSO, puesto: 'Subdirector de Seguridad Operacional', nivel: 'M33' }),
+        fila({ gerencia: GSO }), fila({ coordinacion: FAUNA }), fila({ gerencia: CARGA }),
+    ];
+    const abrir = async filas => {
+        document.body.innerHTML = '<div id="colaboradores-section"></div>';
+        await org.abrir({
+            contenedor: document.getElementById('colaboradores-section'), cargar: async () => filas, get, columna: k => k, policy,
+            puedeEditar: true, cliente: async () => null, guardar: async () => {}, historial: async () => {}, fotoBase: '', fotoExts: ['jpg'],
+        });
+    };
+    const boton = txt => Array.from(document.querySelectorAll('#og-dialogo button')).find(b => b.textContent.trim() === txt);
+    const hasta = async (fn, ms) => { const fin = Date.now() + (ms || 4000); while (!fn() && Date.now() < fin) await espera(25); return fn(); };
+
+    test('las páginas: la vista general y una por cada subdirección con áreas a su cargo', () => {
+        const m = modelo(gente());
+        const pags = org.paginasDescarga(m, { modo: 'personas' }, true);
+        expect(pags[0]).toMatchObject({ titulo: 'Vista general', general: true });
+        const sso = pags.find(p => p.titulo === SSO);
+        expect(sso.sub).toMatch(/^Depende de la Dirección de Operación · 3 personas · \d+ áreas a su cargo$/);
+        expect(sso.html).toContain('og-fila og-raiz');
+        expect(pags.some(p => p.titulo === SSC)).toBe(true);
+        expect(new Set(pags.map(p => p.titulo)).size).toBe(pags.length);
+        expect(org.paginasDescarga(m, { modo: 'personas' }, false)).toHaveLength(1);
+        // «Solo cargos»: ni un nombre ni cuántas personas.
+        const cargos = org.paginasDescarga(m, { modo: 'cargos' }, true);
+        expect(cargos.every(p => !/persona/.test(p.sub))).toBe(true);
+        expect(cargos.map(p => p.html).join('')).not.toContain('Persona Prueba');
+        expect(org.resumenDescarga(m, 'personas')).toEqual([{ v: 4, t: 'personas' }, { v: expect.any(Number), t: 'áreas con gente' }, { v: 0, t: 'vacantes' }]);
+        expect(org.nombreDescarga('docx', 'cargos', new Date(2026, 11, 4))).toBe('Organigrama 2026-12-04 (solo cargos).docx');
+    });
+
+    test('el Word sale bien formado: hoja horizontal, una página por área, imágenes y textos escapados', () => {
+        const pags = [{ titulo: 'Vista general', sub: 'Todo & más' }, { titulo: 'Subdirección <de> Prueba', sub: 'Depende de la DO' }];
+        const imgs = [{ url: 'data:image/png;base64,QUJD', w: 3000, h: 900 }, { url: 'data:image/png;base64,REVG', w: 800, h: 900 }];
+        const info = { sub: DO, fecha: '14 de diciembre de 2026', modo: 'personas', hoja: 'carta', cifras: [{ v: 4, t: 'personas' }, { v: 3, t: 'áreas con gente' }, { v: 0, t: 'vacantes' }] };
+        const a = org.armarDocx(pags, imgs, info);
+        const xmls = Object.keys(a).filter(k => typeof a[k] === 'string');
+        xmls.forEach(k => {
+            const d = new DOMParser().parseFromString(a[k], 'application/xml');
+            expect([k, d.getElementsByTagName('parsererror').length]).toEqual([k, 0]);
+        });
+        const doc = a['word/document.xml'];
+        expect(doc).toContain('<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>');
+        expect(doc.match(/<w:pageBreakBefore\/>/g)).toHaveLength(2);
+        expect(doc).toContain('Subdirección &lt;de&gt; Prueba');
+        expect(doc).toContain('Todo &amp; más');
+        expect(a['word/media/organigrama1.png']).toEqual({ base64: 'QUJD' });
+        expect(a['word/media/organigrama2.png']).toEqual({ base64: 'REVG' });
+        expect(a['word/_rels/document.xml.rels']).toMatch(/Id="rIdImg2"[^>]*Target="media\/organigrama2\.png"/);
+        // La imagen cabe en la hoja (ancho útil 14112 twips = 8 960 120 EMU).
+        const cx = Number(doc.match(/<wp:extent cx="(\d+)"/)[1]);
+        expect(cx).toBeLessThanOrEqual(14112 * 635);
+        expect(a['word/footer1.xml']).toContain('w:instr="PAGE"');
+        expect(org.armarDocx(pags, imgs, Object.assign({}, info, { hoja: 'doble' }))['word/document.xml']).toContain('w:w="24480"');
+    });
+
+    test('el botón Descargar: se elige formato, qué mostrar y hoja; arma el Word sin mandar nada fuera', async () => {
+        await abrir(gente());
+        const capturas = [];
+        const zips = [];
+        window.html2canvas = jest.fn(async el => { capturas.push(el.textContent); return { toDataURL: () => 'data:image/png;base64,QUJD', width: 1600, height: 800 }; });
+        window.JSZip = class { constructor() { this.f = {}; zips.push(this); } file(k, v) { this.f[k] = v; } async generateAsync() { return new Blob(['x']); } };
+        const crear = URL.createObjectURL, quitar = URL.revokeObjectURL, clic = HTMLAnchorElement.prototype.click;
+        URL.createObjectURL = jest.fn(() => 'blob:prueba');
+        URL.revokeObjectURL = jest.fn();
+        const bajados = [];
+        HTMLAnchorElement.prototype.click = function () { bajados.push(this.download); };
+        try {
+            document.getElementById('og-descargar').click();
+            const dlg = document.querySelector('.og-dsc');
+            expect(Array.from(dlg.querySelectorAll('[data-fmt]')).map(b => b.textContent)).toEqual([
+                expect.stringContaining('PDF'), expect.stringContaining('Word'), expect.stringContaining('PowerPoint')]);
+            const total = () => Number(document.querySelector('.og-dsc-res b').textContent.match(/\d+/)[0]);
+            const conAreas = total();
+            expect(conAreas).toBeGreaterThan(3);
+            document.querySelector('[data-fmt="pptx"]').click();
+            expect(document.querySelector('.og-dsc-res').textContent).toMatch(/diapositivas/);
+            expect(document.querySelector('[data-hoja]')).toBeNull();                // en PowerPoint no hay hoja que elegir
+            const chk = document.getElementById('og-dsc-areas');
+            chk.checked = false;
+            chk.dispatchEvent(new Event('change', { bubbles: true }));
+            expect(total()).toBe(2);                                                 // portada y vista general
+            const chk2 = document.getElementById('og-dsc-areas');                   // se volvió a pintar
+            chk2.checked = true;
+            chk2.dispatchEvent(new Event('change', { bubbles: true }));
+            expect(total()).toBe(conAreas);
+            document.querySelector('[data-fmt="docx"]').click();
+            document.querySelector('.og-dsc [data-modo="cargos"]').click();
+            document.querySelector('.og-dsc [data-hoja="doble"]').click();
+            boton('Descargar Word').click();
+            expect(document.getElementById('og-dialogo').hidden).toBe(true);
+            expect(document.getElementById('og-prep').textContent).toMatch(/Preparando tu Word/);
+            await hasta(() => /Listo/.test(document.getElementById('og-toast').textContent));
+            expect(document.getElementById('og-toast').textContent).toMatch(/Listo: se descargó «Organigrama \d{4}-\d\d-\d\d \(solo cargos\)\.docx»/);
+            expect(bajados).toEqual([expect.stringMatching(/\(solo cargos\)\.docx$/)]);
+            expect(window.html2canvas).toHaveBeenCalledTimes(conAreas - 1);
+            expect(capturas.join(' ')).not.toContain('Persona Prueba');                // solo cargos: sin nombres
+            const f = zips[0].f;
+            expect(f['word/document.xml']).toContain('w:w="24480"');
+            expect(Object.keys(f).filter(k => k.startsWith('word/media/'))).toHaveLength(conAreas - 1);
+            expect(document.getElementById('og-prep')).toBeNull();
+            expect(document.querySelector('.og-export-caja')).toBeNull();            // no deja nada colgado
+            expect(document.getElementById('og-lienzo').textContent).toContain('Persona Prueba');   // la vista sigue igual
+
+            // Si algo falla, lo dice y no se queda el aviso de «Preparando».
+            window.html2canvas = jest.fn(async () => { throw new Error('sin memoria'); });
+            document.getElementById('og-descargar').click();
+            boton('Descargar Word').click();
+            await hasta(() => /No se pudo/.test(document.getElementById('og-toast').textContent));
+            expect(document.getElementById('og-toast').textContent).toBe('No se pudo descargar: sin memoria');
+            expect(document.getElementById('og-prep')).toBeNull();
+        } finally {
+            URL.createObjectURL = crear; URL.revokeObjectURL = quitar; HTMLAnchorElement.prototype.click = clic;
+            delete window.html2canvas; delete window.JSZip;
+        }
+    });
+
+    test('fotos: quien no tiene no se vuelve a pedir, y la que sólo existe en png se encuentra', async () => {
+        const fotos = require('../js/employee-photo-upload.js');        // deja window.employeePhotoUpload
+        const filas = [fila({ gerencia: GSO, num: '7001' }), fila({ gerencia: GSO, num: '7002' }), fila({ gerencia: GSO, num: '7003' })];
+        fotos.recordarFoto('7002', '');
+        fotos.recordarFoto('7003', 'png');
+        document.body.innerHTML = '<div id="colaboradores-section"></div>';
+        await org.abrir({
+            contenedor: document.getElementById('colaboradores-section'), cargar: async () => filas, get, columna: k => k, policy,
+            puedeEditar: false, cliente: async () => null, guardar: async () => {}, historial: async () => {}, fotoBase: '/fotos/', fotoExts: ['jpg'],
+        });
+        Array.from(document.querySelectorAll('#og-lienzo .og-t')).find(t => t.textContent.includes('Gerencia de Seguridad Operacional')).click();
+        const foto = num => document.querySelector('#og-panel .og-chip[data-num="' + num + '"] .og-chip-foto');
+        expect(foto('7002').querySelector('img')).toBeNull();                        // ni se pide
+        expect(foto('7003').querySelector('img').getAttribute('src')).toBe('/fotos/7003.png');
+        const img = foto('7001').querySelector('img');
+        expect(img.getAttribute('src')).toBe('/fotos/7001.jpg');
+        img.dispatchEvent(new Event('error'));                                       // no hay .jpg: prueba .png
+        expect(img.getAttribute('src')).toBe('/fotos/7001.png');
+        img.dispatchEvent(new Event('error'));                                       // tampoco: iniciales, y se recuerda
+        expect(foto('7001').querySelector('img')).toBeNull();
+        expect(fotos.fotoConocida('7001')).toBe('');
+        delete window.employeePhotoUpload;
+    });
+
+    test('el panel trae barra gruesa con flechas y botones Subir y Bajar, para quien no usa la rueda', async () => {
+        await abrir(gente());
+        const css = document.getElementById('og-css').textContent;
+        expect(css).toContain('#colabOrgModal .og-panel::-webkit-scrollbar,');
+        expect(css).toMatch(/::-webkit-scrollbar-button:single-button:vertical:increment/);
+        expect(css).toMatch(/@supports not selector\(::-webkit-scrollbar\)\{[^}]*\.og-panel/);
+        Array.from(document.querySelectorAll('#og-lienzo .og-t')).find(t => t.textContent.includes('Seguridad Operacional')).click();
+        const panel = document.getElementById('og-panel');
+        const f = panel.querySelector('.og-flechas');
+        expect(Array.from(f.querySelectorAll('button')).map(b => b.textContent.trim())).toEqual(['Subir', 'Bajar']);
+        expect(f.hidden).toBe(true);                                   // jsdom no mide: aquí todo «cabe»
+        Object.defineProperty(panel, 'scrollHeight', { value: 2000, configurable: true });
+        Object.defineProperty(panel, 'clientHeight', { value: 500, configurable: true });
+        panel.dispatchEvent(new Event('scroll'));
+        expect(f.hidden).toBe(false);
+        expect(f.querySelector('[data-flecha="-1"]').disabled).toBe(true);     // arriba del todo
+        panel.scrollBy = jest.fn();
+        f.querySelector('[data-flecha="1"]').click();
+        expect(panel.scrollBy).toHaveBeenCalledWith({ top: 375, behavior: 'smooth' });
+    });
+});

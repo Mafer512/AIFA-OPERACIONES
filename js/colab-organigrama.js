@@ -637,6 +637,16 @@
             .replace(/^Dirección de /, 'Dirección de ');
     }
 
+    /* La memoria de fotos la lleva js/employee-photo-upload.js (compartida con la ficha). */
+    function fotoConocida(num) {
+        const f = root && root.employeePhotoUpload;
+        return f && typeof f.fotoConocida === 'function' ? f.fotoConocida(num) : undefined;
+    }
+    function recordarFoto(num, ext) {
+        const f = root && root.employeePhotoUpload;
+        if (f && typeof f.recordarFoto === 'function') f.recordarFoto(num, ext);
+    }
+
     function iniciales(nombre) {
         return String(nombre || '').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?';
     }
@@ -650,9 +660,14 @@
         // Un solo intento por foto: probar cuatro extensiones por tarjeta eran
         // cientos de peticiones fallidas y hacía lenta la pantalla.
         const exts = o.fotoExts && o.fotoExts.length ? o.fotoExts : ['jpg'];
-        const src = p.foto || (o.fotoBase && p.num ? o.fotoBase + encodeURIComponent(p.num) + '.' + exts[0] : '');
+        // Quien ya se sabe que no tiene foto, ni se pide; quien la tiene en png, se pide en png.
+        const sabida = !p.foto && o.fotoBase && p.num ? fotoConocida(p.num) : undefined;
+        if (sabida === '') return '<span class="og-ini">' + ini + '</span>';
+        const ext = sabida || exts[0];
+        const src = p.foto || (o.fotoBase && p.num ? o.fotoBase + encodeURIComponent(p.num) + '.' + ext : '');
         if (!src) return '<span class="og-ini">' + ini + '</span>';
-        return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false"' + (chico ? ' width="34" height="34"' : '') + ' data-ini="' + ini + '">';
+        const pista = !p.foto && o.fotoBase && p.num ? ' data-num="' + esc(p.num) + '" data-ext="' + esc(ext) + '"' : '';
+        return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false"' + (chico ? ' width="34" height="34"' : '') + ' data-ini="' + ini + '"' + pista + '>';
     }
 
     function tarjeta(n, o) {
@@ -1151,6 +1166,60 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
   .og-buscar input{width:11rem}
   .og-titulo small{display:none}
 }
+/* Barras de desplazamiento gruesas y siempre a la vista, con flechas: para quien
+   no puede usar la rueda del mouse. Se arrastran, se pica en el carril o en las flechas. */
+#colabOrgModal .og-panel::-webkit-scrollbar,#colabOrgModal .og-res::-webkit-scrollbar,#colabOrgModal .og-agr-res::-webkit-scrollbar,#colabOrgModal .og-dup-lista::-webkit-scrollbar,#colabOrgModal .og-dlg::-webkit-scrollbar{width:16px}
+#colabOrgModal .og-panel::-webkit-scrollbar-track,#colabOrgModal .og-res::-webkit-scrollbar-track,#colabOrgModal .og-agr-res::-webkit-scrollbar-track,#colabOrgModal .og-dup-lista::-webkit-scrollbar-track,#colabOrgModal .og-dlg::-webkit-scrollbar-track{background:#e9eef6;border-left:1px solid #d6deea}
+#colabOrgModal .og-panel::-webkit-scrollbar-thumb,#colabOrgModal .og-res::-webkit-scrollbar-thumb,#colabOrgModal .og-agr-res::-webkit-scrollbar-thumb,#colabOrgModal .og-dup-lista::-webkit-scrollbar-thumb,#colabOrgModal .og-dlg::-webkit-scrollbar-thumb{background:#3b5b8f;border-radius:10px;border:3px solid #e9eef6;min-height:48px}
+#colabOrgModal .og-panel::-webkit-scrollbar-thumb:hover,#colabOrgModal .og-res::-webkit-scrollbar-thumb:hover,#colabOrgModal .og-agr-res::-webkit-scrollbar-thumb:hover,#colabOrgModal .og-dup-lista::-webkit-scrollbar-thumb:hover,#colabOrgModal .og-dlg::-webkit-scrollbar-thumb:hover,
+#colabOrgModal .og-panel::-webkit-scrollbar-thumb:active,#colabOrgModal .og-res::-webkit-scrollbar-thumb:active,#colabOrgModal .og-agr-res::-webkit-scrollbar-thumb:active,#colabOrgModal .og-dup-lista::-webkit-scrollbar-thumb:active,#colabOrgModal .og-dlg::-webkit-scrollbar-thumb:active{background:#0d2152}
+#colabOrgModal .og-panel::-webkit-scrollbar-button:single-button,#colabOrgModal .og-res::-webkit-scrollbar-button:single-button,#colabOrgModal .og-agr-res::-webkit-scrollbar-button:single-button,#colabOrgModal .og-dup-lista::-webkit-scrollbar-button:single-button,#colabOrgModal .og-dlg::-webkit-scrollbar-button:single-button{display:block;height:18px;background-color:#e9eef6;background-repeat:no-repeat;background-position:center;background-size:10px}
+#colabOrgModal .og-panel::-webkit-scrollbar-button:single-button:vertical:decrement,#colabOrgModal .og-res::-webkit-scrollbar-button:single-button:vertical:decrement,#colabOrgModal .og-agr-res::-webkit-scrollbar-button:single-button:vertical:decrement,#colabOrgModal .og-dup-lista::-webkit-scrollbar-button:single-button:vertical:decrement,#colabOrgModal .og-dlg::-webkit-scrollbar-button:single-button:vertical:decrement{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 7'%3E%3Cpath d='M5 0l5 7H0z' fill='%230d2152'/%3E%3C/svg%3E")}
+#colabOrgModal .og-panel::-webkit-scrollbar-button:single-button:vertical:increment,#colabOrgModal .og-res::-webkit-scrollbar-button:single-button:vertical:increment,#colabOrgModal .og-agr-res::-webkit-scrollbar-button:single-button:vertical:increment,#colabOrgModal .og-dup-lista::-webkit-scrollbar-button:single-button:vertical:increment,#colabOrgModal .og-dlg::-webkit-scrollbar-button:single-button:vertical:increment{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 7'%3E%3Cpath d='M0 0h10L5 7z' fill='%230d2152'/%3E%3C/svg%3E")}
+#colabOrgModal .og-panel::-webkit-scrollbar-button:single-button:hover,#colabOrgModal .og-res::-webkit-scrollbar-button:single-button:hover,#colabOrgModal .og-agr-res::-webkit-scrollbar-button:single-button:hover,#colabOrgModal .og-dup-lista::-webkit-scrollbar-button:single-button:hover,#colabOrgModal .og-dlg::-webkit-scrollbar-button:single-button:hover{background-color:#d6deea}
+@supports not selector(::-webkit-scrollbar){#colabOrgModal .og-panel,#colabOrgModal .og-res,#colabOrgModal .og-agr-res,#colabOrgModal .og-dup-lista,#colabOrgModal .og-dlg{scrollbar-width:auto;scrollbar-color:#3b5b8f #e9eef6}}
+#colabOrgModal .og-dlg{max-height:calc(100% - .5rem);overflow-y:auto}
+/* Flechas grandes para subir y bajar en el panel, sin rueda. */
+.og-panel{padding-bottom:0}
+.og-flechas{position:sticky;bottom:0;z-index:4;margin-top:1rem;background:rgba(255,255,255,.96);border-top:1px solid #e2e8f0;box-shadow:0 -6px 14px -8px rgba(13,33,82,.25);padding:.45rem .7rem}
+.og-flechas>div{display:flex;gap:.5rem}
+.og-flechas button{flex:1;height:38px;border-radius:.6rem;border:0;background:#0d2152;color:#fff;font-size:.82rem;font-weight:700;display:flex;align-items:center;justify-content:center;gap:.45rem;transition:opacity .15s,background .15s}
+.og-flechas button:hover{background:#1565c0}
+.og-flechas button:disabled{opacity:.3;cursor:default;background:#0d2152}
+.og-flechas[hidden]{display:none}
+/* Descargar */
+.og-descargar-btn{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;border-radius:999px;height:2rem;padding:0 .8rem;font-size:.82rem;font-weight:700;white-space:nowrap}
+.og-descargar-btn:hover{background:rgba(255,255,255,.22)}
+.og-dsc{width:min(620px,100%)!important}
+.og-dsc h6{display:flex;align-items:center;gap:.5rem}
+.og-dsc-fmt{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin:.7rem 0 .9rem}
+.og-dsc-fmt button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;border:2px solid #e2e8f0;background:#fff;border-radius:.9rem;padding:.8rem .5rem .7rem;text-align:center;transition:border-color .12s,box-shadow .12s,transform .12s;color:#0f172a}
+.og-dsc-fmt button:hover{border-color:#cbd5e1;transform:translateY(-1px)}
+.og-dsc-fmt button.on{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 18%,transparent),0 8px 20px -10px var(--c)}
+.og-dsc-fmt i{font-size:2rem;color:var(--c);display:block;margin-bottom:.35rem}
+.og-dsc-fmt b{display:block;font-size:.92rem}
+.og-dsc-fmt small{display:block;font-size:.7rem;color:#64748b;line-height:1.25;margin-top:.15rem}
+.og-dsc-fila{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.45rem 0}
+.og-dsc-fila>span{font-size:.78rem;font-weight:800;color:#475569;min-width:5.5rem}
+.og-dsc-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:999px;overflow:hidden}
+.og-dsc-seg button{border:0;background:#fff;padding:.3rem .85rem;font-size:.8rem;font-weight:700;color:#475569}
+.og-dsc-seg button.on{background:#0d2152;color:#fff}
+.og-dsc-res{font-size:.78rem;color:#334155;background:#f1f5f9;border-radius:.6rem;padding:.5rem .7rem;margin-top:.6rem}
+.og-dsc-res i{color:#b7791f;margin-right:.3rem}
+.og-prep{position:absolute;inset:0;z-index:40;background:rgba(13,33,82,.55);display:flex;align-items:center;justify-content:center;padding:1rem}
+.og-prep-card{background:#fff;border-radius:1.1rem;box-shadow:0 30px 70px -15px rgba(0,0,0,.5);width:min(400px,100%);padding:1.4rem 1.4rem 1.2rem;text-align:center}
+.og-prep-card .og-prep-ic{width:64px;height:64px;border-radius:50%;margin:0 auto .7rem;display:flex;align-items:center;justify-content:center;font-size:1.7rem;color:#fff;background:linear-gradient(135deg,#0d2152,#1565c0)}
+.og-prep-card b{display:block;color:#0d2152;font-size:1rem}
+.og-prep-card small{display:block;color:#64748b;font-size:.78rem;margin-top:.25rem;min-height:1.1rem}
+.og-prep-barra{height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin-top:.9rem}
+.og-prep-barra>div{height:100%;width:0;background:linear-gradient(90deg,#1565c0,#b7791f);border-radius:999px;transition:width .3s ease}
+.og-export-caja{position:fixed;left:0;top:0;z-index:1;pointer-events:none;background:#fff}
+.og-export-caja .og-lienzo{position:relative;display:block;width:max-content;transform:none!important;will-change:auto;padding:30px 40px 34px;background:#fff}
+.og-export-caja .og-h{display:none}
+/* html2canvas recorta mal lo que va movido con transform: la foto se centra con márgenes. */
+.og-export-caja .og-foto{top:0;bottom:0;margin:auto 0;transform:none}
+.og-export-caja .og-sel .og-caja{box-shadow:0 1px 3px rgba(0,0,0,.08)}
+@media (max-width:820px){.og-dsc-fmt{grid-template-columns:1fr}.og-dsc-fmt button{flex-direction:row;align-items:center;gap:.7rem;text-align:left}.og-dsc-fmt i{margin:0}.og-descargar-btn span{display:none}}
 @media print{.og-barra,.og-panel,.og-aviso{display:none!important}}
 `;
 
@@ -1214,6 +1283,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             + '<div class="og-buscar"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="og-buscar" placeholder="Buscar persona, puesto o área…" autocomplete="off" aria-label="Buscar en el organigrama"><div class="og-res" id="og-res" hidden></div></div>'
             + '<div class="og-zoom" aria-label="Acercar o alejar"><button type="button" data-zoom="-" title="Alejar">−</button><span id="og-zoom-v">100%</span><button type="button" data-zoom="+" title="Acercar">+</button><button type="button" data-zoom="todo" title="Ver todo el organigrama"><i class="fas fa-expand" aria-hidden="true"></i></button></div>'
             + '<button type="button" class="og-colores-btn" id="og-colores" title="Colores de las tarjetas" aria-label="Colores de las tarjetas"><i class="fas fa-palette" aria-hidden="true"></i></button>'
+            + '<button type="button" class="og-descargar-btn" id="og-descargar" title="Descargar el organigrama en PDF, Word o PowerPoint"><i class="fas fa-download" aria-hidden="true"></i> <span>Descargar</span></button>'
             + '<button type="button" class="og-agregar-btn" id="og-agregar-btn" hidden><i class="fas fa-user-plus" aria-hidden="true"></i> Agregar persona</button>'
             + '<button type="button" class="og-sin" id="og-sin" hidden title="Personas a las que falta capturar su área">Sin área <b>0</b></button>'
             + '<button type="button" class="og-sin" id="og-dup" hidden title="Áreas que parecen la misma capturada de dos formas">Parecidas <b>0</b></button>'
@@ -1463,8 +1533,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
      * áreas a su cargo en renglón, la línea se quedaba sola más allá). Lo que se pidió
      * sin línea no cuenta; si no queda ninguna, no hay línea.
      */
-    function ajustarLineasLaterales() {
-        const l = $('og-lienzo');
+    function ajustarLineasLaterales(lienzo) {
+        const l = lienzo || $('og-lienzo');
         if (!l) return;
         // En medidas del propio organigrama (offsetLeft), no de pantalla: así no importa el
         // zoom ni si la vista se está moviendo en ese momento.
@@ -1496,8 +1566,23 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const panel = $('og-panel');
         if (!panel) return;
         if (!st.sel || (st.sel !== SIN_AREA && !st.modelo.nodos.has(st.sel))) { panel.hidden = true; panel.innerHTML = ''; return; }
-        panel.innerHTML = dibujarPanel(st.modelo, st.sel, opciones());
+        panel.innerHTML = dibujarPanel(st.modelo, st.sel, opciones())
+            + '<div class="og-flechas" hidden><div><button type="button" data-flecha="-1" aria-label="Subir en el panel"><i class="fas fa-chevron-up" aria-hidden="true"></i> Subir</button>'
+            + '<button type="button" data-flecha="1" aria-label="Bajar en el panel"><i class="fas fa-chevron-down" aria-hidden="true"></i> Bajar</button></div></div>';
         panel.hidden = false;
+        revisarFlechas();
+    }
+
+    /** Las flechas sólo salen si hay más de lo que cabe; se apagan arriba del todo y al fondo. */
+    function revisarFlechas() {
+        const panel = $('og-panel');
+        const f = panel && panel.querySelector('.og-flechas');
+        if (!f) return;
+        const sobra = panel.scrollHeight - panel.clientHeight;
+        f.hidden = !(sobra > 8);
+        if (f.hidden) return;
+        f.querySelector('[data-flecha="-1"]').disabled = panel.scrollTop <= 2;
+        f.querySelector('[data-flecha="1"]').disabled = panel.scrollTop >= sobra - 2;
     }
 
     function tarjetaDe(clave) {
@@ -2761,10 +2846,21 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         el.addEventListener('error', e => {
             const img = e.target;
             if (!img || img.tagName !== 'IMG') return;
+            // Unos cuantos sólo tienen su foto en png: se intenta una vez y se recuerda.
+            if (img.dataset.num && img.dataset.ext === 'jpg') {
+                img.dataset.ext = 'png';
+                img.setAttribute('src', img.getAttribute('src').replace(/\.jpg(\?.*)?$/, '.png'));
+                return;
+            }
+            if (img.dataset.num) recordarFoto(img.dataset.num, '');
             const span = root.document.createElement('span');
             span.className = 'og-ini';
             span.textContent = img.dataset.ini || '?';
             img.replaceWith(span);
+        }, true);
+        el.addEventListener('load', e => {
+            const img = e.target;
+            if (img && img.tagName === 'IMG' && img.dataset.num && img.dataset.ext && img.dataset.ext !== 'jpg') recordarFoto(img.dataset.num, img.dataset.ext);
         }, true);
 
         /* Moverse: arrastrar el fondo (o una tarjeta) con el mouse o el dedo;
@@ -3048,6 +3144,12 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 if (input && p) proponerMovimiento(p, input.dataset.agregar);
                 return;
             }
+            const fl = e.target.closest('[data-flecha]');
+            if (fl) {
+                e.preventDefault();
+                panel.scrollBy({ top: Number(fl.dataset.flecha) * Math.max(120, panel.clientHeight * 0.75), behavior: 'smooth' });
+                return;
+            }
             const b = e.target.closest('[data-acc]');
             if (!b) return;
             e.preventDefault();
@@ -3168,12 +3270,15 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         el.addEventListener('mouseout', e => { if (vistaImg && e.target === vistaImg) quitarVista(); });
         scroll.addEventListener('wheel', quitarVista, { passive: true });
         panel.addEventListener('scroll', quitarVista, { passive: true });
+        panel.addEventListener('scroll', revisarFlechas, { passive: true });
+        if (root.ResizeObserver) new root.ResizeObserver(() => revisarFlechas()).observe(panel);
         el.addEventListener('dragstart', quitarVista);
 
         el.querySelector('#og-sin').addEventListener('click', () => seleccionar(SIN_AREA, false));
         el.querySelector('#og-dup').addEventListener('click', () => dialogoParecidas());
         el.querySelector('#og-bor').addEventListener('click', () => dialogoBorradas());
         el.querySelector('#og-colores').addEventListener('click', () => dialogoColores());
+        el.querySelector('#og-descargar').addEventListener('click', () => dialogoDescargar());
         el.querySelector('#og-agregar-btn').addEventListener('click', () => dialogoAgregar());
 
         const q = el.querySelector('#og-buscar');
@@ -3209,6 +3314,515 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     const NOTA_ARRASTRE = 'Suéltala sobre otra área: depender o unir';
 
     let _pistaT = null;
+    /* ======================= Descargar: PDF, Word y PowerPoint ======================= */
+    // Todo se arma aquí, en el navegador: el organigrama no sale a ningún servicio.
+    // Las librerías se piden sólo la primera vez que alguien descarga.
+
+    const LIBRERIAS = Object.freeze({
+        html2canvas: { url: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', hay: () => typeof root.html2canvas === 'function' },
+        jspdf: { url: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js', hay: () => Boolean(root.jspdf && root.jspdf.jsPDF) },
+        jszip: { url: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', hay: () => typeof root.JSZip === 'function' },
+        pptx: { url: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js', hay: () => typeof root.PptxGenJS === 'function' },
+    });
+    const FORMATOS = Object.freeze({
+        pdf: { t: 'PDF', i: 'fa-file-pdf', c: '#c62828', d: 'Para imprimir o mandarlo por correo', lib: 'jspdf', pag: 'páginas' },
+        docx: { t: 'Word', i: 'fa-file-word', c: '#1565c0', d: 'Para meterlo en un documento y escribirle', lib: 'jszip', pag: 'páginas' },
+        pptx: { t: 'PowerPoint', i: 'fa-file-powerpoint', c: '#c2410c', d: 'Para presentarlo en una junta', lib: 'pptx', pag: 'diapositivas' },
+    });
+    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const _libs = {};
+    const _fotosExport = new Map();
+    const elegidoDescarga = { fmt: 'pdf', porArea: true, hoja: 'carta' };
+
+    function cargarLibreria(k) {
+        const lib = LIBRERIAS[k];
+        if (lib.hay()) return Promise.resolve();
+        if (_libs[k]) return _libs[k];
+        _libs[k] = new Promise((ok, mal) => {
+            const s = root.document.createElement('script');
+            s.src = lib.url;
+            s.async = true;
+            s.onload = () => (lib.hay() ? ok() : mal(new Error('no se pudo preparar la descarga')));
+            s.onerror = () => { delete _libs[k]; mal(new Error('no se pudo cargar lo necesario para descargar; revisa tu conexión')); };
+            root.document.head.appendChild(s);
+        });
+        return _libs[k];
+    }
+
+    function fechaLarga(d) {
+        return d.getDate() + ' de ' + MESES[d.getMonth()] + ' de ' + d.getFullYear();
+    }
+
+    function nombreDescarga(fmt, modo, d) {
+        const p = n => String(n).padStart(2, '0');
+        return 'Organigrama ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+            + (modo === 'cargos' ? ' (solo cargos)' : '') + '.' + fmt;
+    }
+
+    /** Las tres cifras de la portada. */
+    function resumenDescarga(m, modo) {
+        let conGente = 0;
+        m.nodos.forEach(n => { if (n.personas.length) conGente++; });
+        return modo === 'cargos'
+            ? [{ v: m.personas.length + m.vacantes, t: 'plazas' }, { v: m.vacantes, t: 'vacantes' }, { v: conGente, t: 'áreas ocupadas' }]
+            : [{ v: m.personas.length, t: 'personas' }, { v: conGente, t: 'áreas con gente' }, { v: m.vacantes, t: 'vacantes' }];
+    }
+
+    function areasBajo(n) {
+        return n.hijos.reduce((s, h) => s + 1 + areasBajo(h), 0);
+    }
+
+    /**
+     * Qué lleva el archivo: la vista general y, si se pide, una página por cada
+     * subdirección (y por cada área junto al director que tenga equipo), que es
+     * como se lee bien impreso.
+     */
+    function paginasDescarga(m, o, porArea) {
+        const pags = [{ titulo: 'Vista general', sub: 'Todo el organigrama de un vistazo', html: dibujarLienzo(m, o), general: true }];
+        const raiz = m.nodos.get(claveDe(Object.assign({}, VACIA, { direccion: DO })));
+        if (!raiz || !porArea) return pags;
+        const conEquipo = raiz.hijos.filter(h => h.hijos.length);
+        const orden = conEquipo.filter(h => h.nivel === 'subdireccion').concat(conEquipo.filter(h => h.nivel !== 'subdireccion'));
+        orden.forEach(n => {
+            const areas = areasBajo(n);
+            const cuenta = o.modo === 'cargos'
+                ? areas + ' área' + (areas === 1 ? '' : 's') + ' a su cargo'
+                : n.total + ' persona' + (n.total === 1 ? '' : 's') + ' · ' + areas + ' área' + (areas === 1 ? '' : 's') + ' a su cargo';
+            pags.push({ titulo: n.nombre, sub: 'Depende de la ' + DO + ' · ' + cuenta, html: '<ul class="og-fila og-raiz">' + rama(n, o) + '</ul>' });
+        });
+        return pags;
+    }
+
+    /** Foto cuadrada, recortada al centro, ya dentro del archivo (sin pedirla otra vez). */
+    function fotoParaExportar(src) {
+        if (!src) return Promise.resolve(null);
+        if (_fotosExport.has(src)) return _fotosExport.get(src);
+        const p = new Promise(ok => {
+            const im = new root.Image();
+            im.crossOrigin = 'anonymous';
+            const t = setTimeout(() => ok(null), 15000);
+            im.onload = () => {
+                clearTimeout(t);
+                try {
+                    const lado = 192;
+                    const c = root.document.createElement('canvas');
+                    c.width = c.height = lado;
+                    const s = Math.min(im.naturalWidth, im.naturalHeight);
+                    c.getContext('2d').drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, lado, lado);
+                    ok(c.toDataURL('image/jpeg', 0.9));
+                } catch (e) { ok(null); }
+            };
+            im.onerror = () => { clearTimeout(t); ok(null); };
+            im.src = src;
+        });
+        _fotosExport.set(src, p);
+        return p;
+    }
+
+    async function fotosListas(caja) {
+        await Promise.all(Array.from(caja.querySelectorAll('img')).map(async img => {
+            const src = img.getAttribute('src');
+            let url = await fotoParaExportar(src);
+            if (!url && img.dataset.ext === 'jpg') url = await fotoParaExportar(src.replace(/\.jpg(\?.*)?$/, '.png'));
+            if (url) {
+                img.removeAttribute('loading');
+                img.src = url;
+                if (img.decode) await img.decode().catch(() => {});
+            } else {
+                const ini = root.document.createElement('span');
+                ini.className = 'og-ini';
+                ini.textContent = img.dataset.ini || '';
+                img.replaceWith(ini);
+            }
+        }));
+    }
+
+    /** Un respiro para que se pinte el avance (con tope: si la pestaña está oculta no hay cuadros). */
+    function cuadro() {
+        return new Promise(r => {
+            const t = setTimeout(r, 60);
+            if (root.requestAnimationFrame) root.requestAnimationFrame(() => { clearTimeout(t); r(); });
+        });
+    }
+
+    /** Dibuja una página (detrás del aviso de «Preparando») y la vuelve imagen. */
+    async function capturar(pag, modo) {
+        const modal = $('colabOrgModal');
+        const caja = root.document.createElement('div');
+        caja.className = 'og-export-caja';
+        caja.setAttribute('aria-hidden', 'true');
+        caja.innerHTML = '<div class="og-lienzo og-modo-' + modo + '">' + pag.html + '</div>';
+        (modal.querySelector('.modal-content') || modal).appendChild(caja);
+        try {
+            const l = caja.firstChild;
+            await fotosListas(l);
+            ajustarLineasLaterales(l);
+            await cuadro();
+            const w = Math.ceil(l.offsetWidth), h = Math.ceil(l.offsetHeight);
+            // Nítido para imprimir, pero sin pasarse de lo que aguanta un canvas.
+            const escala = Math.max(0.8, Math.min(2.5, 9000 / Math.max(w, h), Math.sqrt(48e6 / (w * h))));
+            const lienzo = await root.html2canvas(l, {
+                scale: escala, backgroundColor: '#ffffff', useCORS: true, logging: false,
+                width: w, height: h, x: 0, y: 0, scrollX: 0, scrollY: 0,
+                windowWidth: Math.max(w + 40, 1280), windowHeight: Math.max(h + 40, 800),
+                // Copiar sólo esta página y los estilos, no toda la plataforma: mucho más rápido.
+                ignoreElements: el => !(el.contains(l) || l.contains(el) || el.tagName === 'HEAD' || (el.closest && el.closest('head'))),
+            });
+            return { url: lienzo.toDataURL('image/png'), w: lienzo.width, h: lienzo.height };
+        } finally {
+            caja.remove();
+        }
+    }
+
+    function encajar(iw, ih, bw, bh) {
+        const k = Math.min(bw / iw, bh / ih);
+        return { w: iw * k, h: ih * k, dx: (bw - iw * k) / 2, dy: (bh - ih * k) / 2 };
+    }
+
+    function textoModo(modo) {
+        return modo === 'cargos' ? 'Solo cargos y plazas, sin nombres' : 'Con los nombres de quienes ocupan cada área';
+    }
+
+    /* ---------- PDF ---------- */
+
+    function hacerPdf(pags, imgs, info, nombre) {
+        const pdf = new root.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: info.hoja === 'doble' ? 'tabloid' : 'letter', compress: true });
+        const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
+        const k = W / 279.4;
+        const total = pags.length + 1;
+        const velo = (op, fn) => { try { pdf.setGState(new pdf.GState({ opacity: op })); fn(); pdf.setGState(new pdf.GState({ opacity: 1 })); } catch (e) { /* sin transparencia */ } };
+
+        // Portada
+        pdf.setFillColor(13, 33, 82); pdf.rect(0, 0, W, H, 'F');
+        velo(0.35, () => { pdf.setFillColor(21, 101, 192); pdf.circle(W - 22 * k, 18 * k, 78 * k, 'F'); });
+        velo(0.18, () => { pdf.setFillColor(21, 101, 192); pdf.circle(W - 4 * k, H + 6 * k, 52 * k, 'F'); });
+        velo(0.7, () => { pdf.setDrawColor(183, 121, 31); pdf.setLineWidth(0.8 * k); pdf.circle(W - 4 * k, H + 6 * k, 40 * k, 'S'); });
+        pdf.setFillColor(183, 121, 31); pdf.rect(20 * k, 46 * k, 2.4 * k, 44 * k, 'F');
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13 * k); pdf.setTextColor(224, 178, 90);
+        pdf.text('O R G A N I G R A M A', 28 * k, 54 * k);
+        pdf.setFontSize(32 * k); pdf.setTextColor(255, 255, 255);
+        pdf.text(pdf.splitTextToSize(info.sub, 150 * k), 28 * k, 70 * k);
+        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(12.5 * k); pdf.setTextColor(191, 211, 242);
+        pdf.text(textoModo(info.modo), 28 * k, 86 * k);
+        info.cifras.forEach((c, i) => {
+            const x = 28 * k + i * 50 * k, y = 104 * k;
+            velo(0.12, () => { pdf.setFillColor(255, 255, 255); pdf.roundedRect(x, y, 45 * k, 28 * k, 3 * k, 3 * k, 'F'); });
+            pdf.setFont('helvetica', 'bold'); pdf.setFontSize(24 * k); pdf.setTextColor(255, 255, 255);
+            pdf.text(String(c.v), x + 5 * k, y + 14 * k);
+            pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10 * k); pdf.setTextColor(191, 211, 242);
+            pdf.text(c.t, x + 5 * k, y + 22 * k);
+        });
+        pdf.setFontSize(10.5 * k); pdf.setTextColor(191, 211, 242);
+        pdf.text('Actualizado al ' + info.fecha, 28 * k, H - 20 * k);
+        if (pags.length > 1) {
+            const x = W - 92 * k;
+            let y = 54 * k;
+            pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10.5 * k); pdf.setTextColor(224, 178, 90);
+            pdf.text('EN ESTE DOCUMENTO', x, y);
+            pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5 * k);
+            const caben = Math.floor((H - 40 * k - y) / (7 * k));
+            pags.slice(0, caben).forEach((p, i) => {
+                y += 7 * k;
+                pdf.setTextColor(224, 178, 90); pdf.text(String(i + 2), x, y);
+                pdf.setTextColor(255, 255, 255); pdf.text(pdf.splitTextToSize(p.titulo, 74 * k)[0], x + 8 * k, y);
+            });
+            if (pags.length > caben) { y += 7 * k; pdf.setTextColor(191, 211, 242); pdf.text('… y ' + (pags.length - caben) + ' más', x + 8 * k, y); }
+        }
+
+        // Una hoja por página
+        pags.forEach((p, i) => {
+            pdf.addPage();
+            pdf.setFillColor(13, 33, 82); pdf.rect(0, 0, W, 13 * k, 'F');
+            pdf.setFillColor(183, 121, 31); pdf.rect(0, 13 * k, W, 0.9 * k, 'F');
+            pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9.5 * k); pdf.setTextColor(255, 255, 255);
+            pdf.text('ORGANIGRAMA', 12 * k, 8.3 * k);
+            const ancho = pdf.getTextWidth('ORGANIGRAMA   ');
+            pdf.setFont('helvetica', 'normal'); pdf.setTextColor(191, 211, 242);
+            pdf.text(info.sub, 12 * k + ancho, 8.3 * k);
+            pdf.text(info.fecha, W - 12 * k, 8.3 * k, { align: 'right' });
+            pdf.setFont('helvetica', 'bold'); pdf.setFontSize(16 * k); pdf.setTextColor(13, 33, 82);
+            pdf.text(pdf.splitTextToSize(p.titulo, W - 24 * k)[0], 12 * k, 23 * k);
+            pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9 * k); pdf.setTextColor(100, 116, 139);
+            pdf.text(p.sub, 12 * k, 29 * k);
+            const bx = 10 * k, by = 33 * k, bw = W - 20 * k, bh = H - by - 11 * k;
+            pdf.setDrawColor(226, 232, 240); pdf.setLineWidth(0.3); pdf.roundedRect(bx, by, bw, bh, 2.5 * k, 2.5 * k, 'S');
+            const im = imgs[i];
+            const e = encajar(im.w, im.h, bw - 6 * k, bh - 6 * k);
+            pdf.addImage(im.url, 'PNG', bx + 3 * k + e.dx, by + 3 * k + e.dy, e.w, e.h, undefined, 'FAST');
+            pdf.setFontSize(8 * k); pdf.setTextColor(148, 163, 184);
+            pdf.text(textoModo(info.modo), 12 * k, H - 4.5 * k);
+            pdf.text('Página ' + (i + 2) + ' de ' + total, W - 12 * k, H - 4.5 * k, { align: 'right' });
+        });
+        pdf.save(nombre);
+    }
+
+    /* ---------- PowerPoint ---------- */
+
+    async function hacerPptx(pags, imgs, info, nombre) {
+        const P = new root.PptxGenJS();
+        P.layout = 'LAYOUT_WIDE';
+        P.title = 'Organigrama · ' + info.sub;
+        const W = 13.333, H = 7.5, sinLinea = { type: 'none' }, letra = 'Arial';
+        const s = P.addSlide();
+        s.background = { color: '0D2152' };
+        s.addShape(P.ShapeType.ellipse, { x: 8.9, y: -2.6, w: 6.8, h: 6.8, fill: { color: '1565C0', transparency: 62 }, line: sinLinea });
+        s.addShape(P.ShapeType.ellipse, { x: 10.9, y: 4.9, w: 4.2, h: 4.2, fill: { color: '1565C0', transparency: 80 }, line: sinLinea });
+        s.addShape(P.ShapeType.ellipse, { x: 11.4, y: 5.4, w: 3.2, h: 3.2, fill: { type: 'none' }, line: { color: 'B7791F', width: 2, transparency: 30 } });
+        s.addShape(P.ShapeType.rect, { x: 0.85, y: 1.75, w: 0.08, h: 1.95, fill: { color: 'B7791F' }, line: sinLinea });
+        s.addText('ORGANIGRAMA', { x: 1.1, y: 1.7, w: 8, h: 0.45, fontFace: letra, fontSize: 16, bold: true, color: 'E0B25A', charSpacing: 6 });
+        s.addText(info.sub, { x: 1.1, y: 2.15, w: 8.2, h: 1.0, fontFace: letra, fontSize: 40, bold: true, color: 'FFFFFF', fit: 'shrink' });
+        s.addText(textoModo(info.modo), { x: 1.1, y: 3.2, w: 8, h: 0.45, fontFace: letra, fontSize: 16, color: 'BFD3F2' });
+        info.cifras.forEach((c, i) => {
+            const x = 1.1 + i * 2.55;
+            s.addShape(P.ShapeType.roundRect, { x, y: 4.2, w: 2.3, h: 1.3, rectRadius: 0.12, fill: { color: 'FFFFFF', transparency: 88 }, line: sinLinea });
+            s.addText(String(c.v), { x: x + 0.2, y: 4.3, w: 2, h: 0.7, fontFace: letra, fontSize: 30, bold: true, color: 'FFFFFF' });
+            s.addText(c.t, { x: x + 0.2, y: 4.95, w: 2, h: 0.4, fontFace: letra, fontSize: 12, color: 'BFD3F2' });
+        });
+        s.addText('Actualizado al ' + info.fecha, { x: 1.1, y: 6.55, w: 7, h: 0.4, fontFace: letra, fontSize: 12, color: 'BFD3F2' });
+        pags.forEach((p, i) => {
+            const d = P.addSlide();
+            d.background = { color: 'FFFFFF' };
+            d.addShape(P.ShapeType.rect, { x: 0, y: 0, w: W, h: 0.9, fill: { color: '0D2152' }, line: sinLinea });
+            d.addShape(P.ShapeType.rect, { x: 0, y: 0.9, w: W, h: 0.05, fill: { color: 'B7791F' }, line: sinLinea });
+            d.addText(p.titulo, { x: 0.45, y: 0.06, w: 9.8, h: 0.5, fontFace: letra, fontSize: 22, bold: true, color: 'FFFFFF', fit: 'shrink', margin: 0 });
+            d.addText(p.sub, { x: 0.45, y: 0.53, w: 9.8, h: 0.3, fontFace: letra, fontSize: 11, color: 'BFD3F2', margin: 0 });
+            d.addText(info.fecha, { x: 9.9, y: 0.25, w: 3.0, h: 0.4, fontFace: letra, fontSize: 11, color: 'BFD3F2', align: 'right', margin: 0 });
+            const im = imgs[i];
+            const e = encajar(im.w, im.h, W - 0.7, H - 1.15 - 0.45);
+            d.addImage({ data: im.url, x: 0.35 + e.dx, y: 1.15 + e.dy, w: e.w, h: e.h });
+            d.addText(String(i + 2), { x: W - 0.9, y: H - 0.4, w: 0.6, h: 0.3, fontFace: letra, fontSize: 9, color: '94A3B8', align: 'right', margin: 0 });
+        });
+        const blob = await P.write({ outputType: 'blob' });
+        bajarBlob(blob, nombre);
+    }
+
+    function bajarBlob(blob, nombre) {
+        const a = root.document.createElement('a');
+        a.href = root.URL.createObjectURL(blob);
+        a.download = nombre;
+        root.document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => root.URL.revokeObjectURL(a.href), 60000);
+    }
+
+    /* ---------- Word (se arma a mano: es un zip con XML) ---------- */
+
+    function xml(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    /** Los archivos del .docx (ruta → texto, o {base64}). Sin librerías: así también se prueba. */
+    function armarDocx(pags, imgs, info) {
+        const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+        const hoja = info.hoja === 'doble' ? { w: 24480, h: 15840 } : { w: 15840, h: 12240 };
+        const mar = 864;
+        const anchoTw = hoja.w - 2 * mar;
+        const altoImgTw = hoja.h - 2 * mar - 1500;
+        const run = (t, o) => {
+            o = o || {};
+            return '<w:r><w:rPr>' + (o.b ? '<w:b/><w:bCs/>' : '') + (o.color ? '<w:color w:val="' + o.color + '"/>' : '')
+                + (o.esp ? '<w:spacing w:val="' + o.esp + '"/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : '')
+                + '</w:rPr><w:t xml:space="preserve">' + xml(t) + '</w:t></w:r>';
+        };
+        const par = (runs, o) => {
+            o = o || {};
+            return '<w:p><w:pPr>' + (o.keep ? '<w:keepNext/>' : '') + (o.salto ? '<w:pageBreakBefore/>' : '')
+                + '<w:spacing w:before="' + (o.antes || 0) + '" w:after="' + (o.despues || 0) + '"/>'
+                + (o.jc ? '<w:jc w:val="' + o.jc + '"/>' : '') + '</w:pPr>' + runs + '</w:p>';
+        };
+        const imagen = (i, im) => {
+            const e = encajar(im.w, im.h, anchoTw, altoImgTw);
+            const cx = Math.round(e.w * 635), cy = Math.round(e.h * 635), id = i + 1;
+            return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/>'
+                + '<wp:docPr id="' + id + '" name="Organigrama ' + id + '"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>'
+                + '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic>'
+                + '<pic:nvPicPr><pic:cNvPr id="' + id + '" name="organigrama' + id + '.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+                + '<pic:blipFill><a:blip r:embed="rIdImg' + id + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+                + '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+                + '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+        };
+        const sinBorde = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => '<w:' + b + ' w:val="nil"/>').join('');
+        const cifras = info.cifras.map((c, i) => (i ? run('      ·      ', { color: '7F95BD', sz: 24 }) : '') + run(String(c.v) + ' ', { b: true, color: 'FFFFFF', sz: 32 }) + run(c.t, { color: 'BFD3F2', sz: 24 })).join('');
+        const portada = '<w:tbl><w:tblPr><w:tblW w:w="' + anchoTw + '" w:type="dxa"/><w:tblBorders>' + sinBorde + '</w:tblBorders><w:tblLayout w:type="fixed"/>'
+            + '<w:tblCellMar><w:top w:w="500" w:type="dxa"/><w:left w:w="800" w:type="dxa"/><w:bottom w:w="500" w:type="dxa"/><w:right w:w="800" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+            + '<w:tblGrid><w:gridCol w:w="' + anchoTw + '"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="' + Math.round((hoja.h - 2 * mar) * 0.62) + '" w:hRule="atLeast"/></w:trPr>'
+            + '<w:tc><w:tcPr><w:tcW w:w="' + anchoTw + '" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="0D2152"/><w:vAlign w:val="center"/></w:tcPr>'
+            + par(run('ORGANIGRAMA', { b: true, color: 'E0B25A', sz: 28, esp: 60 }), { despues: 120 })
+            + par(run(info.sub, { b: true, color: 'FFFFFF', sz: 72 }), { despues: 120 })
+            + par(run(textoModo(info.modo), { color: 'BFD3F2', sz: 28 }), { despues: 480 })
+            + par(cifras, { despues: 480 })
+            + par(run('Actualizado al ' + info.fecha, { color: 'BFD3F2', sz: 22 }))
+            + '</w:tc></w:tr></w:tbl>';
+        const indice = pags.length > 1
+            ? par(run('EN ESTE DOCUMENTO', { b: true, color: 'B7791F', sz: 20, esp: 20 }), { antes: 360, despues: 100 })
+                + pags.map((p, i) => par(run(String(i + 2) + '   ', { b: true, color: 'B7791F', sz: 20 }) + run(p.titulo, { color: '0D2152', sz: 20 }), { despues: 40 })).join('')
+            : par('');
+        const cuerpo = pags.map((p, i) => par(run(p.titulo, { b: true, color: '0D2152', sz: 36 }), { salto: true, keep: true, despues: 40 })
+            + par(run(p.sub, { color: '64748B', sz: 19 }), { keep: true, despues: 200 })
+            + par(imagen(i, imgs[i]), { jc: 'center' })).join('');
+        const documento = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            + '<w:document ' + NS + ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+            + '<w:body>' + portada + indice + cuerpo
+            + '<w:sectPr><w:footerReference w:type="default" r:id="rIdPie"/><w:pgSz w:w="' + hoja.w + '" w:h="' + hoja.h + '" w:orient="landscape"/>'
+            + '<w:pgMar w:top="' + mar + '" w:right="' + mar + '" w:bottom="' + mar + '" w:left="' + mar + '" w:header="432" w:footer="432" w:gutter="0"/></w:sectPr>'
+            + '</w:body></w:document>';
+        const gris = t => run(t, { color: '94A3B8', sz: 16 });
+        const campo = c => '<w:fldSimple w:instr="' + c + '">' + gris('1') + '</w:fldSimple>';
+        const pie = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ' + NS + '>'
+            + '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="' + anchoTw + '"/></w:tabs></w:pPr>'
+            + gris('Organigrama · ' + info.sub + ' · ' + info.fecha) + '<w:r><w:tab/></w:r>' + gris('Página ') + campo('PAGE') + gris(' de ') + campo('NUMPAGES') + '</w:p></w:ftr>';
+        const estilos = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ' + NS + '><w:docDefaults><w:rPrDefault><w:rPr>'
+            + '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/><w:lang w:val="es-MX"/>'
+            + '</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
+            + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>';
+        const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+        const relsDoc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + '<Relationship Id="rIdEstilos" Type="' + REL + 'styles" Target="styles.xml"/>'
+            + '<Relationship Id="rIdPie" Type="' + REL + 'footer" Target="footer1.xml"/>'
+            + imgs.map((im, i) => '<Relationship Id="rIdImg' + (i + 1) + '" Type="' + REL + 'image" Target="media/organigrama' + (i + 1) + '.png"/>').join('')
+            + '</Relationships>';
+        const ahora = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+        const archivos = {
+            '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+                + '<Default Extension="png" ContentType="image/png"/>'
+                + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+                + '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
+                + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
+            '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                + '<Relationship Id="rId1" Type="' + REL + 'officeDocument" Target="word/document.xml"/>'
+                + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
+            'docProps/core.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+                + '<dc:title>' + xml('Organigrama · ' + info.sub) + '</dc:title><dc:language>es-MX</dc:language>'
+                + '<dcterms:created xsi:type="dcterms:W3CDTF">' + ahora + '</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">' + ahora + '</dcterms:modified></cp:coreProperties>',
+            'word/document.xml': documento,
+            'word/styles.xml': estilos,
+            'word/footer1.xml': pie,
+            'word/_rels/document.xml.rels': relsDoc,
+        };
+        imgs.forEach((im, i) => { archivos['word/media/organigrama' + (i + 1) + '.png'] = { base64: String(im.url).split(',')[1] || '' }; });
+        return archivos;
+    }
+
+    async function hacerDocx(pags, imgs, info, nombre) {
+        const zip = new root.JSZip();
+        const archivos = armarDocx(pags, imgs, info);
+        Object.keys(archivos).forEach(k => {
+            const v = archivos[k];
+            if (typeof v === 'string') zip.file(k, v); else zip.file(k, v.base64, { base64: true });
+        });
+        const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', compression: 'DEFLATE' });
+        bajarBlob(blob, nombre);
+    }
+
+    /* ---------- Pantalla ---------- */
+
+    function prepAbrir(fmt) {
+        const cont = $('colabOrgModal').querySelector('.modal-content');
+        let p = $('og-prep');
+        if (!p) { p = root.document.createElement('div'); p.id = 'og-prep'; p.className = 'og-prep'; cont.appendChild(p); }
+        p.innerHTML = '<div class="og-prep-card" role="status" aria-live="polite"><div class="og-prep-ic" style="background:linear-gradient(135deg,#0d2152,' + fmt.c + ')"><i class="fas ' + fmt.i + '"></i></div>'
+            + '<b>Preparando tu ' + esc(fmt.t) + '…</b><small id="og-prep-txt"></small><div class="og-prep-barra"><div id="og-prep-barra"></div></div></div>';
+        return (txt, avance) => {
+            const t = $('og-prep-txt'), b = $('og-prep-barra');
+            if (t) t.textContent = txt;
+            if (b) b.style.width = Math.round(Math.max(0.04, Math.min(1, avance)) * 100) + '%';
+        };
+    }
+
+    function prepCerrar() {
+        const p = $('og-prep');
+        if (p) p.remove();
+    }
+
+    let _descargando = false;
+    async function descargar(ops) {
+        if (_descargando || !st.modelo) return;
+        _descargando = true;
+        const fmt = FORMATOS[ops.fmt];
+        const avanza = prepAbrir(fmt);
+        try {
+            avanza('Un momento…', 0.03);
+            await Promise.all([cargarLibreria('html2canvas'), cargarLibreria(fmt.lib)]);
+            const o = Object.assign({}, opciones(), { modo: ops.modo, sel: null, editable: false });
+            const pags = paginasDescarga(st.modelo, o, ops.porArea);
+            const hoy = new Date();
+            const info = { sub: DO, fecha: fechaLarga(hoy), modo: ops.modo, hoja: ops.hoja, cifras: resumenDescarga(st.modelo, ops.modo) };
+            const imgs = [];
+            for (let i = 0; i < pags.length; i++) {
+                avanza('Dibujando ' + (i ? abreviar(pags[i].titulo) : 'la vista general') + ' · ' + (i + 1) + ' de ' + pags.length, (i + 0.3) / (pags.length + 1));
+                await cuadro();
+                imgs.push(await capturar(pags[i], ops.modo));
+            }
+            avanza('Armando el archivo…', pags.length / (pags.length + 1));
+            await cuadro();
+            const nombre = nombreDescarga(ops.fmt, ops.modo, hoy);
+            if (ops.fmt === 'pdf') hacerPdf(pags, imgs, info, nombre);
+            else if (ops.fmt === 'docx') await hacerDocx(pags, imgs, info, nombre);
+            else await hacerPptx(pags, imgs, info, nombre);
+            prepCerrar();
+            aviso('Listo: se descargó «' + nombre + '».');
+        } catch (err) {
+            prepCerrar();
+            aviso('No se pudo descargar: ' + mensaje(err), true);
+        } finally {
+            _descargando = false;
+        }
+    }
+
+    function dialogoDescargar() {
+        if (!st.modelo) return;
+        const caja = $('og-dialogo');
+        const ops = Object.assign({}, elegidoDescarga, { modo: st.modo });
+        const pintarD = () => {
+            const f = FORMATOS[ops.fmt];
+            const n = paginasDescarga(st.modelo, Object.assign({}, opciones(), { modo: ops.modo, sel: null, editable: false }), ops.porArea).length;
+            const que = n > 1 ? 'la vista general y ' + (n - 1) + ' área' + (n - 1 === 1 ? '' : 's') : 'la vista general';
+            caja.innerHTML = '<div class="og-dlg og-dsc" role="dialog" aria-modal="true" aria-labelledby="og-dsc-t">'
+                + '<h6 id="og-dsc-t"><i class="fas fa-download" aria-hidden="true" style="color:#1565c0"></i> Descargar el organigrama</h6>'
+                + '<p class="og-dlg-de">Se arma aquí mismo, con los colores y los nombres de áreas que ves ahora.</p>'
+                + '<div class="og-dsc-fmt" role="radiogroup" aria-label="Formato">'
+                + Object.keys(FORMATOS).map(k => {
+                    const x = FORMATOS[k];
+                    return '<button type="button" role="radio" aria-checked="' + (k === ops.fmt) + '" data-fmt="' + k + '" style="--c:' + x.c + '"' + (k === ops.fmt ? ' class="on"' : '') + '>'
+                        + '<i class="fas ' + x.i + '" aria-hidden="true"></i><span><b>' + x.t + '</b><small>' + x.d + '</small></span></button>';
+                }).join('') + '</div>'
+                + '<div class="og-dsc-fila"><span>Qué muestra</span><div class="og-dsc-seg" role="group">'
+                + '<button type="button" data-modo="personas"' + (ops.modo === 'personas' ? ' class="on"' : '') + '>Personas</button>'
+                + '<button type="button" data-modo="cargos"' + (ops.modo === 'cargos' ? ' class="on"' : '') + '>Solo cargos</button></div></div>'
+                + (ops.fmt !== 'pptx' ? '<div class="og-dsc-fila"><span>Hoja</span><div class="og-dsc-seg" role="group">'
+                    + '<button type="button" data-hoja="carta"' + (ops.hoja === 'carta' ? ' class="on"' : '') + '>Carta</button>'
+                    + '<button type="button" data-hoja="doble"' + (ops.hoja === 'doble' ? ' class="on"' : '') + '>Doble carta</button></div></div>' : '')
+                + '<label class="og-dlg-chk"><input type="checkbox" id="og-dsc-areas"' + (ops.porArea ? ' checked' : '') + '> Además, una ' + (ops.fmt === 'pptx' ? 'diapositiva' : 'página') + ' por cada subdirección y área con equipo (se lee mucho mejor)</label>'
+                + '<div class="og-dsc-res"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>Saldrán <b>' + (n + 1) + ' ' + f.pag + '</b>: una portada, ' + que + '.</div>'
+                + '<div class="og-dlg-bot"><button type="button" class="og-b-sec" data-r="no">Cancelar</button>'
+                + '<button type="button" class="og-b-pri" data-r="ok"><i class="fas fa-download" aria-hidden="true"></i> Descargar ' + f.t + '</button></div></div>';
+        };
+        const cerrar = () => { caja.hidden = true; caja.innerHTML = ''; caja.onclick = null; caja.onkeydown = null; caja.onchange = null; };
+        pintarD();
+        caja.hidden = false;
+        caja.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
+        caja.onchange = e => { if (e.target.id === 'og-dsc-areas') { ops.porArea = e.target.checked; pintarD(); } };
+        caja.onclick = e => {
+            if (e.target === caja) { cerrar(); return; }
+            const b = e.target.closest('button');
+            if (!b) return;
+            if (b.dataset.fmt) { ops.fmt = b.dataset.fmt; pintarD(); caja.querySelector('[data-fmt="' + ops.fmt + '"]').focus(); return; }
+            if (b.dataset.modo) { ops.modo = b.dataset.modo; pintarD(); return; }
+            if (b.dataset.hoja) { ops.hoja = b.dataset.hoja; pintarD(); return; }
+            if (b.dataset.r === 'no') { cerrar(); return; }
+            if (b.dataset.r === 'ok') {
+                Object.assign(elegidoDescarga, { fmt: ops.fmt, porArea: ops.porArea, hoja: ops.hoja });
+                cerrar();
+                descargar(ops);
+            }
+        };
+        const ok = caja.querySelector('[data-r=ok]');
+        if (ok) ok.focus();
+    }
+
     function mostrarPista() {
         const h = $('og-hint');
         if (!h) return;
@@ -3249,6 +3863,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         claveDe, resolverRuta, ubicar, esAncestro, puntajeNivel, esJefe, elegirTitular,
         prepararAreas, remapear, puedeDepender, puedeUnir, caminoDe, parecido, nombreBase, llaveDistintas,
         construirModelo, cambiosParaMover, cambiosParaIncluir, abreviar, dibujarLienzo, dibujarPanel,
+        paginasDescarga, resumenDescarga, armarDocx, nombreDescarga,
         abrir,
     });
 });
