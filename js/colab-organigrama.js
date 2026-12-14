@@ -172,11 +172,14 @@
      * mando más alto. En una coordinación sin coordinador se toma a quien tenga
      * el nivel más alto, si es uno solo. Si no hay nadie: vacante.
      */
-    function elegirTitular(nodo, fijos) {
+    function elegirTitular(nodo, fijos, todas) {
         const fijo = fijos && fijos.get ? fijos.get(nodo.clave) : null;
         if (fijo) {
             const p = nodo.personas.find(x => x.num && x.num === fijo);
             if (p) return { persona: p, fijo: true, encargado: !esJefe(p.puesto, nodo.nivel) || /\bencargad/.test(C.normalize(p.puesto)) };
+            // A cargo de esta área sin dejar la suya (p. ej. un subdirector que también lleva una gerencia).
+            const otra = todas && todas.get ? todas.get(fijo) : null;
+            if (otra) return { persona: otra, fijo: true, deOtraArea: true, encargado: !esJefe(otra.puesto, nodo.nivel) || /\bencargad/.test(C.normalize(otra.puesto)) };
         }
         const jefes = nodo.personas.filter(p => esJefe(p.puesto, nodo.nivel)).sort(porRango);
         if (jefes.length) return { persona: jefes[0], fijo: false, encargado: /\bencargad/.test(C.normalize(jefes[0].puesto)) };
@@ -578,7 +581,10 @@
             if (aj.sinLinea) n.sinLinea = true;
         });
         m.parecidas = buscarParecidas(m, areas.distintas);
-        m.nodos.forEach(n => { n.personas.sort(porRango); n.titular = elegirTitular(n, o.titulares); });
+        const porNum = new Map(m.personas.filter(p => p.num).map(p => [p.num, p]));
+        m.nodos.forEach(n => { n.personas.sort(porRango); n.titular = elegirTitular(n, o.titulares, porNum); });
+        // Lo que lleva además de su área, para decirlo en su ficha del organigrama.
+        m.nodos.forEach(n => { const t = n.titular; if (t && t.deOtraArea) (t.persona.tambien = t.persona.tambien || []).push(n); });
         m.sinArea.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
         return m;
     }
@@ -723,7 +729,9 @@
             acciones.push('<button type="button" data-acc="colocar" data-num="' + esc(p.num) + '" title="Cambiarlo de área: después toca el área en el organigrama"><i class="fas fa-right-left"></i></button>');
         }
         if (o.verFicha) acciones.push('<button type="button" data-acc="ficha" data-num="' + esc(p.num) + '" title="Ver su ficha"><i class="fas fa-id-card"></i></button>');
-        const tag = p.origen === 'comision' ? '<span class="og-tag" title="Ubicado por su comisión">comisión</span>' : '';
+        const tag = (p.origen === 'comision' ? '<span class="og-tag" title="Ubicado por su comisión">comisión</span>' : '')
+            + (titular && titular.deOtraArea ? '<span class="og-tag og-tag-tambien" title="Está en otra área y también tiene ésta a su cargo">también a cargo</span>' : '')
+            + (p.tambien && p.tambien.length && !(titular && titular.deOtraArea) ? '<span class="og-tag og-tag-tambien" title="' + esc('También a cargo de: ' + p.tambien.map(x => x.nombre).join(', ')) + '">+' + p.tambien.length + ' a cargo</span>' : '');
         return '<div class="og-chip"' + (o.editable ? ' draggable="true"' : '') + ' data-num="' + esc(p.num) + '">'
             + '<span class="og-chip-foto">' + avatar(p, o, true) + '</span>'
             + '<span class="og-chip-txt"><b>' + esc(p.nombre) + '</b><small>' + esc(p.puesto || 'Sin puesto capturado') + '</small></span>'
@@ -777,9 +785,9 @@
                 + '<section><h6>Cargos del área (' + (n.personas.length + n.vacantes.length) + ')</h6>' + tablaCargos(n.personas, n.vacantes) + '</section>';
         } else {
             const p = t && t.persona;
-            html += '<section class="og-drop" data-clave="' + esc(n.clave) + '"><h6>Titular' + (t && t.fijo ? ' <small>fijado a mano</small>' : t && t.deducido ? ' <small>por ser el nivel más alto</small>' : '') + '</h6>'
-                + (p ? chip(p, n, o, t) : '<p class="og-vacio">' + (n.vacantes.length ? 'Plaza vacante.' : 'Sin titular.')
-                    + (o.editable && o.titularesOk ? ' Arrastra aquí a quien la encabeza y elige «Como titular».' : '') + '</p>')
+            html += '<section class="og-drop" data-clave="' + esc(n.clave) + '"><h6>Titular' + (t && t.deOtraArea ? ' <small>también a cargo de otra área</small>' : t && t.fijo ? ' <small>fijado a mano</small>' : t && t.deducido ? ' <small>por ser el nivel más alto</small>' : '') + '</h6>'
+                + (p ? chip(p, n, o, t) + (t.deOtraArea ? '<p class="og-ayuda">Su área es <b>' + esc(abreviar((m.nodos.get(p.clave) || {}).nombre || 'otra')) + '</b>; ahí sigue contando. Aquí aparece como titular.</p>' : '') : '<p class="og-vacio">' + (n.vacantes.length ? 'Plaza vacante.' : 'Sin titular.')
+                    + (o.editable && o.titularesOk ? ' Arrastra aquí a quien la encabeza y elige «Como titular», o «Sólo a cargo» si también lleva otra área.' : '') + '</p>')
                 + '</section>';
             const resto = n.personas.filter(x => x !== p);
             if (o.editable) {
@@ -1030,6 +1038,12 @@ ul.og-suelta>li{padding-top:0}
 .og-chip-txt{flex:1;min-width:0;line-height:1.2}
 .og-chip-txt b{display:block;font-size:.8rem;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .og-chip-txt small{display:block;font-size:.7rem;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.og-presencia{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.12);border-radius:999px;padding:3px 8px 3px 10px;color:#dbe7ff;font-size:.8rem}
+.og-presencia[hidden]{display:none}
+.og-pres-av{width:24px;height:24px;border-radius:50%;background:#f0cf8a;color:#3b2a05;font-size:.62rem;font-weight:800;display:inline-flex;align-items:center;justify-content:center;border:2px solid #0d2152;margin-left:-4px}
+.og-pres-mas{font-size:.72rem;font-weight:700;margin-left:2px}
+.og-p-junto{display:flex;gap:8px;align-items:flex-start;margin:.6rem 1rem 0;padding:.5rem .7rem;border-radius:.6rem;background:#eef4ff;color:#1e3a8a;font-size:.76rem}
+.og-tag-tambien{color:#1e40af!important;background:#eef4ff!important;border-color:#bfd3f6!important}
 .og-tag{flex:none;font-size:.62rem;font-weight:800;color:#0f766e;background:#e6f6f3;border:1px solid #b5e3da;border-radius:999px;padding:.05rem .4rem}
 .og-chip-acc{display:flex;gap:2px;flex:none}
 .og-chip-acc button{border:0;background:#f1f5f9;color:#475569;width:1.75rem;height:1.75rem;border-radius:.45rem;font-size:.72rem}
@@ -1195,6 +1209,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         el.innerHTML = '<div class="modal-dialog modal-fullscreen"><div class="modal-content">'
             + '<div class="og-barra">'
             + '<div class="og-titulo"><i class="fas fa-sitemap" aria-hidden="true"></i><div><h5 id="colabOrgTitulo">Organigrama</h5><small id="og-resumen">Cargando…</small></div></div>'
+            + '<div class="og-presencia" id="og-presencia" hidden aria-live="polite"></div>'
             + '<div class="og-modos" role="group" aria-label="Qué mostrar"><button type="button" data-modo="personas" class="on" aria-pressed="true">Personas</button><button type="button" data-modo="cargos" aria-pressed="false">Solo cargos</button></div>'
             + '<div class="og-buscar"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="og-buscar" placeholder="Buscar persona, puesto o área…" autocomplete="off" aria-label="Buscar en el organigrama"><div class="og-res" id="og-res" hidden></div></div>'
             + '<div class="og-zoom" aria-label="Acercar o alejar"><button type="button" data-zoom="-" title="Alejar">−</button><span id="og-zoom-v">100%</span><button type="button" data-zoom="+" title="Acercar">+</button><button type="button" data-zoom="todo" title="Ver todo el organigrama"><i class="fas fa-expand" aria-hidden="true"></i></button></div>'
@@ -1244,8 +1259,32 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         } catch (_) { return {}; }
     }
 
-    function guardarColores(c) {
-        try { root.localStorage.setItem(LLAVE_COLORES, JSON.stringify(c)); } catch (_) { /* sin espacio: sólo por esta vez */ }
+    /** Los colores van en la base para que todos vean el organigrama igual (renglón especial
+        de colab_organigrama_areas). En el navegador sólo queda una copia, por si la base no está. */
+    const CLAVE_COLORES = '__colores__';
+    function limpiarColores(c) {
+        const o = {};
+        GRUPOS_COLOR.forEach(g => { if (/^#[0-9a-f]{6}$/i.test((c && c[g.k]) || '')) o[g.k] = c[g.k].toLowerCase(); });
+        if (c && c.grisLibres === true) o.grisLibres = true;
+        return o;
+    }
+    /** Los que valen: los de la base; si no hay, los de este navegador. */
+    function coloresVigentes() {
+        const fila = (st.areasFilas || []).find(f => f.clave === CLAVE_COLORES && f.accion === 'ajuste');
+        return fila ? limpiarColores(fila.ruta) : leerColores();
+    }
+    async function guardarColores(c) {
+        try { root.localStorage.setItem(LLAVE_COLORES, JSON.stringify(c)); } catch (_) { /* sin espacio */ }
+        if (!st.areasOk || !(st.ctx && st.ctx.puedeEditar)) return true;
+        const fila = { clave: CLAVE_COLORES, accion: 'ajuste', ruta: Object.assign({}, c) };
+        try {
+            await guardarArea({ fila });
+            st.areasFilas = st.areasFilas.filter(f => !(f.clave === CLAVE_COLORES && f.accion === 'ajuste')).concat(fila);
+            return true;
+        } catch (err) {
+            aviso('Los colores no se guardaron para todos: ' + mensaje(err), true);
+            return false;
+        }
     }
 
     /** El mismo color, más oscuro (para el degradado de la franja). */
@@ -1280,8 +1319,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
 
     function dialogoColores() {
         const caja = $('og-dialogo');
-        const antes = leerColores();
+        const antes = coloresVigentes();
         const c = Object.assign({}, antes);
+        const paraTodos = st.areasOk && st.ctx && st.ctx.puedeEditar;
         const pintarFila = g => {
             const v = c[g.k] || COLOR_DE_SIEMPRE;
             return '<div class="og-col-fila" data-k="' + g.k + '"><div class="og-col-nom"><b>' + esc(g.t) + '</b>'
@@ -1294,7 +1334,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             ponerColores(c);
         };
         caja.innerHTML = '<div class="og-dlg" role="dialog" aria-modal="true" style="width:min(560px,100%)"><h6>Colores de las tarjetas</h6>'
-            + '<p class="og-dlg-de">Se ven al momento en el organigrama. Quedan guardados en este navegador.</p>'
+            + '<p class="og-dlg-de">Se ven al momento. ' + (paraTodos ? 'Al darle <b>Listo</b> quedan para <b>todos</b> los que ven el organigrama, en cualquier equipo.'
+                : 'Quedan sólo en este navegador (para todos los cambia un editor de Colaboradores).') + '</p>'
             + '<div id="og-col-filas"></div>'
             + '<label class="og-dlg-chk"><input type="checkbox" id="og-col-gris"' + (c.grisLibres ? ' checked' : '') + '> Resaltar en gris las áreas capturadas fuera del catálogo (siempre llevan borde punteado)</label>'
             + '<div class="og-dlg-bot"><button type="button" class="og-b-sec" data-r="siempre">Los de siempre</button>'
@@ -1302,7 +1343,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         caja.hidden = false;
         pintar();
         const cerrar = ok => {
-            if (ok) guardarColores(c); else ponerColores(antes);
+            if (ok) guardarColores(c).then(bien => { if (bien && paraTodos) aviso('Listo: colores guardados para todos.'); });
+            else ponerColores(antes);
             caja.hidden = true; caja.innerHTML = ''; caja.onclick = null; caja.onkeydown = null; caja.oninput = null;
         };
         caja.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(false); } };
@@ -1519,6 +1561,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             }
         }
         pintarPanel();
+        anunciarme();
+        pintarAvisoMismaArea();
     }
 
     function medirLienzo() {
@@ -1673,7 +1717,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         try {
             const sb = await st.ctx.cliente();
             if (!sb) return;
-            const { data, error } = await sb.from(TABLA_AREAS).select('clave,accion,ruta,origen,unir').limit(5000);
+            const { data, error } = await sb.from(TABLA_AREAS).select('clave,accion,ruta,origen,unir,actualizado_en').limit(5000);
             if (error) return;
             st.areasFilas = (data || []).filter(f => f && f.clave && f.accion);
             st.areasOk = true;
@@ -1701,6 +1745,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const lienzo = $('og-lienzo');
         if (lienzo && !st.modelo) lienzo.innerHTML = '<div class="og-carga"><div class="spinner-border text-primary" role="status"></div><div class="mt-2">Armando el organigrama…</div></div>';
         const [filas] = await Promise.all([st.ctx.cargar(Boolean(forzar)), cargarTitulares(), cargarAreas()]);
+        ponerColores(coloresVigentes());
         st.filas = filas || [];
         reconstruir();
     }
@@ -1812,15 +1857,46 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const extras = cambiosParaIncluir(p, st.ctx.get, st.ctx.policy).filter(c => st.ctx.columna(c.campo));
         const botones = [{ txt: 'Cancelar', valor: null }];
         if (!mismo) botones.push({ txt: 'Como integrante', clase: 'og-b-pri', valor: 'integrante' });
+        if (st.titularesOk && !mismo && origen && !p.oculto) botones.push({ txt: 'Sólo a cargo (no cambia de área)', clase: 'og-b-sec2', valor: 'tambien' });
         if (st.titularesOk && !yaTitular) botones.push({ txt: 'Como titular', clase: 'og-b-ok', valor: 'titular' });
         const html = '<h6>' + (mismo ? '¿Hacerlo titular?' : (p.oculto || !origen ? '¿Agregar a esta área?' : '¿Cambiar de área?')) + '</h6>'
             + '<p><b>' + esc(p.nombre) + '</b>' + (p.puesto ? ' · ' + esc(p.puesto) : '') + '</p>'
             + (mismo ? '' : '<p class="og-dlg-de">Hoy: ' + esc(dondeEsta(p)) + '</p>')
             + '<p class="og-dlg-de">' + (mismo ? 'Área: ' : 'Pasa a: ') + '<b>' + esc(rutaTexto(destino)) + '</b></p>'
             + extras.map(c => '<p class="og-dlg-de">' + esc(c.texto) + '</p>').join('')
-            + (!mismo ? '<p class="og-dlg-de">Se actualiza su comisión en la ficha y queda en su historial.</p>' : '');
+            + (!mismo ? '<p class="og-dlg-de">Como integrante o titular, se actualiza su comisión en la ficha y queda en su historial. '
+                + (st.titularesOk && origen && !p.oculto ? '<b>Sólo a cargo</b>: se queda en su área y además encabeza ésta (p. ej. un subdirector que también lleva una gerencia).' : '') + '</p>' : '');
         const r = await dialogo(html, botones);
-        if (r) await ejecutar(p, destino, r === 'titular');
+        if (!r) return;
+        // ¿Sigue como lo vi? (alguien más pudo moverla o cambiar el titular mientras tanto)
+        if (r !== 'tambien' && !mismo && !(await personaVigente(p))) return;
+        if ((r === 'titular' || r === 'tambien') && !(await titularVigente(clave))) return;
+        const p2 = personaPorNum(p.num) || p;
+        const d2 = st.modelo.nodos.get(clave) || destino;
+        if (r === 'tambien') { await ponerTambienACargo(p2, d2); return; }
+        await ejecutar(p2, d2, r === 'titular');
+    }
+
+    /** La persona encabeza también esta área, sin cambiarla de la suya. */
+    async function ponerTambienACargo(p, destino) {
+        if (!st.titularesOk || !p || !p.num) return;
+        const antes = new Map(st.titulares);
+        st.titulares.set(destino.clave, p.num);
+        reconstruir();
+        seleccionar(destino.clave, true);
+        aviso('Guardando…', false, true);
+        st.cola = st.cola.then(async () => {
+            try {
+                await guardarTitular(destino.clave, p.num);
+                try { await st.ctx.historial(p.num, [{ campo: 'titular_organigrama', valor_anterior: null, valor_nuevo: destino.nombre + ' (también a cargo)' }]); } catch (_) { /* ya quedó */ }
+                aviso('Listo: ' + p.nombre + ' también está a cargo de ' + abreviar(destino.nombre) + '.');
+            } catch (err) {
+                st.titulares = antes;
+                reconstruir();
+                aviso('No se guardó: ' + mensaje(err), true);
+            }
+        });
+        return st.cola;
     }
 
     /* Colocar: elegir a alguien y después tocar su área en el organigrama. */
@@ -1897,6 +1973,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const ok = await dialogo('<h6>¿Quitar como titular?</h6><p><b>' + esc(p.nombre) + '</b> sigue en ' + esc(abreviar(n.nombre))
             + ', pero el titular volverá a tomarse del puesto.</p>', [{ txt: 'Cancelar', valor: null }, { txt: 'Quitar', clase: 'og-b-pri', valor: 'ok' }]);
         if (ok !== 'ok') return;
+        if (!(await titularVigente(clave))) return;
         const antes = new Map(st.titulares);
         st.titulares.delete(clave);
         reconstruir();
@@ -1912,6 +1989,226 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 aviso('No se guardó: ' + mensaje(err), true);
             }
         });
+    }
+
+    /* ======================= Tiempo real y cambios encimados =======================
+       Mientras el organigrama está abierto, un canal de Supabase avisa de lo que cambian
+       los demás (áreas, titulares y la ficha de las personas) y se redibuja solo, sin
+       mover la vista. Además se ve quién más lo tiene abierto y en qué área anda.
+       Antes de guardar, se revisa que lo que se va a cambiar siga como uno lo vio: si
+       alguien más lo cambió mientras tanto, se enseña lo nuevo y se pregunta (personas)
+       o se pide volver a intentarlo (áreas). Así nadie pisa el cambio de otro sin verlo.
+       Requiere las tablas en la publicación de Realtime (db/colab_organigrama.sql). */
+
+    const TABLA_PERSONAS = 'agenda_2026';
+    const rt = { canal: null, cliente: null, yo: null, otros: [], timer: null, pend: null };
+    const pendVacio = () => ({ areas: false, titulares: false, filas: new Map(), todo: false });
+
+    function miNombre() {
+        try { return (root.sessionStorage && (root.sessionStorage.getItem('user_fullname') || root.sessionStorage.getItem('currentUser'))) || 'Alguien'; } catch (_) { return 'Alguien'; }
+    }
+
+    async function conectarTiempoReal() {
+        let c = null;
+        try { c = await st.ctx.cliente(); } catch (_) { c = null; }
+        if (rt.canal && rt.cliente === c) return;
+        if (rt.canal) desconectarTiempoReal();          // otra sesión u otro cliente: canal nuevo
+        if (!c || typeof c.channel !== 'function') return;
+        rt.pend = pendVacio();
+        rt.yo = { id: 'og-' + Math.random().toString(36).slice(2, 10), nombre: miNombre() };
+        const ch = c.channel('colab-organigrama', { config: { presence: { key: rt.yo.id } } });
+        const avisar = (tipo, payload) => remoto(tipo, payload);
+        ch.on('postgres_changes', { event: '*', schema: 'public', table: TABLA_AREAS }, p => avisar('areas', p))
+            .on('postgres_changes', { event: '*', schema: 'public', table: TABLA_TITULARES }, p => avisar('titulares', p))
+            .on('postgres_changes', { event: '*', schema: 'public', table: TABLA_PERSONAS }, p => avisar('fila', p))
+            .on('presence', { event: 'sync' }, () => { rt.otros = leerPresencia(ch); pintarPresencia(); });
+        ch.subscribe(estado => { if (estado === 'SUBSCRIBED') anunciarme(); });
+        rt.canal = ch;
+        rt.cliente = c;
+    }
+
+    function desconectarTiempoReal() {
+        clearTimeout(rt.timer);
+        if (rt.canal && rt.cliente) { try { rt.cliente.removeChannel(rt.canal); } catch (_) { /* nada */ } }
+        rt.canal = null;
+        rt.otros = [];
+        pintarPresencia();
+    }
+
+    /** Le dice a los demás que estoy aquí y qué área tengo abierta. */
+    function anunciarme() {
+        if (!rt.canal || typeof rt.canal.track !== 'function' || !rt.yo) return;
+        const n = st.sel && st.modelo && st.modelo.nodos.get(st.sel);
+        try { rt.canal.track({ nombre: rt.yo.nombre, sel: st.sel || null, area: n ? n.nombre : null }); } catch (_) { /* nada */ }
+    }
+
+    function leerPresencia(ch) {
+        let estado = {};
+        try { estado = ch.presenceState ? ch.presenceState() : {}; } catch (_) { estado = {}; }
+        const otros = [];
+        Object.keys(estado).forEach(k => {
+            if (rt.yo && k === rt.yo.id) return;
+            const ult = (estado[k] || [])[estado[k].length - 1];
+            if (ult) otros.push({ id: k, nombre: ult.nombre || 'Alguien', sel: ult.sel || null, area: ult.area || null });
+        });
+        return otros;
+    }
+
+    function pintarPresencia() {
+        const box = $('og-presencia');
+        if (box) {
+            const o = rt.otros;
+            box.hidden = !o.length;
+            box.innerHTML = o.length
+                ? '<i class="fas fa-user-group" aria-hidden="true"></i>' + o.slice(0, 3).map(x => '<span class="og-pres-av" title="' + esc(x.nombre + (x.area ? ' · en ' + x.area : '')) + '">' + esc(iniciales(x.nombre)) + '</span>').join('')
+                    + (o.length > 3 ? '<span class="og-pres-mas">+' + (o.length - 3) + '</span>' : '')
+                : '';
+            box.title = o.length ? 'También lo tienen abierto: ' + o.map(x => x.nombre + (x.area ? ' (en ' + x.area + ')' : '')).join(', ') : '';
+        }
+        pintarAvisoMismaArea();
+    }
+
+    /** Si otra persona tiene abierta la misma área, se avisa en el panel. */
+    function pintarAvisoMismaArea() {
+        const panel = $('og-panel');
+        if (!panel) return;
+        const viejo = panel.querySelector('.og-p-junto');
+        if (viejo) viejo.remove();
+        if (!st.sel || panel.hidden) return;
+        const ahi = rt.otros.filter(x => x.sel === st.sel);
+        if (!ahi.length) return;
+        const cab = panel.querySelector('.og-p-cab');
+        if (cab) cab.insertAdjacentHTML('afterend', '<div class="og-p-junto"><i class="fas fa-user-pen" aria-hidden="true"></i><span><b>'
+            + esc(ahi.map(x => x.nombre).join(', ')) + '</b> también ' + (ahi.length === 1 ? 'tiene' : 'tienen') + ' abierta esta área. Lo que cambie se verá aquí al momento.</span></div>');
+    }
+
+    /** Llegó un cambio de la base: se junta lo que llegue en medio segundo y se aplica. */
+    function remoto(tipo, payload) {
+        if (!rt.pend) rt.pend = pendVacio();
+        if (tipo === 'areas') rt.pend.areas = true;
+        else if (tipo === 'titulares') rt.pend.titulares = true;
+        else if (tipo === 'fila') {
+            const ev = payload && payload.eventType;
+            const fila = payload && payload.new;
+            const num = fila && limpiar(st.ctx.get(fila, 'num'));
+            if (ev === 'UPDATE' && num) rt.pend.filas.set(num, fila);
+            else rt.pend.todo = true;            // alta o baja de una persona: se vuelve a leer todo
+        }
+        clearTimeout(rt.timer);
+        rt.timer = setTimeout(aplicarRemoto, 500);
+    }
+
+    async function aplicarRemoto() {
+        const p = rt.pend || pendVacio();
+        rt.pend = pendVacio();
+        // Primero termina lo que uno mismo está guardando: si no, se vería un instante lo de antes.
+        try { await st.cola; } catch (_) { /* nada */ }
+        if (!st.modelo || !$('og-lienzo')) return;
+        const antes = JSON.stringify([st.areasFilas.map(f => [f.clave, f.accion, f.ruta, f.unir]), [...st.titulares]]);
+        if (p.todo) {
+            try { st.filas = (await st.ctx.cargar(true)) || st.filas; } catch (_) { /* se queda lo que había */ }
+        }
+        const tareas = [];
+        if (p.areas) tareas.push(cargarAreas());
+        if (p.titulares) tareas.push(cargarTitulares());
+        await Promise.all(tareas);
+        let cambioFilas = p.todo;
+        p.filas.forEach((fila, num) => {
+            const i = st.filas.findIndex(r => limpiar(st.ctx.get(r, 'num')) === num);
+            if (i < 0) { st.filas.push(fila); cambioFilas = true; return; }
+            if (JSON.stringify(st.filas[i]) !== JSON.stringify(Object.assign({}, st.filas[i], fila))) { st.filas[i] = Object.assign({}, st.filas[i], fila); cambioFilas = true; }
+        });
+        const despues = JSON.stringify([st.areasFilas.map(f => [f.clave, f.accion, f.ruta, f.unir]), [...st.titulares]]);
+        if (!cambioFilas && antes === despues) return;      // era el eco de un cambio propio
+        if (p.areas) ponerColores(coloresVigentes());
+        reconstruir();
+        if (st.sel) seleccionar(st.sel, false);
+        aviso('Se actualizó con un cambio de otra persona.');
+    }
+
+    /* ── Antes de guardar: ¿sigue como lo vi? ─────────────────────────────── */
+    const CAMPOS_UBICACION = ['comisionado', 'direccion', 'subdireccion', 'gerencia', 'coordinacion',
+        'direccion_comisionado', 'subdireccion_comisionado', 'gerencia_comisionado', 'coordinacion_comisionado', 'pertenece_direccion', 'estatus'];
+
+    /**
+     * Lee de la base la ficha de la persona. Si alguien la cambió mientras tanto, se
+     * actualiza en pantalla y se pregunta si de todos modos se aplica el cambio.
+     * true = seguir.
+     */
+    async function personaVigente(p) {
+        if (!p || !p.num) return true;
+        let fresca = null;
+        try {
+            const c = await st.ctx.cliente();
+            const colNum = st.ctx.columna('num');
+            if (!c || !colNum) return true;
+            const { data, error } = await c.from(TABLA_PERSONAS).select('*').eq(colNum, p.num).limit(1);
+            if (error || !data || !data[0]) return true;      // sin poder revisar, no se detiene a nadie
+            fresca = data[0];
+        } catch (_) { return true; }
+        const i = st.filas.findIndex(r => limpiar(st.ctx.get(r, 'num')) === p.num);
+        if (i < 0) return true;
+        const local = st.filas[i];
+        const distinto = CAMPOS_UBICACION.some(k => {
+            const col = st.ctx.columna(k);
+            return col && String(local[col] == null ? '' : local[col]).trim() !== String(fresca[col] == null ? '' : fresca[col]).trim();
+        });
+        if (!distinto) return true;
+        st.filas[i] = Object.assign({}, local, fresca);
+        const sel = st.sel;
+        reconstruir();
+        if (sel) seleccionar(sel, false);
+        const ahora = personaPorNum(p.num);
+        const r = await dialogo('<h6>Alguien más acaba de cambiar a esta persona</h6><p><b>' + esc(p.nombre) + '</b></p>'
+            + '<p class="og-dlg-de">Mientras lo veías, la movieron. Ahora está en: <b>' + esc(ahora ? dondeEsta(ahora) : 'otra área') + '</b>.</p>'
+            + '<p class="og-dlg-de">¿Aplicar tu cambio de todos modos?</p>',
+            [{ txt: 'No, dejarlo así', valor: null }, { txt: 'Sí, aplicar el mío', clase: 'og-b-pri', valor: 'si' }]);
+        return r === 'si';
+    }
+
+    /** ¿Las reglas de área que se van a tocar siguen como las cargué? Si no, se recargan. */
+    async function reglasVigentes(ops) {
+        const claves = [...new Set(ops.map(o => o.fila.clave))];
+        if (!claves.length) return true;
+        let data;
+        try {
+            const c = await st.ctx.cliente();
+            const r = await c.from(TABLA_AREAS).select('clave,accion,actualizado_en').in('clave', claves);
+            if (r.error || !Array.isArray(r.data)) return true;
+            data = r.data;
+        } catch (_) { return true; }
+        const enBase = new Map(data.map(f => [f.clave + '##' + f.accion, String(f.actualizado_en || '')]));
+        const mias = new Map(st.areasFilas.map(f => [f.clave + '##' + f.accion, String(f.actualizado_en || '')]));
+        const choca = ops.some(o => {
+            const k = o.fila.clave + '##' + o.fila.accion;
+            const b = enBase.has(k) ? enBase.get(k) : null;
+            const m = mias.has(k) ? mias.get(k) : null;
+            if (b === null && m === null) return false;                 // no existe en ningún lado
+            if (b === null || m === null) return true;                  // alguien la creó o la borró
+            return Boolean(b && m && b !== m);                          // alguien la cambió
+        });
+        if (!choca) return true;
+        await cargarAreas();
+        reconstruir();
+        aviso('Otra persona acaba de cambiar esta misma área. Ya ves lo último: revísalo y vuelve a intentarlo.', true);
+        return false;
+    }
+
+    /** ¿El titular del área sigue siendo el que vi? */
+    async function titularVigente(clave) {
+        let actual = null;
+        try {
+            const c = await st.ctx.cliente();
+            const r = await c.from(TABLA_TITULARES).select('area,num_empleado').eq('area', clave).limit(1);
+            if (r.error || !Array.isArray(r.data)) return true;
+            actual = r.data[0] ? String(r.data[0].num_empleado || '').trim() : null;
+        } catch (_) { return true; }
+        const mio = st.titulares.has(clave) ? st.titulares.get(clave) : null;
+        if (actual === mio) return true;
+        await cargarTitulares();
+        reconstruir();
+        aviso('Otra persona acaba de cambiar el titular de esta área. Ya ves lo último: vuelve a intentarlo.', true);
+        return false;
     }
 
     /* ---------- Acomodar áreas: depender, unir, agregar y quitar ---------- */
@@ -1931,9 +2228,10 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const f = op.fila;
         const r = op.borrar
             ? await sb.from(TABLA_AREAS).delete().eq('clave', f.clave).eq('accion', f.accion).select('clave')
-            : await sb.from(TABLA_AREAS).upsert({ clave: f.clave, accion: f.accion, ruta: f.ruta || null, origen: f.origen || null, unir: Boolean(f.unir) }, { onConflict: 'clave,accion' }).select('clave');
+            : await sb.from(TABLA_AREAS).upsert({ clave: f.clave, accion: f.accion, ruta: f.ruta || null, origen: f.origen || null, unir: Boolean(f.unir) }, { onConflict: 'clave,accion' }).select('clave,actualizado_en');
         if (r.error) throw r.error;
         if (!r.data || !r.data.length) throw new Error('La base no guardó el cambio: revisa tu permiso de edición en Colaboradores.');
+        if (!op.borrar && r.data[0].actualizado_en) f.actualizado_en = r.data[0].actualizado_en;
     }
 
     /**
@@ -1941,7 +2239,11 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
      * se vuelve a leer lo que de verdad quedó en la base. ops: [{ fila, borrar }].
      * irA: el área que queda seleccionada. Al terminar ofrece «Deshacer».
      */
-    function cambiarAreas(ops, listo, irA, sinDeshacer) {
+    async function cambiarAreas(ops, listo, irA, sinDeshacer) {
+        if (!(await reglasVigentes(ops))) return st.cola;
+        return cambiarAreasYa(ops, listo, irA, sinDeshacer);
+    }
+    function cambiarAreasYa(ops, listo, irA, sinDeshacer) {
         const antes = new Map(st.areasFilas.map(f => [llaveFila(f), f]));
         // Borrar lo que no existe no es un cambio (y la base lo tomaría por error).
         const hacer = ops.filter(op => !op.borrar || antes.has(llaveFila(op.fila)));
@@ -2134,12 +2436,12 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         caja.hidden = false;
         const cerrar = () => { caja.hidden = true; caja.innerHTML = ''; caja.onclick = null; caja.onkeydown = null; };
         caja.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
-        caja.onclick = e => {
+        caja.onclick = async e => {
             if (e.target === caja || e.target.closest('[data-cerrar]')) { cerrar(); return; }
             const b = e.target.closest('button[data-clave]');
             if (!b) return;
             cerrar();
-            regresarTarjeta(b.dataset.clave);
+            await regresarTarjeta(b.dataset.clave);
             if (st.modelo.borradas.length) dialogoBorradas();
         };
         caja.querySelector('[data-cerrar]').focus();
@@ -2316,8 +2618,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             else if (b.dataset.r === 'acomodar') acomodarParecida(par.a, par.b);
             else if (b.dataset.r === 'borrar') borrarTarjeta(par[b.dataset.cual].clave);
             else {
-                marcarDistintas(par.a.clave, par.b.clave);
-                if (st.modelo.parecidas.length) dialogoParecidas();
+                Promise.resolve(marcarDistintas(par.a.clave, par.b.clave)).then(() => { if (st.modelo.parecidas.length) dialogoParecidas(); });
             }
         };
         caja.querySelector('[data-cerrar]').focus();
@@ -2902,7 +3203,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (!st.ajustado && st.modelo) { st.ajustado = true; vistaInicial(false); }
             mostrarPista();
         });
-        el.addEventListener('hidden.bs.modal', () => { terminarColocar(); bajar(); quitarVista(); });
+        el.addEventListener('hidden.bs.modal', () => { terminarColocar(); bajar(); quitarVista(); desconectarTiempoReal(); });
     }
 
     const NOTA_ARRASTRE = 'Suéltala sobre otra área: depender o unir';
@@ -2935,6 +3236,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         if (bs) bs.Modal.getOrCreateInstance(el).show();
         try {
             await recargar(false);
+            conectarTiempoReal();
             if (!st.ajustado && (el.classList.contains('show') || !bs)) { st.ajustado = true; vistaInicial(false); }
         } catch (err) {
             const l = $('og-lienzo');

@@ -502,27 +502,62 @@ describe('áreas acomodadas a mano', () => {
     /* Base de mentiras: guarda las reglas como lo haría Supabase. */
     function base(falla) {
         const areas = new Map();
+        const titulares = new Map();
+        const personas = new Map();          // la ficha «fresca» de cada quien, si se quiere simular otro cambio
+        let reloj = 0;
+        const canal = { avisos: [], presencia: {}, quitado: false };
         const tabla = nombre => {
             const q = { f: [] };
             const fin = () => {
+                if (nombre === 'agenda_2026') {
+                    const num = (q.f.find(([c]) => c === 'num') || [])[1];
+                    return { data: personas.has(num) ? [personas.get(num)] : [], error: null };
+                }
+                if (nombre === org.TABLA_TITULARES) {
+                    if (q.op === 'upsert') { titulares.set(q.fila.area, q.fila.num_empleado); return { data: [{ area: q.fila.area }], error: null }; }
+                    if (q.op === 'delete') { const k = (q.f.find(([c]) => c === 'area') || [])[1]; titulares.delete(k); return { data: [{ area: k }], error: null }; }
+                    return { data: [...titulares].map(([area, num_empleado]) => ({ area, num_empleado })), error: null };
+                }
                 if (nombre !== org.TABLA_AREAS) return { data: [], error: null };
                 if (q.op && falla && falla()) return { data: null, error: { message: 'sin permiso' } };
-                if (q.op === 'upsert') { areas.set(q.fila.clave + '#' + q.fila.accion, q.fila); return { data: [{ clave: q.fila.clave }], error: null }; }
+                if (q.op === 'upsert') {
+                    const fila = Object.assign({}, q.fila, { actualizado_en: 't' + (++reloj) });
+                    areas.set(q.fila.clave + '#' + q.fila.accion, fila);
+                    return { data: [{ clave: q.fila.clave, actualizado_en: fila.actualizado_en }], error: null };
+                }
                 if (q.op === 'delete') {
                     const quita = [...areas].filter(([, r]) => q.f.every(([c, v]) => r[c] === v));
                     quita.forEach(([k]) => areas.delete(k));
                     return { data: quita.map(([, r]) => ({ clave: r.clave })), error: null };
                 }
-                return { data: [...areas.values()], error: null };
+                const lista = [...areas.values()].filter(r => (!q.en || q.en.includes(r.clave)) && q.f.every(([c, v]) => r[c] === v));
+                return { data: lista, error: null };
             };
             const api = {
                 select: () => api, limit: () => api, eq: (c, v) => { q.f.push([c, v]); return api; },
+                in: (c, v) => { q.en = v; return api; },
                 upsert: x => { q.op = 'upsert'; q.fila = x; return api; }, delete: () => { q.op = 'delete'; return api; },
                 then: (ok, no) => Promise.resolve().then(fin).then(ok, no),
             };
             return api;
         };
-        return { areas, cliente: async () => ({ from: tabla }) };
+        const cliente = {
+            from: tabla,
+            channel: () => {
+                const ch = {
+                    on: (tipo, filtro, cb) => { canal.avisos.push({ tipo, tabla: filtro.table, evento: filtro.event, cb }); return ch; },
+                    subscribe: cb => { cb && cb('SUBSCRIBED'); return ch; },
+                    track: x => { canal.yo = x; },
+                    presenceState: () => canal.presencia,
+                };
+                return ch;
+            },
+            removeChannel: () => { canal.quitado = true; },
+        };
+        /** Otra persona cambia algo: la base avisa por el canal. */
+        const otroCambio = (tablaNombre, payload) => canal.avisos.filter(a => a.tabla === tablaNombre).forEach(a => a.cb(payload || {}));
+        const presencia = estado => { canal.presencia = estado; canal.avisos.filter(a => a.tipo === 'presence').forEach(a => a.cb()); };
+        return { areas, titulares, personas, canal, otroCambio, presencia, tocar: (k, fila) => areas.set(k, Object.assign({}, fila, { actualizado_en: 't' + (++reloj) })), cliente: async () => cliente };
     }
     const espera = (ms) => new Promise(r => setTimeout(r, ms || 20));
     const tarjeta = k => Array.from(document.querySelectorAll('#og-lienzo .og-t')).find(t => t.dataset.clave === k);
@@ -906,6 +941,113 @@ describe('áreas acomodadas a mano', () => {
         // Las tarjetas siempre con su título completo (atributo bien cerrado).
         expect(document.querySelector('#og-lienzo .og-cargo').getAttribute('title')).toBeTruthy();
         expect(document.querySelector('#og-lienzo .og-cargo').outerHTML).not.toMatch(/title=""/);
+    });
+
+    test('los colores se guardan en la base para todos y se leen al abrir en otro equipo', async () => {
+        localStorage.removeItem('colab-organigrama-colores');
+        const b = base();
+        await abrir(gente(), b);
+        document.getElementById('og-colores').click();
+        expect(document.getElementById('og-dialogo').textContent).toContain('para todos');
+        document.querySelector('.og-col-fila[data-k="gerencia"] button[data-color="#0d2152"]').click();
+        boton('Listo').click();
+        await espera();
+        expect(b.areas.get('__colores__#ajuste').ruta).toEqual({ gerencia: '#0d2152' });
+        // Otro equipo: sin nada en su navegador, los toma de la base.
+        localStorage.removeItem('colab-organigrama-colores');
+        document.getElementById('colabOrgModal').style.removeProperty('--og-c-gerencia');
+        await abrir(gente(), b);
+        expect(document.getElementById('colabOrgModal').style.getPropertyValue('--og-c-gerencia')).toBe('#0d2152');
+    });
+
+    test('una persona puede estar a cargo de dos áreas: su subdirección y una gerencia, sin cambiarla de área', async () => {
+        const b = base();
+        const sub = fila({ subdireccion: SSC, nombre: 'Rosa Doble Cargo', puesto: 'Subdirector de Servicios Conexos', nivel: 'M33' });
+        const guardados = [];
+        await abrir(gente().concat(sub), b, { guardar: async (num, c) => { guardados.push(c); }, historial: async () => {} });
+        const kSSC = clave({ direccion: DO, subdireccion: SSC });
+        expect(tarjeta(kSSC).textContent).toContain('Rosa Doble Cargo');
+        // La llevo a la Gerencia de Carga como «Sólo a cargo».
+        puntero(tarjeta(kSSC), 'pointerdown', 10, 10);
+        tarjeta(kSSC).click();
+        document.querySelector('#og-panel [data-acc=colocar]').click();
+        tarjeta(kCarga).click();
+        boton('Sólo a cargo (no cambia de área)').click();
+        await espera();
+        expect(guardados).toEqual([]);                                   // su ficha no cambia
+        expect(b.titulares.get(kCarga)).toBe(sub.num);
+        expect(tarjeta(kSSC).textContent).toContain('Rosa Doble Cargo');  // sigue en su subdirección
+        expect(tarjeta(kCarga).textContent).toContain('Rosa Doble Cargo'); // y encabeza la gerencia
+        expect(tarjeta(kCarga).querySelector('.og-cargo').textContent).toMatch(/^Enc\. /);
+        expect(tarjeta(kCarga).querySelector('.og-cnt')).toBeNull();      // no cuenta como integrante
+        expect(document.getElementById('og-panel').textContent).toContain('también a cargo de otra área');
+    });
+
+    test('tiempo real: lo que cambia otra persona se ve solo, sin recargar', async () => {
+        const b = base();
+        await abrir(gente(), b);
+        expect(b.canal.avisos.map(a => a.tabla).filter(Boolean)).toEqual(expect.arrayContaining(['colab_organigrama_areas', 'colab_organigrama_titulares', 'agenda_2026']));
+        // Otra persona le cambia el cargo a la tarjeta de GSO.
+        b.tocar(kGSO + '#ajuste', { clave: kGSO, accion: 'ajuste', ruta: { cargo: 'Cargo que puso otra persona' } });
+        b.otroCambio('colab_organigrama_areas', { eventType: 'INSERT' });
+        await espera(700);
+        expect(tarjeta(kGSO).querySelector('.og-cargo').textContent).toBe('Cargo que puso otra persona');
+        expect(document.getElementById('og-toast').textContent).toContain('otra persona');
+        // Otra persona mueve a alguien de área (llega la ficha nueva).
+        const movida = gente()[3];
+        b.otroCambio('agenda_2026', { eventType: 'UPDATE', new: Object.assign({}, movida, { num: '1004-x' }) });
+        await espera(700);
+        expect(document.getElementById('og-resumen').textContent).toMatch(/personas/);
+    });
+
+    test('quién más lo tiene abierto, y si tiene la misma área, se avisa', async () => {
+        const b = base();
+        await abrir(gente(), b);
+        b.presencia({ otro: [{ nombre: 'Ana Prueba Uno', sel: kGSO, area: GSO }] });
+        const pres = document.getElementById('og-presencia');
+        expect(pres.hidden).toBe(false);
+        expect(pres.textContent).toContain('AP');
+        expect(pres.title).toContain('Ana Prueba Uno');
+        puntero(tarjeta(kGSO), 'pointerdown', 10, 10);
+        tarjeta(kGSO).click();
+        expect(document.querySelector('#og-panel .og-p-junto').textContent).toContain('Ana Prueba Uno también tiene abierta esta área');
+        expect(b.canal.yo).toEqual(expect.objectContaining({ sel: kGSO }));
+    });
+
+    test('si otra persona cambió la misma área mientras tanto, no se pisa: se enseña lo último', async () => {
+        const b = base();
+        await abrir(gente(), b);
+        // Mientras yo la veo, otra persona le pone un cargo (sin que me llegue el aviso todavía).
+        b.tocar(kGSO + '#ajuste', { clave: kGSO, accion: 'ajuste', ruta: { cargo: 'El de la otra persona' } });
+        puntero(tarjeta(kGSO), 'pointerdown', 10, 10);
+        tarjeta(kGSO).click();
+        acc('area-editar').click();
+        document.getElementById('og-et-cargo').value = 'El mío';
+        boton('Guardar').click();
+        await espera(60);
+        expect(b.areas.get(kGSO + '#ajuste').ruta.cargo).toBe('El de la otra persona');   // no se pisó
+        expect(document.getElementById('og-toast').textContent).toContain('Otra persona acaba de cambiar esta misma área');
+        expect(tarjeta(kGSO).querySelector('.og-cargo').textContent).toBe('El de la otra persona');
+    });
+
+    test('si otra persona movió a alguien mientras tanto, se dice dónde quedó y se pregunta', async () => {
+        const b = base();
+        const persona = fila({ gerencia: GSO, nombre: 'Lalo Movido' });
+        const guardados = [];
+        await abrir([persona], b, { guardar: async (num, c) => { guardados.push(c); }, historial: async () => {} });
+        // En la base ya está en Carga (lo movió otra persona).
+        b.personas.set(persona.num, Object.assign({}, persona, { comisionado: '1', gerencia_comisionado: CARGA, subdireccion_comisionado: SSC, direccion_comisionado: DO }));
+        tarjeta(kGSO).click();
+        document.querySelector('#og-panel [data-acc=colocar]').click();
+        tarjeta(kFauna).click();
+        boton('Como integrante').click();
+        await espera(60);
+        expect(document.getElementById('og-dialogo').textContent).toContain('Alguien más acaba de cambiar a esta persona');
+        expect(document.getElementById('og-dialogo').textContent).toContain(CARGA);
+        boton('No, dejarlo así').click();
+        await espera();
+        expect(guardados).toEqual([]);
+        expect(tarjeta(kCarga).querySelector('.og-cnt').textContent).toBe('1');
     });
 
     test('la tabla de áreas: la leen los de Colaboradores, la cambian los editores, nadie de fuera', () => {
