@@ -99,6 +99,13 @@ let rol = 'admin';
 let sesion = { user: { email: 'isaac.lopez@aifa.operaciones', user_metadata: {} } };
 let db;
 let sb;
+const nodo = (sd, titular) => ({ nivel: 'subdireccion', nombre: sd, capturado: sd, cargo: '', ruta: { direccion: 'Dirección de Operación', subdireccion: sd, gerencia: '', coordinacion: '' }, titular });
+const MAPA = [
+    nodo('Subdirección de Ingeniería', { num: '2060', nombre: 'Pablo Demo Ejemplo', puesto: 'Subdirector de Servicios Conexos', encargado: false, fijo: false }),
+    nodo('Subdirección de Servicios Conexos', { num: '3030', nombre: 'Rosa Mapa Real', puesto: 'Gerente de Carga', encargado: true, fijo: true }),
+    nodo('Subdirección de Seguridad de la Aviación', null),
+];
+let mapa = MAPA;
 
 beforeAll(async () => {
     document.body.innerHTML = `
@@ -129,7 +136,9 @@ beforeAll(async () => {
         ],
         agenda_2026: [{ 'No. Empleado': '1020', 'Nombre': 'Gonzalo Sandoval González', 'Puesto': 'Director de Operación', 'No. telefónico': '3338448450', 'Estatus': 'Activo' },
             { 'No. Empleado': '2040', 'Nombre': 'Irene Prueba Muestra', 'Puesto': 'Subdirector de Seguridad de la Aviación', 'No. telefónico': '5511112222', 'Estatus': 'Activo' },
-            { 'No. Empleado': '2041', 'Nombre': 'Hugo Ejemplo Demo', 'Puesto': 'Subdirector de Seguridad de la Aviación', 'No. telefónico': '5533334444', 'Estatus': 'Baja' }],
+            { 'No. Empleado': '2041', 'Nombre': 'Hugo Ejemplo Demo', 'Puesto': 'Subdirector de Seguridad de la Aviación', 'No. telefónico': '5533334444', 'Estatus': 'Baja' },
+            { 'No. Empleado': '2060', 'Nombre': 'Pablo Demo Ejemplo', 'Puesto': 'Subdirector de Servicios Conexos', 'No. telefónico': '5566667777', 'Estatus': 'Activo' },
+            { 'No. Empleado': '3030', 'Nombre': 'Rosa Mapa Real', 'Puesto': 'Gerente de Carga', 'No. telefónico': '5588889999', 'Estatus': 'Activo' }],
     };
     sb = fakeSupabase(db, { rol: () => rol, sesion: () => sesion });
     window.supabaseClient = sb;
@@ -141,6 +150,10 @@ beforeAll(async () => {
     });
     window.getDefaultAllowedSection = () => 'coord-auditoria';
     window.open = jest.fn(() => null);
+    // El mapa del organigrama (Colaboradores → Organigrama), lo real: Pablo, de puesto
+    // «Subdirector de Servicios Conexos», está comisionado en Ingeniería; Servicios
+    // Conexos la lleva Rosa como encargada; Seguridad de la Aviación no tiene titular.
+    window.colabTitularesDelMapa = jest.fn(async () => mapa);
     // jsdom no trae XLSX ni print; no se usan aquí.
     require('../js/seguimiento-core');
     new Function(leer('js/seguimiento.js'))();
@@ -161,7 +174,12 @@ async function nueva() { await entrar(); document.getElementById('seg-btn-nueva'
 async function elegirSd(v) { dr().querySelector('[data-dr="q-sd"][data-v="' + v + '"]').click(); await esperar(); }
 const borrador = () => window.__segEstado ? window.__segEstado().dr.t : null;
 
-test('al elegir la subdirección, su subdirector queda como primer responsable', async () => {
+// El mapa se guarda unos minutos: para volver a leerlo, se adelanta el reloj.
+let adelanto = 0;
+const ahoraReal = Date.now.bind(Date);
+const olvidarMapa = () => { adelanto += 10 * 60 * 1000; jest.spyOn(Date, 'now').mockImplementation(() => ahoraReal() + adelanto); };
+
+test('al elegir la subdirección, quien la encabeza en el organigrama queda como primer responsable', async () => {
     await nueva();
     await elegirSd('SI');
     const ti = document.getElementById('seg-dr-titulo');
@@ -170,21 +188,26 @@ test('al elegir la subdirección, su subdirector queda como primer responsable',
     dr().querySelector('[data-dr="crear"]').click();
     await esperar(12);
     const t = db.seguimiento_tareas.find(x => x.titulo === 'Tarea para Ingeniería');
-    // Por su cargo de usuario: la tarea queda al cargo, con quién lo ocupa y su cuenta.
-    expect(t).toMatchObject({ subdireccion: 'SI', responsable: 'Subdirector(a) de Ingeniería', responsable_nombre: 'Pablo Demo Ejemplo', responsable_email: 'pablo.demo@aifa.operaciones' });
+    // Su puesto dice Servicios Conexos, pero el mapa lo pone en Ingeniería: va con su cuenta y su cargo.
+    expect(t).toMatchObject({ subdireccion: 'SI', responsable: 'Subdirector(a) de Ingeniería', responsable_nombre: 'Pablo Demo Ejemplo',
+        responsable_num: '2060', responsable_email: 'pablo.demo@aifa.operaciones' });
     dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
 });
 
-test('sin cuenta, se reconoce por su puesto en Colaboradores (el activo, no el de baja); cambiar de área lo cambia', async () => {
+test('manda el mapa, no el puesto capturado; cambiar de área lo cambia y en la Dirección se quita', async () => {
     await nueva();
+    await elegirSd('SSC');
+    // El titular del mapa (encargada), no quien tiene «Subdirector de Servicios Conexos» de puesto.
+    expect(dr().textContent).toContain('Rosa Mapa Real');
+    expect(dr().textContent).toContain('Encargado(a) de la Subdirección de Servicios Conexos');
+    expect(dr().textContent).not.toContain('Pablo Demo Ejemplo');
+    // Un área sin titular en el mapa queda sin responsable, aunque alguien tenga ese puesto.
     await elegirSd('SSA');
-    expect(dr().textContent).toContain('Irene Prueba Muestra');
-    expect(dr().textContent).not.toContain('Hugo Ejemplo Demo');
-    // Cambia de subdirección: el que puso esto mismo se reemplaza.
+    expect(dr().textContent).not.toContain('Rosa Mapa Real');
+    expect(dr().textContent).not.toContain('Irene Prueba Muestra');
     await elegirSd('SI');
     expect(dr().textContent).toContain('Pablo Demo Ejemplo');
-    expect(dr().textContent).not.toContain('Irene Prueba Muestra');
     // En la Dirección se elige a mano: el que se puso solo se quita.
     await elegirSd('DO');
     expect(dr().textContent).not.toContain('Pablo Demo Ejemplo');
@@ -205,4 +228,19 @@ test('lo que alguien eligió a mano no se toca al cambiar de subdirección', asy
     expect(dr().textContent).not.toContain('Pablo Demo Ejemplo');
     dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
+});
+
+test('sin el mapa (sin permiso para Colaboradores) sólo vale el cargo del usuario, nunca el puesto', async () => {
+    mapa = [];
+    olvidarMapa();
+    await nueva();
+    await elegirSd('SI');
+    expect(dr().textContent).toContain('Pablo Demo Ejemplo');
+    await elegirSd('SSC');
+    expect(dr().textContent).not.toContain('Pablo Demo Ejemplo');
+    expect(dr().textContent).not.toContain('Rosa Mapa Real');
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    mapa = MAPA;
+    olvidarMapa();
 });

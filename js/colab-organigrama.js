@@ -590,6 +590,45 @@
     }
 
     /**
+     * Quién encabeza cada área según el mapa del organigrama, que es lo real: la
+     * gente va donde está comisionada, con los titulares fijados a mano y las áreas
+     * acomodadas. Para que otros módulos (Seguimiento) lo usen sin abrir el organigrama.
+     * o: { filas, get, policy, cliente, nivel } → [{ clave, nivel, nombre, capturado,
+     *     ruta, cargo, titular: { num, nombre, puesto, encargado, fijo } | null }]
+     */
+    async function titularesDelMapa(o) {
+        const opts = o || {};
+        const filas = Array.isArray(opts.filas) ? opts.filas : [];
+        if (!filas.length || !opts.policy || typeof opts.get !== 'function') return [];
+        const titulares = new Map();
+        let areasFilas = [];
+        try {
+            const sb = typeof opts.cliente === 'function' ? await opts.cliente() : null;
+            if (sb) {
+                const leer = q => Promise.resolve(q).catch(e => ({ error: e }));
+                const [t, a] = await Promise.all([
+                    leer(sb.from(TABLA_TITULARES).select('area,num_empleado').limit(2000)),
+                    leer(sb.from(TABLA_AREAS).select('clave,accion,ruta,origen,unir,actualizado_en').limit(5000)),
+                ]);
+                if (t && !t.error) (t.data || []).forEach(f => { if (f && f.area && f.num_empleado) titulares.set(String(f.area), String(f.num_empleado).trim()); });
+                if (a && !a.error) areasFilas = (a.data || []).filter(f => f && f.clave && f.accion);
+            }
+        } catch (_) { /* sin esas tablas, el mapa sale sólo de lo capturado */ }
+        const m = construirModelo(filas, { get: opts.get, policy: opts.policy, titulares, areas: prepararAreas(areasFilas) });
+        const out = [];
+        m.nodos.forEach(n => {
+            if (opts.nivel && n.nivel !== opts.nivel) return;
+            const t = n.titular;
+            out.push({
+                clave: n.clave, nivel: n.nivel, nombre: n.nombre, capturado: n.nombreCapturado || n.nombre,
+                ruta: Object.assign({}, n.ruta), cargo: n.cargoTexto || '',
+                titular: t ? { num: t.persona.num || null, nombre: t.persona.nombre, puesto: t.persona.puesto || '', encargado: Boolean(t.encargado), fijo: Boolean(t.fijo) } : null,
+            });
+        });
+        return out;
+    }
+
+    /**
      * Qué columnas cambian al llevar a alguien a otra área. Si la lleva a su
      * propia plaza, deja de estar comisionado y se limpia la comisión; si no,
      * queda comisionado ahí, con «----» en los niveles que esa área no tiene
@@ -3955,7 +3994,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         NIVELES, SIN_AREA, TABLA_TITULARES, TABLA_AREAS,
         claveDe, resolverRuta, ubicar, esAncestro, puntajeNivel, esJefe, elegirTitular,
         prepararAreas, remapear, puedeDepender, puedeUnir, caminoDe, parecido, nombreBase, llaveDistintas,
-        construirModelo, cambiosParaMover, cambiosParaIncluir, abreviar, dibujarLienzo, dibujarPanel,
+        construirModelo, titularesDelMapa, cambiosParaMover, cambiosParaIncluir, abreviar, dibujarLienzo, dibujarPanel,
         paginasDescarga, resumenDescarga, armarDocx, nombreDescarga,
         abrir,
     });

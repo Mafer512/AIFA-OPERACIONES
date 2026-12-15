@@ -1250,3 +1250,40 @@ test('tiempo real sin romper el guardado: agenda_2026 (sin llave primaria) lleva
     expect(full).toBeGreaterThan(0);
     expect(full).toBeLessThan(pub);
 });
+
+describe('titulares del mapa, para otros módulos', () => {
+    const SI = 'Subdirección de Ingeniería';
+    const SGE = 'Subdirección de Gestión Energética';
+    const cliente = (titulares) => async () => ({
+        from(tabla) {
+            const datos = tabla === org.TABLA_TITULARES ? titulares : [];
+            const q = { select() { return q; }, limit() { return q; }, then(ok, mal) { return Promise.resolve({ data: datos, error: null }).then(ok, mal); } };
+            return q;
+        },
+    });
+
+    test('cada subdirección la encabeza quien está ahí de verdad (su comisión), no su puesto', async () => {
+        const filas = [
+            fila({ num: '7001', nombre: 'Subdirector Comisionado Demo', puesto: 'Subdirector de Ingeniería', subdireccion: SI,
+                comisionado: '1', subdireccion_comisionado: SGE }),
+            fila({ num: '7002', nombre: 'Gerente Encargado Demo', puesto: 'Gerente de Carga', subdireccion: SSC, gerencia: CARGA }),
+        ];
+        const r = await org.titularesDelMapa({ filas, get, policy, cliente: cliente([]), nivel: 'subdireccion' });
+        const de = sd => r.find(n => n.ruta.subdireccion === sd);
+        expect(r.every(n => n.nivel === 'subdireccion')).toBe(true);
+        expect(de(SGE).titular).toMatchObject({ num: '7001', fijo: false });
+        expect(de(SI).titular).toBeNull();
+        // Sin titular fijado, Servicios Conexos no tiene a nadie con puesto de subdirector.
+        expect(de(SSC).titular).toBeNull();
+
+        // Con el titular fijado a mano en el organigrama, ese manda (aunque sea de otra área).
+        const fijados = [{ area: clave({ direccion: 'Dirección de Operación', subdireccion: SSC }), num_empleado: '7002' }];
+        const r2 = await org.titularesDelMapa({ filas, get, policy, cliente: cliente(fijados), nivel: 'subdireccion' });
+        expect(r2.find(n => n.ruta.subdireccion === SSC).titular).toMatchObject({ num: '7002', fijo: true, encargado: true });
+    });
+
+    test('sin filas o sin política no inventa nada', async () => {
+        expect(await org.titularesDelMapa({ filas: [], get, policy })).toEqual([]);
+        expect(await org.titularesDelMapa({ filas: [fila({})], get })).toEqual([]);
+    });
+});

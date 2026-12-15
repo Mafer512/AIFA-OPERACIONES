@@ -13579,7 +13579,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
-                    <script src="js/colab-organigrama.js?v=20261214-ayuda2"></script>
+                    <script src="js/colab-organigrama.js?v=20261215-mapa"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -19516,6 +19516,24 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                             colabDirectoryUniverse = null;
                             await colabOrgHistorial(numEmpl, cambios);
                         }
+
+                        /* Quién encabeza cada área según el mapa del organigrama (comisiones,
+                           titulares fijados y áreas acomodadas). Lo usa Seguimiento para poner
+                           al subdirector de la subdirección al crear una tarea. */
+                        window.colabTitularesDelMapa = async function(filas, nivel) {
+                            const O = window.ColabOrganigrama;
+                            if (!O || typeof O.titularesDelMapa !== 'function' || !window.ColaboradoresDirectoryPolicy) return [];
+                            const rows = Array.isArray(filas) && filas.length ? filas : await colabCargarTodos();
+                            if (!rows || !rows.length) return [];
+                            const cols = colabCols || colabDetectarColumnas(rows[0]);
+                            return O.titularesDelMapa({
+                                filas: rows,
+                                get: (r, k) => (cols && cols[k] ? (r[cols[k]] ?? null) : null),
+                                policy: window.ColaboradoresDirectoryPolicy,
+                                cliente: colabOrgCliente,
+                                nivel,
+                            });
+                        };
 
                         window.colabAbrirOrganigrama = function() {
                             if (!window.ColabOrganigrama) { colabAviso('No se pudo abrir el organigrama', 'Recarga la página (Ctrl+F5) y vuelve a intentarlo.', 'peligro'); return; }
@@ -42899,7 +42917,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <link rel="stylesheet" href="modulo-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=23"></script>
-    <script src="js/seguimiento.js?v=62"></script>
+    <script src="js/seguimiento.js?v=63"></script>
     <link rel="stylesheet" href="agenda-privada.css?v=10">
     <script src="js/tono-iphone.js?v=1"></script>
     <script src="js/agenda-privada.js?v=10"></script>

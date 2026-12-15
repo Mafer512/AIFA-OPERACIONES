@@ -3488,21 +3488,60 @@
         return dr.modo === 'crear' ? dr.t : buscar(dr.id);
     }
 
-    /* Al crear una tarea, el subdirector de la subdirección elegida queda como primer
-       responsable (se puede cambiar). Se reconoce por su cargo de usuario o por su puesto
-       en Colaboradores («Subdirector(a) de Seguridad Operacional»…). En la Dirección, el
-       responsable se elige a mano. Sólo se pone si no hay responsable o si el que hay lo
-       puso esto mismo: lo que alguien eligió no se toca. */
-    function subdirectorDe(clave) {
+    /* Al crear una tarea, quien encabeza la subdirección elegida queda como primer
+       responsable (se puede cambiar). Sale del mapa del organigrama de Colaboradores,
+       que es lo real: cada quien va donde está comisionado y cuentan los titulares
+       fijados a mano, no el puesto capturado. Sólo si no se puede leer Colaboradores,
+       se reconoce por el cargo de su usuario. En la Dirección, el responsable se elige
+       a mano. Sólo se pone si no hay responsable o si el que hay lo puso esto mismo:
+       lo que alguien eligió no se toca. */
+    const MAPA_VIGENCIA_MS = 5 * 60 * 1000;
+    function titularesMapa() {
+        const m = state.mapaTitulares;
+        if (m && Date.now() - m.en < MAPA_VIGENCIA_MS) return Promise.resolve(m.nodos);
+        if (state.mapaPromesa) return state.mapaPromesa;
+        state.mapaPromesa = (async () => {
+            const f = window.colabTitularesDelMapa;
+            if (typeof f !== 'function') return null;
+            try {
+                const dir = await cargarDirectorio();
+                if (!dir || !dir.length) return null;
+                const nodos = await f(dir, 'subdireccion');
+                return Array.isArray(nodos) && nodos.length ? nodos : null;
+            } catch (e) {
+                console.info('[Seguimiento] Sin el mapa del organigrama:', errTxt(e));
+                return null;
+            }
+        })().then(nodos => {
+            state.mapaTitulares = nodos ? { en: Date.now(), nodos } : null;
+            return nodos;
+        }).finally(() => { state.mapaPromesa = null; });
+        return state.mapaPromesa;
+    }
+    function subdirectorDe(clave, mapa) {
         const sd = C.SUBDIR[clave];
         if (!sd || clave === 'DO') return null;
+        const personas = state.personas || [];
         const area = C.normalizar(sd.corto);
-        const es = p => [p.cargo, p.puesto].some(x => {
-            const n = C.normalizar(x || '');
-            return /^subdirector/.test(n) && n.includes(area);
-        });
-        const cands = (state.personas || []).filter(es);
-        return cands.find(p => p.cuenta) || cands[0] || null;
+        if (mapa) {
+            const meta = C.normalizar(sd.nombre);
+            const nodos = mapa.filter(n => [n.ruta && n.ruta.subdireccion, n.capturado, n.nombre].some(x => C.normalizar(x || '') === meta));
+            const n = nodos.find(x => /operacion/.test(C.normalizar((x.ruta && x.ruta.direccion) || ''))) || nodos[0];
+            if (n) {                                            // el mapa manda, aunque no tenga titular
+                const t = n.titular;
+                if (!t || !t.nombre) return null;
+                const mismos = personas.filter(p => (t.num && p.num && String(p.num) === String(t.num))
+                    || (!p.num && C.normalizar(p.nombre) === C.normalizar(t.nombre)));
+                const p = mismos.find(x => x.cuenta) || mismos[0] || null;
+                const cargoDeEsta = c => { const x = C.normalizar(c || ''); return /^(sub)?director|^enc/.test(x) && x.includes(area); };
+                const cargo = n.cargo || (p && cargoDeEsta(p.cargo) ? p.cargo : '')
+                    || (t.encargado ? 'Encargado(a) de la ' + sd.nombre : 'Subdirector(a) de ' + sd.corto);
+                return Object.assign({ nombre: t.nombre, num: t.num || null, tel: '', puesto: t.puesto || '' }, p || {}, { cargo });
+            }
+        }
+        // Sin el mapa (sin permiso para leer Colaboradores): por el cargo de su usuario.
+        const cands = personas.filter(p => p.cuenta && /^subdirector/.test(C.normalizar(p.cargo || '')) && C.normalizar(p.cargo || '').includes(area));
+        return cands[0] || null;
     }
     async function autoSubdirector() {
         const dr = state.dr;
@@ -3514,10 +3553,13 @@
             if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); }
             return;
         }
+        const clave = t.subdireccion;
         const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
-        if (pend) await pend.catch(() => {});
+        const [mapa] = await Promise.all([titularesMapa().catch(() => null), pend ? pend.catch(() => {}) : null]);
         if (state.dr !== dr) return;                            // se cerró o se abrió otra
-        const p = subdirectorDe(t.subdireccion);
+        if (t.subdireccion !== clave) return;                   // cambió de área mientras se leía
+        if (personaDe(t) && !(dr.respAuto && C.normalizar(personaDe(t)) === C.normalizar(dr.respAuto))) return;   // lo eligieron a mano mientras tanto
+        const p = subdirectorDe(t.subdireccion, mapa);
         if (!p) { if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); } return; }
         dr.respAuto = p.nombre;
         cambiarDesdePanel(patchResponsable(t, p));
