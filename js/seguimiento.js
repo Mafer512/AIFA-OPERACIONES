@@ -3478,6 +3478,7 @@
         state.dr = { modo: 'crear', id: null, t, tab: 'comentarios', archivos: [] };
         pintarDrawer();
         mostrarDrawer(true);
+        if (t.subdireccion) autoSubdirector();
         setTimeout(() => { const ti = $('seg-dr-titulo'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 230);
     }
 
@@ -3485,6 +3486,41 @@
         const dr = state.dr;
         if (!dr) return null;
         return dr.modo === 'crear' ? dr.t : buscar(dr.id);
+    }
+
+    /* Al crear una tarea, el subdirector de la subdirección elegida queda como primer
+       responsable (se puede cambiar). Se reconoce por su cargo de usuario o por su puesto
+       en Colaboradores («Subdirector(a) de Seguridad Operacional»…). En la Dirección, el
+       responsable se elige a mano. Sólo se pone si no hay responsable o si el que hay lo
+       puso esto mismo: lo que alguien eligió no se toca. */
+    function subdirectorDe(clave) {
+        const sd = C.SUBDIR[clave];
+        if (!sd || clave === 'DO') return null;
+        const area = C.normalizar(sd.corto);
+        const es = p => [p.cargo, p.puesto].some(x => {
+            const n = C.normalizar(x || '');
+            return /^subdirector/.test(n) && n.includes(area);
+        });
+        const cands = (state.personas || []).filter(es);
+        return cands.find(p => p.cuenta) || cands[0] || null;
+    }
+    async function autoSubdirector() {
+        const dr = state.dr;
+        if (!dr || dr.modo !== 'crear') return;
+        const t = dr.t;
+        const puso = dr.respAuto && C.normalizar(personaDe(t)) === C.normalizar(dr.respAuto);
+        if (personaDe(t) && !puso) return;                      // ya hay uno elegido a mano
+        if (t.subdireccion === 'DO' || !C.SUBDIR[t.subdireccion]) {
+            if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); }
+            return;
+        }
+        const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
+        if (pend) await pend.catch(() => {});
+        if (state.dr !== dr) return;                            // se cerró o se abrió otra
+        const p = subdirectorDe(t.subdireccion);
+        if (!p) { if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); } return; }
+        dr.respAuto = p.nombre;
+        cambiarDesdePanel(patchResponsable(t, p));
     }
 
     function mostrarDrawer(si) {
@@ -7274,7 +7310,8 @@
                 const sd = C.SUBDIR[el.dataset.v];
                 const patch = { subdireccion: el.dataset.v };
                 if (t.gerencia && sd && !sd.gerencias.includes(t.gerencia)) patch.gerencia = null;
-                return cambiarDesdePanel(patch);
+                cambiarDesdePanel(patch);
+                return autoSubdirector();
             }
             case 'q-fecha': return cambiarDesdePanel({ fecha_limite: t.fecha_limite === el.dataset.v ? null : el.dataset.v });
             case 'q-prio': return cambiarDesdePanel({ prioridad: el.dataset.v });
@@ -7294,6 +7331,7 @@
                     const patch = { subdireccion: v };
                     if (t.gerencia && sd && !sd.gerencias.includes(t.gerencia)) patch.gerencia = null;
                     cambiarDesdePanel(patch);
+                    autoSubdirector();
                 });
             case 'gerencia': {
                 const sd = C.SUBDIR[t.subdireccion];
