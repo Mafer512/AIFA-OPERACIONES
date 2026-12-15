@@ -291,13 +291,18 @@ BEGIN
       JOIN auth.users u ON u.id = a.user_id
       JOIN public.agpriv_miembros m ON m.agenda_id = k.agenda_id AND m.email = lower(u.email)
      WHERE a.user_id = v_disp.user_id AND a.creado_en > now() - interval '10 minutes';
-    -- Vencimientos de vehículos (db/vehiculos_avisos.sql): los de la última hora; la
-    -- app recuerda por «clave» cuáles ya mostró.
-    SELECT coalesce(jsonb_agg(jsonb_build_object('id', 9000600000000 + e.id, 'tipo', 'vehiculos', 'tarea', NULL,
-             'clave', 'veh@' || e.id, 'titulo', e.datos->>'aviso_titulo', 'cuerpo', e.datos->>'aviso_cuerpo') ORDER BY e.id), '[]'::jsonb)
+    -- Vencimientos de vehículos y avisos de la Agenda de Comités (sesiones, recordatorios,
+    -- avisos manuales): los de la última hora. El texto lo deja la función agenda-alertas
+    -- (o esta base, en los de vehículos) en datos.aviso_titulo / aviso_cuerpo. La app
+    -- recuerda por «clave» cuáles ya mostró. Los de Seguimiento llegan arriba.
+    SELECT coalesce(jsonb_agg(jsonb_build_object('id', 9000600000000 + e.id,
+             'tipo', CASE WHEN e.tipo = 'veh_vence' THEN 'vehiculos' ELSE 'agenda' END, 'tarea', NULL,
+             'clave', CASE WHEN e.tipo = 'veh_vence' THEN 'veh@' ELSE 'ag@' END || e.id,
+             'titulo', e.datos->>'aviso_titulo', 'cuerpo', e.datos->>'aviso_cuerpo') ORDER BY e.id), '[]'::jsonb)
       INTO v_veh
       FROM public.agenda_alertas_envios e
-     WHERE e.user_id = v_disp.user_id AND e.tipo = 'veh_vence' AND e.creado_en > now() - interval '60 minutes';
+     WHERE e.user_id = v_disp.user_id AND e.tipo NOT LIKE 'seg\_%' AND e.datos ? 'aviso_titulo'
+       AND e.creado_en > now() - interval '60 minutes';
   END IF;
   -- Los que vienen en las próximas 48 horas: el teléfono los agenda en su propio reloj y
   -- suenan a la hora aunque esté bloqueado y dormido (sin esperar a preguntar). La «clave»

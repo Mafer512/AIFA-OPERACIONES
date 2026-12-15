@@ -59,12 +59,30 @@ describe('la base (db/vehiculos_avisos.sql)', () => {
     expect(sql).toMatch(/DROP CONSTRAINT IF EXISTS agenda_alertas_envios_tipo_chk/);
     ['dia_antes', 'antes', 'seg_entrega', 'seg_subregreso', 'veh_vence'].forEach((t) => expect(sql).toMatch(new RegExp(`'${t}'`)));
     expect(sql).toMatch(/'avisos', v_avisos \|\| v_cal \|\| v_veh/);
-    expect(sql).toMatch(/e\.tipo = 'veh_vence' AND e\.creado_en > now\(\) - interval '60 minutes'/);
+    // Los de vehículos y los de la Agenda de Comités, nunca los de Seguimiento (llegan por su lado).
+    expect(sql).toMatch(/e\.tipo NOT LIKE 'seg\\_%' AND e\.datos \? 'aviso_titulo'/);
+    expect(sql).toMatch(/AND e\.creado_en > now\(\) - interval '60 minutes'/);
+    expect(sql).toMatch(/WHEN e\.tipo = 'veh_vence' THEN 'veh@' ELSE 'ag@'/);
+  });
+
+  test('db/app_avisos_comites.sql es la misma app_avisos que la de vehículos', () => {
+    const solo = fs.readFileSync(path.join(__dirname, '..', 'db', 'app_avisos_comites.sql'), 'utf8');
+    const fn = t => t.slice(t.indexOf('CREATE OR REPLACE FUNCTION public.app_avisos'), t.indexOf('$function$;', t.indexOf('CREATE OR REPLACE FUNCTION public.app_avisos')));
+    expect(fn(solo)).toBe(fn(sql));
+    expect(solo).toMatch(/^BEGIN;$/m);
+    expect(solo).toMatch(/^COMMIT;$/m);
   });
 });
 
 describe('la función agenda-alertas y el service worker', () => {
   const { avisoVehiculos, armarAviso } = funcionAvisos();
+
+  test('deja el texto de cada aviso (menos los de Seguimiento) para la app de Android', () => {
+    const ts = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'agenda-alertas', 'index.ts'), 'utf8');
+    expect(ts).toMatch(/f\.tipo\.startsWith\('seg_'\) \? \{\}\s*: \{ datos: \{ \.\.\.\(f\.datos \|\| \{\}\), aviso_titulo: armado\.titulo, aviso_cuerpo: armado\.cuerpo \} \}/);
+    // También cuando no tiene navegador registrado: justo ése es el que sólo tiene la app.
+    expect(ts).toMatch(/estado: 'sin_dispositivo', dispositivos: 0, entregados: 0, enviado_en: new Date\(\)\.toISOString\(\), \.\.\.texto/);
+  });
   const uno = { codigo: 'AIFA-07', nombre: 'Ford Prueba', rubro: 'poliza', fecha: '2026-12-21', dias: 7 };
 
   test('un vencimiento: el texto de la base, la fecha y abre vehículos', () => {

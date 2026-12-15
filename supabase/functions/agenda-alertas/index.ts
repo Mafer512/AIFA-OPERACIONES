@@ -429,14 +429,19 @@ Deno.serve(async (req: Request) => {
             // «AIFA Ops», no como de Chrome. (Sin la columna en_app, a todos, como antes.)
             const suyos = (subs || []).filter(s => s.user_id === f.user_id
                 && (!f.tipo.startsWith('seg_') || !('en_app' in s) || s.en_app === true));
+            const armado = armarAviso(f, ahora);
+            // El texto se queda en el renglón para la app de Android, que lo lee con app_avisos
+            // (db/app_avisos_comites.sql). Los de Seguimiento llegan a la app por otro lado.
+            const texto = f.tipo.startsWith('seg_') ? {}
+                : { datos: { ...(f.datos || {}), aviso_titulo: armado.titulo, aviso_cuerpo: armado.cuerpo } };
             if (!suyos.length) {
                 res.sin_dispositivo++;
                 await sb.from('agenda_alertas_envios').update({
-                    estado: 'sin_dispositivo', dispositivos: 0, entregados: 0, enviado_en: new Date().toISOString(),
+                    estado: 'sin_dispositivo', dispositivos: 0, entregados: 0, enviado_en: new Date().toISOString(), ...texto,
                 }).eq('id', f.id);
                 continue;
             }
-            const aviso = JSON.stringify(armarAviso(f, ahora));
+            const aviso = JSON.stringify(armado);
             let ok = 0;
             let pasajeros = 0;          // fallas de red o del servidor de avisos: vale la pena reintentar
             const errores: string[] = [];
@@ -465,7 +470,7 @@ Deno.serve(async (req: Request) => {
                 await sb.from('agenda_alertas_envios').update({
                     // «intentos» existe con db/avisos_reintentos.sql (si no, el reloj lo vuelve a tomar igual).
                     estado: 'pendiente', ...('intentos' in f ? { intentos: intentos + 1 } : {}), dispositivos: suyos.length, entregados: 0,
-                    error: errores.join(', ').slice(0, 300),
+                    error: errores.join(', ').slice(0, 300), ...texto,
                 }).eq('id', f.id);
                 continue;
             }
@@ -473,7 +478,7 @@ Deno.serve(async (req: Request) => {
             res.entregados += ok;
             await sb.from('agenda_alertas_envios').update({
                 estado: ok ? 'enviada' : (errores.length && !pasajeros ? 'sin_dispositivo' : 'fallida'), dispositivos: suyos.length, entregados: ok,
-                error: errores.length ? errores.join(', ').slice(0, 300) : null, enviado_en: new Date().toISOString(),
+                error: errores.length ? errores.join(', ').slice(0, 300) : null, enviado_en: new Date().toISOString(), ...texto,
             }).eq('id', f.id);
         }
         return json(res);
