@@ -193,7 +193,13 @@ test('la base: la cadena la revisa y la avanza sólo seguimiento_validar_paso()'
     const sql = leer('db/seguimiento_cadena.sql');
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS cadena jsonb/);
     expect(sql).toMatch(/AND \(x\.em IS NULL OR x\.em <> coalesce\(p_quien, ''\)\)/);           // nadie se valida a sí mismo
-    expect(sql).toMatch(/a\.rol IN \('admin', 'editor'\)/);                                     // sólo con acceso para validar
+    // Sólo con acceso para validar y, si es editor, de esa misma subdirección.
+    expect(sql).toMatch(/a\.rol = 'admin' OR \(a\.rol = 'editor' AND \(a\.subdireccion IS NULL OR a\.subdireccion = p_sd\)\)/);
+    // Al final siempre valida la Dirección (un admin), aunque la cadena venga vacía.
+    expect(sql).toMatch(/'nombre', 'Dirección \(cualquier admin\)'/);
+    // Llamada por fuera de la regla no responde (no sirve para averiguar quién tiene acceso).
+    expect(sql).toMatch(/IF coalesce\(current_setting\('seguimiento\.en_regla', true\), ''\) <> '1' THEN RETURN NULL; END IF;/);
+    expect(sql).toMatch(/WHEN v_suple AND NOT coalesce\(\(v_paso ->> 'admin'\)::boolean, false\) THEN 'suplente'/);
     expect(sql).toMatch(/Esta tarea se valida por niveles: le toca a %/);
     expect(sql).toMatch(/Todavía no te toca: la está validando %/);
     expect(sql).toMatch(/'Validó directamente ' \|\| coalesce\(v_nombre, v_quien\)/);           // el Director, de una vez

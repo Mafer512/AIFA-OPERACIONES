@@ -38,37 +38,59 @@ COMMENT ON COLUMN public.seguimiento_tareas.cadena IS 'Validación por niveles: 
 COMMENT ON COLUMN public.seguimiento_tareas.cadena_paso IS 'Índice (desde 0) del paso de la cadena que falta validar; NULL si no hay.';
 
 -- 1. Revisar la cadena que manda la pantalla -------------------------------------
-CREATE OR REPLACE FUNCTION public._seguimiento_cadena_limpia(p jsonb, p_quien text)
-RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
+--    · Sólo cuenta quien tiene acceso de editor o admin en Seguimiento y, si es
+--      editor, de esa misma subdirección (o de toda la Dirección): nadie puede
+--      poner de validador a alguien de otra área.
+--    · Al final siempre valida la Dirección: si el último paso no es de un admin
+--      (por ejemplo, el Director no tiene usuario), se agrega un paso que puede
+--      validar cualquier admin. Nadie se salta al Director armando su cadena.
+--    · Sólo la usa la regla de la base: llamada por fuera no dice nada (así no
+--      sirve para averiguar quién tiene acceso).
+DROP FUNCTION IF EXISTS public._seguimiento_cadena_limpia(jsonb, text);
+CREATE OR REPLACE FUNCTION public._seguimiento_cadena_limpia(p jsonb, p_quien text, p_sd text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public
 AS $$
-  SELECT CASE WHEN p IS NULL OR jsonb_typeof(p) <> 'array' THEN NULL ELSE (
-    SELECT coalesce(jsonb_agg(z.paso ORDER BY z.i), '[]'::jsonb)
-      FROM (
-        SELECT e.i, jsonb_strip_nulls(jsonb_build_object(
-                 'nivel', CASE WHEN e.s ->> 'nivel' IN ('coordinacion', 'gerencia', 'subdireccion', 'direccion') THEN e.s ->> 'nivel' ELSE 'otro' END,
-                 'area', left(nullif(btrim(e.s ->> 'area'), ''), 160),
-                 'num', left(nullif(btrim(e.s ->> 'num'), ''), 40),
-                 'nombre', left(nullif(btrim(e.s ->> 'nombre'), ''), 160),
-                 'email', CASE WHEN y.ok THEN x.em END,
-                 'estado', CASE WHEN y.ok THEN 'pendiente' ELSE 'saltada' END,
-                 'motivo', CASE WHEN y.ok THEN NULL
-                                WHEN nullif(btrim(e.s ->> 'num'), '') IS NULL AND nullif(btrim(e.s ->> 'nombre'), '') IS NULL THEN 'Sin titular en el organigrama'
-                                WHEN x.em IS NULL THEN 'Su titular no tiene usuario en Seguimiento'
-                                ELSE 'Su titular no tiene permiso para validar' END)) AS paso
-          FROM jsonb_array_elements(p) WITH ORDINALITY AS e(s, i)
-         CROSS JOIN LATERAL (SELECT lower(nullif(btrim(e.s ->> 'email'), '')) AS em) x
-         CROSS JOIN LATERAL (SELECT x.em IS NOT NULL AND EXISTS (
-                   SELECT 1 FROM public.seguimiento_acceso a
-                    WHERE a.email = x.em AND a.rol IN ('admin', 'editor')
-                      AND public.seguimiento_estado_cuenta(a.email) <> 'baja') AS ok) y
-         WHERE e.i <= 8 AND jsonb_typeof(e.s) = 'object'
-           -- Quien entrega no se valida a sí mismo.
-           AND (x.em IS NULL OR x.em <> coalesce(p_quien, ''))
-      ) z) END;
+DECLARE v jsonb; v_ult jsonb;
+BEGIN
+  IF coalesce(current_setting('seguimiento.en_regla', true), '') <> '1' THEN RETURN NULL; END IF;
+  IF p IS NULL OR jsonb_typeof(p) <> 'array' THEN RETURN NULL; END IF;
+  SELECT coalesce(jsonb_agg(z.paso ORDER BY z.i), '[]'::jsonb) INTO v
+    FROM (
+      SELECT e.i, jsonb_strip_nulls(jsonb_build_object(
+               'nivel', CASE WHEN e.s ->> 'nivel' IN ('coordinacion', 'gerencia', 'subdireccion', 'direccion') THEN e.s ->> 'nivel' ELSE 'otro' END,
+               'area', left(nullif(btrim(e.s ->> 'area'), ''), 160),
+               'num', left(nullif(btrim(e.s ->> 'num'), ''), 40),
+               'nombre', left(nullif(btrim(e.s ->> 'nombre'), ''), 160),
+               'email', CASE WHEN y.ok THEN x.em END,
+               'admin', CASE WHEN y.ok AND y.admin THEN true END,
+               'estado', CASE WHEN y.ok THEN 'pendiente' ELSE 'saltada' END,
+               'motivo', CASE WHEN y.ok THEN NULL
+                              WHEN nullif(btrim(e.s ->> 'num'), '') IS NULL AND nullif(btrim(e.s ->> 'nombre'), '') IS NULL THEN 'Sin titular en el organigrama'
+                              WHEN x.em IS NULL THEN 'Su titular no tiene usuario en Seguimiento'
+                              ELSE 'Su titular no tiene permiso para validar esta área' END)) AS paso
+        FROM jsonb_array_elements(p) WITH ORDINALITY AS e(s, i)
+       CROSS JOIN LATERAL (SELECT lower(nullif(btrim(e.s ->> 'email'), '')) AS em) x
+       CROSS JOIN LATERAL (
+         SELECT coalesce(bool_or(true), false) AS ok, coalesce(bool_or(a.rol = 'admin'), false) AS admin
+           FROM public.seguimiento_acceso a
+          WHERE x.em IS NOT NULL AND a.email = x.em
+            AND public.seguimiento_estado_cuenta(a.email) <> 'baja'
+            AND (a.rol = 'admin' OR (a.rol = 'editor' AND (a.subdireccion IS NULL OR a.subdireccion = p_sd)))) y
+       WHERE e.i <= 8 AND jsonb_typeof(e.s) = 'object'
+         AND (x.em IS NULL OR x.em <> coalesce(p_quien, ''))     -- quien entrega no se valida a sí mismo
+    ) z;
+  -- El último que valida es siempre de la Dirección (un admin).
+  SELECT s INTO v_ult FROM jsonb_array_elements(v) WITH ORDINALITY AS e(s, i) WHERE s ->> 'estado' = 'pendiente' ORDER BY i DESC LIMIT 1;
+  IF v_ult IS NULL OR coalesce((v_ult ->> 'admin')::boolean, false) IS NOT TRUE THEN
+    v := v || jsonb_build_array(jsonb_build_object('nivel', 'direccion', 'area', 'Dirección de Operación', 'nombre', 'Dirección (cualquier admin)',
+                                                   'estado', 'pendiente', 'admin', true, 'admins', true));
+  END IF;
+  RETURN v;
+END;
 $$;
-REVOKE ALL ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text) FROM public, anon;
+REVOKE ALL ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text, text) FROM public, anon;
 -- La regla de la base corre con el usuario conectado: necesita poder llamarla.
-GRANT EXECUTE ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public._seguimiento_cadena_primero(p jsonb, p_despues int DEFAULT -1)
 RETURNS int LANGUAGE sql IMMUTABLE
@@ -89,6 +111,12 @@ BEGIN
     RETURN;
   END IF;
   v_email := lower(nullif(btrim(t.cadena -> t.cadena_paso ->> 'email'), ''));
+  IF v_email IS NULL AND coalesce((t.cadena -> t.cadena_paso ->> 'admins')::boolean, false) THEN
+    RETURN QUERY SELECT u.id, lower(u.email)::text, a.nombre::text
+      FROM public.seguimiento_acceso a JOIN auth.users u ON lower(u.email) = a.email
+     WHERE a.rol = 'admin' AND public.seguimiento_estado_cuenta(a.email) <> 'baja';
+    RETURN;
+  END IF;
   RETURN QUERY
     SELECT u.id, lower(u.email)::text, coalesce(nullif(btrim(a.nombre), ''), t.cadena -> t.cadena_paso ->> 'nombre')::text
       FROM auth.users u LEFT JOIN public.seguimiento_acceso a ON a.email = lower(u.email)
@@ -170,7 +198,9 @@ BEGIN
   END IF;
   -- Entrega con cadena: la base la revisa.
   IF NOT v_rpc AND (TG_OP = 'INSERT' OR v_antes IS DISTINCT FROM 'por_validar') AND NEW.estatus IN ('por_validar', 'completada') THEN
-    v_cad := public._seguimiento_cadena_limpia(NEW.cadena, v_quien);
+    PERFORM set_config('seguimiento.en_regla', '1', true);
+    v_cad := public._seguimiento_cadena_limpia(NEW.cadena, v_quien, NEW.subdireccion);
+    PERFORM set_config('seguimiento.en_regla', '', true);
   END IF;
 
   IF NEW.estatus = 'completada' AND v_antes IS DISTINCT FROM 'completada' AND NOT v_rpc THEN
@@ -348,7 +378,7 @@ BEGIN
   v_paso := t.cadena -> t.cadena_paso;
   v_como := CASE WHEN lower(coalesce(v_paso ->> 'email', '')) = v_quien THEN 'titular'
                  WHEN v_admin THEN 'director'
-                 WHEN v_suple THEN 'suplente' END;
+                 WHEN v_suple AND NOT coalesce((v_paso ->> 'admin')::boolean, false) THEN 'suplente' END;
   IF v_como IS NULL THEN
     RAISE EXCEPTION 'Todavía no te toca: la está validando %.', coalesce(v_paso ->> 'nombre', v_paso ->> 'area', 'otro nivel') USING ERRCODE = '42501';
   END IF;

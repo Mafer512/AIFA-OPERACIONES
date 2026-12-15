@@ -146,8 +146,8 @@
         if (esAdmin()) return true;
         const yo = String(usuario().email || '').toLowerCase();
         if (yo && String(p.email || '').toLowerCase() === yo) return true;
-        // Suplente: un editor con «Valida» en esa área.
-        return state.rol === 'editor' && Boolean(state.validador) && enMiArea(t.subdireccion, t.gerencia);
+        // Suplente: un editor con «Valida» en esa área (el paso de la Dirección, sólo un admin).
+        return state.rol === 'editor' && Boolean(state.validador) && enMiArea(t.subdireccion, t.gerencia) && !p.admin;
     }
     /** Lo que espera a quien está conectado (para contar): su paso, o sin cadena, lo de siempre.
         El Director puede validar cualquiera, pero sólo cuenta las que ya llegaron a él. */
@@ -156,7 +156,9 @@
         const p = pasoActual(t);
         if (!p) return true;
         const yo = String(usuario().email || '').toLowerCase();
-        return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador));
+        // El paso de la Dirección sin titular con usuario: le toca a cualquier admin.
+        if (p.admins) return esAdmin();
+        return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador) && !p.admin);
     }
     /* Eliminar: sólo el admin, o quien valida (sólo lo de su área: la base lo
        limita con db/seguimiento_eliminar.sql). Los demás, si ya no aplica, la cancelan. */
@@ -1213,6 +1215,8 @@
             const quienes = cad && conUsuario.length ? [conUsuario[0].nombre || conUsuario[0].area] : e.quienes;
             const orden = cad ? '<div class="seg-ent-lbl"><i class="fas fa-layer-group"></i>La validan por niveles, en este orden</div>' +
                 '<ol class="seg-ent-cadena">' + cad.map(p => {
+                    // La Dirección nunca se salta: sin titular con usuario, la valida cualquier admin.
+                    if (p.nivel === 'direccion' && !p.email) return '<li><small>Dirección</small><b>' + esc(p.nombre || 'Dirección') + '</b><em>la valida cualquier admin de Seguimiento</em></li>';
                     const salta = !p.email || String(p.email).toLowerCase() === yo;
                     return '<li class="' + (salta ? 'is-salto' : '') + '"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(p.nombre || 'Sin titular') + '</b>' +
                         (salta ? '<em>' + esc(!p.nombre ? 'se salta: sin titular' : !p.email ? 'se salta: sin usuario en Seguimiento' : 'eres tú: se salta') + '</em>' : '') + '</li>';
