@@ -1,8 +1,8 @@
 /**
  * @jest-environment jsdom
  *
- * Nieve de bienvenida (js/nieve.js): sólo en diciembre, una vez por momento,
- * nunca estorba (no se puede tocar) y respeta «reducir movimiento».
+ * Nieve de bienvenida (js/nieve.js): sólo en diciembre, cada vez que alguien
+ * inicia sesión, nunca estorba (no se puede tocar) y respeta «reducir movimiento».
  */
 const fs = require('fs');
 const path = require('path');
@@ -41,4 +41,42 @@ test('fuera de temporada no pone nada; forzada sí, y una sola a la vez', () => 
 test('la página la carga al final, sin bloquear', () => {
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
     expect(html).toMatch(/<script src="js\/nieve\.js\?v=\d+" defer><\/script>/);
+});
+
+describe('cada vez que alguien inicia sesión', () => {
+    const cargar = (fecha, loginVisible) => {
+        jest.useFakeTimers({ now: fecha, doNotFake: ['nextTick', 'queueMicrotask'] });
+        document.body.innerHTML = '<div id="login-screen" class="login-screen' + (loginVisible ? '' : ' hidden') + '"></div>';
+        window.matchMedia = () => ({ matches: false });
+        const pedidos = [];
+        window.requestIdleCallback = fn => { pedidos.push(fn); return pedidos.length; };
+        jest.isolateModules(() => { require('../js/nieve.js'); });
+        return pedidos;
+    };
+    const ocultar = async () => { document.getElementById('login-screen').classList.add('hidden'); await Promise.resolve(); };
+    const mostrar = async () => { document.getElementById('login-screen').classList.remove('hidden'); await Promise.resolve(); };
+    afterEach(() => { jest.useRealTimers(); delete window.requestIdleCallback; });
+
+    test('en diciembre nieva al entrar, y otra vez en el siguiente inicio de sesión', async () => {
+        const pedidos = cargar(new Date(2026, 11, 15, 9, 0), true);
+        expect(pedidos).toHaveLength(0);                 // con la pantalla de acceso a la vista, nada
+        await ocultar();
+        expect(pedidos).toHaveLength(1);
+        await mostrar();                                 // cerró sesión
+        await ocultar();                                 // volvió a entrar
+        expect(pedidos).toHaveLength(2);
+    });
+
+    test('al abrir con la sesión ya guardada no nieva', async () => {
+        const pedidos = cargar(new Date(2026, 11, 15, 9, 0), false);
+        document.getElementById('login-screen').className = 'login-screen hidden algo';
+        await Promise.resolve();
+        expect(pedidos).toHaveLength(0);
+    });
+
+    test('fuera de diciembre, ni al entrar', async () => {
+        const pedidos = cargar(new Date(2027, 0, 2, 9, 0), true);
+        await ocultar();
+        expect(pedidos).toHaveLength(0);
+    });
 });

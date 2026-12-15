@@ -1,7 +1,7 @@
 /**
  * Nieve de bienvenida, sólo en diciembre.
  *
- * Unos segundos de copos al abrir la plataforma y al iniciar sesión; después se
+ * Unos segundos de copos al iniciar sesión; después se
  * desvanece y se quita sola: no queda nada corriendo. Pensada para no estorbar:
  *   · No se puede tocar (pointer-events: none): nunca tapa un botón.
  *   · Copos en tres capas (lejos, medio, cerca): los de cerca son más grandes,
@@ -11,7 +11,8 @@
  *     depende del tamaño de la pantalla (menos en el teléfono).
  *   · Arranca cuando el navegador está desocupado, se pausa si la pestaña no se
  *     ve, Esc la quita, y no aparece si el sistema pide «reducir movimiento».
- *   · Una vez por sesión del navegador en cada momento (al abrir y al entrar).
+ *   · Sale cada vez que alguien inicia sesión; al abrir con la sesión ya
+ *     guardada, no.
  */
 (function (root, factory) {
     const api = factory(root);
@@ -22,7 +23,6 @@
 
     const DURACION = 9000;        // ms nevando
     const DESVANECER = 1800;      // ms para irse
-    const LLAVE = 'aifa_nieve_';  // sessionStorage: una vez por momento
 
     /** ¿Toca nevar? Sólo en diciembre (o la fecha que se pase, para probar). */
     function esTemporada(fecha) {
@@ -167,37 +167,30 @@
         return true;
     }
 
-    /** Una vez por sesión del navegador para cada momento («abrir», «entrar»). */
-    function bienvenida(momento) {
-        try {
-            const k = LLAVE + momento;
-            if (root.sessionStorage.getItem(k)) return false;
-            if (!esTemporada() || prefiereQuieto()) return false;
-            root.sessionStorage.setItem(k, '1');
-        } catch (_) { /* sin sessionStorage: igual nieva */ }
+    /** Nieva un momento, cuando el navegador esté desocupado (sólo en diciembre). */
+    function bienvenida() {
+        if (!esTemporada() || prefiereQuieto()) return false;
         const ir = () => nevar();
         if (root.requestIdleCallback) root.requestIdleCallback(ir, { timeout: 1500 });
         else setTimeout(ir, 400);
         return true;
     }
 
+    /* Cada vez que alguien inicia sesión: la pantalla de acceso se va (se le pone
+       «hidden»). Al abrir con la sesión ya guardada, esa pantalla nunca se muestra:
+       no nieva. */
     function iniciar() {
         const doc = root.document;
         if (!doc || !esTemporada()) return;                          // fuera de diciembre no hace nada
         const login = doc.getElementById('login-screen');
-        const visible = el => el && !el.classList.contains('hidden') && el.offsetParent !== null;
-        // Al abrir: cuando la página ya cargó y se ve.
-        const alCargar = () => { if (!doc.hidden) bienvenida('abrir'); };
-        if (doc.readyState === 'complete') alCargar(); else root.addEventListener('load', alCargar, { once: true });
-        // Al entrar: cuando la pantalla de inicio de sesión se va.
-        if (login && root.MutationObserver) {
-            let estaba = visible(login);
-            new root.MutationObserver(() => {
-                const ahora = visible(login);
-                if (estaba && !ahora) { root.sessionStorage && root.sessionStorage.removeItem(LLAVE + 'entrar'); bienvenida('entrar'); }
-                estaba = ahora;
-            }).observe(login, { attributes: true, attributeFilter: ['class', 'style'] });
-        }
+        if (!login || !root.MutationObserver) return;
+        const visible = () => !login.classList.contains('hidden');
+        let estaba = visible();
+        new root.MutationObserver(() => {
+            const ahora = visible();
+            if (estaba && !ahora) bienvenida();
+            estaba = ahora;
+        }).observe(login, { attributes: true, attributeFilter: ['class'] });
     }
 
     if (root.document) iniciar();
