@@ -1,8 +1,8 @@
 /**
  * @jest-environment jsdom
  *
- * Nieve de bienvenida (js/nieve.js): sólo en diciembre, cada vez que alguien
- * inicia sesión, nunca estorba (no se puede tocar) y respeta «reducir movimiento».
+ * Nieve de bienvenida (js/nieve.js): sólo en diciembre, en la pantalla de acceso
+ * y al entrar, nunca estorba (no se puede tocar) y respeta «reducir movimiento».
  */
 const fs = require('fs');
 const path = require('path');
@@ -57,14 +57,21 @@ describe('cada vez que alguien inicia sesión', () => {
     const mostrar = async () => { document.getElementById('login-screen').classList.remove('hidden'); await Promise.resolve(); };
     afterEach(() => { jest.useRealTimers(); delete window.requestIdleCallback; });
 
-    test('en diciembre nieva al entrar, y otra vez en el siguiente inicio de sesión', async () => {
-        const pedidos = cargar(new Date(2026, 11, 15, 9, 0), true);
-        expect(pedidos).toHaveLength(0);                 // con la pantalla de acceso a la vista, nada
-        await ocultar();
+    test('en diciembre nieva en la pantalla de acceso, al entrar, y otra vez al volver a ella', async () => {
+        const pedidos = cargar(new Date(2026, 11, 15, 9, 0), false);
+        expect(pedidos).toHaveLength(0);
+        await mostrar();                                 // abrió sin sesión: aparece la pantalla de acceso
         expect(pedidos).toHaveLength(1);
-        await mostrar();                                 // cerró sesión
-        await ocultar();                                 // volvió a entrar
+        await ocultar();                                 // entró
         expect(pedidos).toHaveLength(2);
+        await mostrar();                                 // cerró sesión: otra vez en la pantalla de acceso
+        expect(pedidos).toHaveLength(3);
+        await ocultar();                                 // volvió a entrar
+        expect(pedidos).toHaveLength(4);
+    });
+
+    test('si la pantalla de acceso ya está a la vista al cargar, también nieva', () => {
+        expect(cargar(new Date(2026, 11, 15, 9, 0), true)).toHaveLength(1);
     });
 
     test('al abrir con la sesión ya guardada no nieva', async () => {
@@ -74,9 +81,10 @@ describe('cada vez que alguien inicia sesión', () => {
         expect(pedidos).toHaveLength(0);
     });
 
-    test('fuera de diciembre, ni al entrar', async () => {
+    test('fuera de diciembre, ni en la pantalla de acceso ni al entrar', async () => {
         const pedidos = cargar(new Date(2027, 0, 2, 9, 0), true);
         await ocultar();
+        await mostrar();
         expect(pedidos).toHaveLength(0);
     });
 });

@@ -1,7 +1,7 @@
 /**
  * Nieve de bienvenida, sólo en diciembre.
  *
- * Unos segundos de copos al iniciar sesión; después se
+ * Unos segundos de copos en la pantalla de acceso y al entrar; después se
  * desvanece y se quita sola: no queda nada corriendo. Pensada para no estorbar:
  *   · No se puede tocar (pointer-events: none): nunca tapa un botón.
  *   · Copos en tres capas (lejos, medio, cerca): los de cerca son más grandes,
@@ -11,8 +11,8 @@
  *     depende del tamaño de la pantalla (menos en el teléfono).
  *   · Arranca cuando el navegador está desocupado, se pausa si la pestaña no se
  *     ve, Esc la quita, y no aparece si el sistema pide «reducir movimiento».
- *   · Sale cada vez que alguien inicia sesión; al abrir con la sesión ya
- *     guardada, no.
+ *   · Sale cada vez que aparece la pantalla de acceso y cada vez que alguien
+ *     entra; al abrir con la sesión ya guardada, no.
  */
 (function (root, factory) {
     const api = factory(root);
@@ -176,9 +176,9 @@
         return true;
     }
 
-    /* Cada vez que alguien inicia sesión: la pantalla de acceso se va (se le pone
-       «hidden»). Al abrir con la sesión ya guardada, esa pantalla nunca se muestra:
-       no nieva. */
+    /* Cada vez que aparece la pantalla de acceso (al abrir sin sesión o al cerrar
+       sesión) y cada vez que alguien entra (esa pantalla se va). Al abrir con la
+       sesión ya guardada, la pantalla de acceso nunca se muestra: no nieva. */
     function iniciar() {
         const doc = root.document;
         if (!doc || !esTemporada()) return;                          // fuera de diciembre no hace nada
@@ -186,9 +186,10 @@
         if (!login || !root.MutationObserver) return;
         const visible = () => !login.classList.contains('hidden');
         let estaba = visible();
+        if (estaba) bienvenida();
         new root.MutationObserver(() => {
             const ahora = visible();
-            if (estaba && !ahora) bienvenida();
+            if (estaba !== ahora) bienvenida();                       // aparece o se va
             estaba = ahora;
         }).observe(login, { attributes: true, attributeFilter: ['class'] });
     }
