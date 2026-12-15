@@ -271,8 +271,12 @@
 .cbit-pie{padding:10px 20px;font-size:.74rem;color:#64748b;display:flex;gap:6px;align-items:center}
 body.dark-mode .cbit{background:#111a2b;color:#e2e8f0}body.dark-mode .cbit-f input,body.dark-mode .cbit-f select,body.dark-mode .cbit-btn{border-color:#2a3850}
 @media (max-width:900px){.cbit-f{grid-template-columns:repeat(2,minmax(0,1fr))}.cbit-t td:nth-child(5),.cbit-t th:nth-child(5){display:none}}
-.colab-aviso-bitacora{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:7px 12px;border-radius:10px;font-size:.76rem;color:#3b6e8f;background:rgba(59,110,143,.07);border:1px solid rgba(59,110,143,.15)}
-body.dark-mode .colab-aviso-bitacora{color:#8cc0ec;background:rgba(111,168,220,.08);border-color:rgba(111,168,220,.2)}`;
+.colab-aviso-bitacora{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:9px 14px;border-radius:12px;font-size:.8rem;line-height:1.35;color:#0d2152;background:#fff8e6;border:1px solid #f0cf8a;box-shadow:0 4px 14px -8px rgba(183,121,31,.6)}
+.colab-aviso-bitacora .ico{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:#b7791f;color:#fff;font-size:.85rem}
+.colab-aviso-bitacora b{color:#7a4f0e}
+.colab-hero .colab-aviso-bitacora{position:relative;z-index:1;max-width:860px;color:#fff;background:rgba(255,255,255,.1);border-color:rgba(240,207,138,.55);box-shadow:none;backdrop-filter:blur(2px)}
+.colab-hero .colab-aviso-bitacora b{color:#f9d976}
+body.dark-mode .colab-aviso-bitacora:not(.colab-hero .colab-aviso-bitacora){color:#e2e8f0;background:rgba(183,121,31,.12)}`;
 
     let filas = [];
 
@@ -383,12 +387,17 @@ body.dark-mode .colab-aviso-bitacora{color:#8cc0ec;background:rgba(111,168,220,.
         const sec = doc.getElementById('colaboradores-section');
         if (!sec) return;
         if (!doc.getElementById('cbit-css')) { const s = doc.createElement('style'); s.id = 'cbit-css'; s.textContent = CSS; doc.head.appendChild(s); }
+        // Aviso de datos personales: dentro del encabezado del módulo, donde se lee antes de buscar.
         if (!sec.querySelector('.colab-aviso-bitacora')) {
             const av = doc.createElement('div');
             av.className = 'colab-aviso-bitacora';
             av.setAttribute('role', 'note');
-            av.innerHTML = '<i class="fas fa-shield-halved" aria-hidden="true"></i><span>Las consultas a Colaboradores quedan registradas: quién, qué y cuándo (búsquedas, fichas, documentos y descargas).</span>';
-            sec.insertBefore(av, sec.firstChild);
+            av.innerHTML = '<span class="ico"><i class="fas fa-user-shield" aria-hidden="true"></i></span>' +
+                '<span><b>Información confidencial con datos personales.</b> Úsala sólo para tus funciones. ' +
+                'Cada búsqueda, ficha, documento, descarga e impresión queda registrada con tu usuario, la fecha y la hora.</span>';
+            const p = sec.querySelector('.colab-hero p');
+            if (p && p.parentNode) p.parentNode.insertBefore(av, p.nextSibling);
+            else sec.insertBefore(av, sec.firstChild);
         }
         const barra = sec.querySelector('.cd-exec-actions');
         if (barra && esSuper() && !barra.querySelector('[data-bitacora]')) {

@@ -110,7 +110,7 @@ describe('anotar', () => {
     });
 
     test('aviso en el módulo y botón «Bitácora» sólo para el superadministrador', () => {
-        expect(document.querySelector('#colaboradores-section .colab-aviso-bitacora').textContent).toMatch(/quedan registradas/);
+        expect(document.querySelector('#colaboradores-section .colab-aviso-bitacora').textContent).toMatch(/datos personales[\s\S]*queda registrada con tu usuario/);
         expect(document.querySelector('.cd-exec-actions [data-bitacora]')).not.toBeNull();
     });
 
