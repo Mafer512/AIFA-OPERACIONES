@@ -55,15 +55,21 @@ describe('abrir un archivo cerrado', () => {
     test('un clic en el enlace lo firma 5 minutos, lo abre y lo anota', async () => {
         const w = { location: { replace: jest.fn() }, close: jest.fn() };
         window.open = jest.fn(() => w);
+        const li = document.createElement('li');
+        li.className = 'ca-item';
+        li.innerHTML = '<span class="ca-text">Llegó tarde   al turno del 3 de marzo</span><div class="ca-actions"></div>';
         const a = document.createElement('a');
         a.href = BASE + 'employee-cvs/amonest/1525_2.pdf';
         a.target = '_blank';
-        document.body.appendChild(a);
+        li.querySelector('.ca-actions').appendChild(a);
+        document.body.appendChild(li);
         a.click();
         await esperar(); await esperar();
         expect(llamadas.firmas[0]).toEqual(['employee-cvs', 'amonest/1525_2.pdf', 300, undefined]);
         expect(w.location.replace).toHaveBeenCalledWith('https://x/firmado/amonest/1525_2.pdf');
-        expect(llamadas.rpc).toContainEqual(['colab_bitacora_registrar', { p_accion: 'documento', p_num: '1525', p_detalle: { tipo: 'amonestacion', archivo: 'amonest/1525_2.pdf' } }]);
+        // Qué amonestación: su número y lo que dice en la ficha.
+        expect(llamadas.rpc).toContainEqual(['colab_bitacora_registrar', { p_accion: 'documento', p_num: '1525',
+            p_detalle: { tipo: 'amonestacion', archivo: 'amonest/1525_2.pdf', n: 2, titulo: 'Llegó tarde al turno del 3 de marzo' } }]);
     });
 
     test('«Descargar» pide el enlace de descarga y queda como descarga', async () => {
@@ -110,7 +116,15 @@ describe('anotar', () => {
 
     test('describe cada consulta en palabras', () => {
         expect(B.describir({ accion: 'buscar', detalle: { texto: 'juan', encontrado: '15' } })).toBe('«juan» → encontró No. 15');
-        expect(B.describir({ accion: 'documento', detalle: { tipo: 'cv', vista: 'previa' } })).toBe('CV (vista previa)');
+        expect(B.describir({ accion: 'documento', detalle: { tipo: 'cv', vista: 'previa', archivo: '880.pdf' } })).toBe('CV (currículum) (vista previa) · archivo 880.pdf');
+        const com = { accion: 'documento', detalle: { tipo: 'comentario', n: 2, titulo: 'Felicitación por apoyo', archivo: 'comentarios/1551_2.pdf' } };
+        expect(B.etiqueta(com)).toBe('Abrió un comentario');
+        expect(B.describir(com)).toBe('Comentario #2: «Felicitación por apoyo» · archivo 1551_2.pdf');
+        const curso = { accion: 'documento', detalle: { tipo: 'curso', titulo: 'Seguridad en plataforma', archivo: '1551/constancia.pdf' } };
+        expect(B.describir(curso)).toBe('Constancia del curso: «Seguridad en plataforma» · archivo constancia.pdf');
+        expect(B.describir({ accion: 'ficha', detalle: { mostro: ['INE (frente)', 'CV'] } })).toBe('En la ficha se mostraron: INE (frente), CV');
+        expect(B.etiqueta({ accion: 'descargar', detalle: { que: 'tabla completa', formato: 'excel' } })).toBe('Descargó la tabla completa');
+        expect(B.etiqueta({ accion: 'descargar', detalle: { tipo: 'cv' } })).toBe('Descargó el CV');
         expect(B.navegador('Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537')).toBe('Windows · Chrome');
     });
 });

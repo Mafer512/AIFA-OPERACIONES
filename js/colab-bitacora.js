@@ -64,6 +64,32 @@
         return 'cv';
     }
 
+    /** El número de amonestación o comentario (archivo «1551_2.pdf» → 2). */
+    function indiceDe(r) {
+        const m = /_(\d+)\.[a-z0-9]+$/i.exec(r.path);
+        return /^(amonest|comentarios)\//i.test(r.path) && m ? Number(m[1]) : undefined;
+    }
+
+    /** Qué dice el documento en la pantalla: el texto de la amonestación o comentario, o el nombre del curso. */
+    function tituloDe(a) {
+        if (!a || !a.closest) return undefined;
+        const t = a.getAttribute('data-doc')
+            || (a.closest('.ca-item') && a.closest('.ca-item').querySelector('.ca-text') && a.closest('.ca-item').querySelector('.ca-text').textContent)
+            || (a.closest('.colab-curso-item') && a.closest('.colab-curso-item').querySelector('.colab-curso-name') && a.closest('.colab-curso-item').querySelector('.colab-curso-name').textContent)
+            || '';
+        const limpio = String(t).replace(/\s+/g, ' ').trim();
+        return limpio ? limpio.slice(0, 160) : undefined;
+    }
+
+    function detalleDoc(r, a, extra) {
+        const d = { tipo: tipoDe(r), archivo: r.path };
+        const n = indiceDe(r);
+        if (n) d.n = n;
+        const t = tituloDe(a);
+        if (t) d.titulo = t;
+        return Object.assign(d, extra || {});
+    }
+
     function numDe(r) {
         const partes = r.path.split('/');
         if (r.bucket === 'colab-cursos-pdfs') return partes.length > 1 ? partes[0] : null;
@@ -93,13 +119,14 @@
     /** Abre (o descarga) un archivo cerrado y lo anota. */
     async function abrir(url, opciones) {
         const r = ruta(url);
+        const enlace = opciones && opciones.enlace;
         if (!r) { root.open(url, '_blank', 'noopener'); return; }
         const descargar = Boolean(opciones && opciones.descargar);
         // La ventana se abre ya, con el clic: después de esperar la firma el navegador la bloquearía.
         const w = descargar ? null : root.open('', '_blank');
         try {
             const firmado = await firmar(url, { descargar });
-            anotar(descargar ? 'descargar' : 'documento', numDe(r), { tipo: tipoDe(r), archivo: r.path });
+            anotar(descargar ? 'descargar' : 'documento', numDe(r), detalleDoc(r, enlace));
             if (w) { try { w.opener = null; } catch (_) { /* nada */ } w.location.replace(firmado); return; }
             if (!w && !descargar) { root.open(firmado, '_blank', 'noopener'); return; }
             const a = doc.createElement('a');
@@ -119,7 +146,7 @@
         if (!a || !ruta(a.getAttribute('href'))) return;
         e.preventDefault();
         e.stopPropagation();
-        abrir(a.getAttribute('href'), { descargar: a.hasAttribute('download') });
+        abrir(a.getAttribute('href'), { descargar: a.hasAttribute('download'), enlace: a });
     }
 
     // Vistas previas del CV (en la ficha y en el editor): se firman antes de mostrarse.
@@ -133,7 +160,7 @@
             if (!r || !seVaAMostrar) return original.apply(this, arguments);
             const yo = this;
             return firmar(url).then(f => {
-                anotar('documento', numDe(r), { tipo: tipoDe(r), archivo: r.path, vista: 'previa' });
+                anotar('documento', numDe(r), detalleDoc(r, null, { vista: 'previa' }));
                 return original.call(yo, f);
             }).catch(e => { console.warn('[Colaboradores] Vista previa:', e && e.message); avisoError(); });
         };
@@ -164,13 +191,43 @@
         descargar: ['Descargó', 'download', '#b91c1c'], imprimir: ['Imprimió', 'print', '#b91c1c'],
         tabla: ['Abrió la tabla completa', 'table', '#3b6e8f'], organigrama: ['Abrió el organigrama', 'sitemap', '#3b6e8f'],
     };
-    const TIPO_DOC = { cv: 'CV', amonestacion: 'Amonestación', comentario: 'Comentario', curso: 'Curso' };
+    const TIPO_DOC = { cv: 'CV (currículum)', amonestacion: 'Amonestación', comentario: 'Comentario', curso: 'Constancia del curso' };
+
+    /** «Amonestación #2: «Llegó tarde…»» · «Constancia del curso: «Inglés»» · «CV (currículum)». */
+    function queDocumento(d) {
+        let s = TIPO_DOC[d.tipo] || 'Documento';
+        // Los anotados antes de guardar el número lo tienen en el archivo («1551_2.pdf»).
+        const n = d.n || ((d.tipo === 'amonestacion' || d.tipo === 'comentario') && /_(\d+)\.[a-z0-9]+$/i.test(d.archivo || '') ? Number(/_(\d+)\.[a-z0-9]+$/i.exec(d.archivo)[1]) : 0);
+        if (n) s += ' #' + n;
+        if (d.titulo) s += ': «' + d.titulo + '»';
+        if (d.vista) s += ' (vista previa)';
+        const archivo = d.archivo ? String(d.archivo).split('/').pop() : '';
+        if (archivo) s += ' · archivo ' + archivo;
+        return s;
+    }
+
+    const DOC_ART = { cv: 'el CV', amonestacion: 'una amonestación', comentario: 'un comentario', curso: 'una constancia de curso' };
+    /** El verbo con el documento: «Abrió una amonestación», «Descargó el CV». */
+    function etiqueta(f) {
+        const d = f.detalle || {};
+        if ((f.accion === 'documento' || f.accion === 'descargar') && DOC_ART[d.tipo]) return (f.accion === 'documento' ? 'Abrió ' : 'Descargó ') + DOC_ART[d.tipo];
+        if (f.accion === 'descargar' && d.que) return 'Descargó ' + (d.que === 'organigrama' ? 'el organigrama' : d.que === 'plazas vacantes' ? 'las plazas vacantes' : 'la ' + d.que);
+        if (f.accion === 'imprimir' && d.que === 'ficha') return 'Imprimió la ficha';
+        return (NOMBRE_ACCION[f.accion] || [f.accion])[0];
+    }
 
     function describir(f) {
         const d = f.detalle || {};
         if (f.accion === 'buscar') return [d.num ? 'No. ' + d.num : '', d.texto ? '«' + d.texto + '»' : ''].filter(Boolean).join(' · ') + (d.encontrado ? ' → encontró No. ' + d.encontrado : d.encontrado === null ? ' → sin resultados' : '');
-        if (f.accion === 'documento' || (f.accion === 'descargar' && d.tipo)) return (TIPO_DOC[d.tipo] || 'Documento') + (d.vista ? ' (vista previa)' : '');
-        if (f.accion === 'descargar' || f.accion === 'imprimir') return [d.que, d.formato ? String(d.formato).toUpperCase() : '', d.filas ? d.filas + ' renglones' : ''].filter(Boolean).join(' · ');
+        if (f.accion === 'documento' || (f.accion === 'descargar' && d.tipo)) return queDocumento(d);
+        if (f.accion === 'ficha') return Array.isArray(d.mostro) && d.mostro.length ? 'En la ficha se mostraron: ' + d.mostro.join(', ') : 'Datos de la ficha';
+        if (f.accion === 'imprimir' && d.que === 'ficha') return 'La ficha completa (datos y documentos)';
+        if (f.accion === 'tabla') return 'Lista de todo el personal';
+        if (f.accion === 'organigrama') return 'Organigrama de la Dirección';
+        if (f.accion === 'descargar' || f.accion === 'imprimir') {
+            const fmt = { excel: 'Excel', csv: 'CSV', pdf: 'PDF', docx: 'Word', pptx: 'PowerPoint' }[String(d.formato || '').toLowerCase()] || (d.formato ? String(d.formato).toUpperCase() : '');
+            return [fmt ? 'En ' + fmt : '', d.modo ? 'vista ' + d.modo : '', d.filas ? d.filas + ' renglones' : ''].filter(Boolean).join(' · ');
+        }
         return '';
     }
 
@@ -251,9 +308,10 @@ body.dark-mode .colab-aviso-bitacora{color:#8cc0ec;background:rgba(111,168,220,.
             filas.map(f => {
                 const a = NOMBRE_ACCION[f.accion] || [f.accion, 'circle', '#64748b'];
                 const det = describir(f);
+                const lbl = etiqueta(f);
                 return '<tr><td>' + esc(fechaHora(f.creado_en)) + '</td>' +
                     '<td><b>' + esc(f.nombre || f.email || '—') + '</b>' + (f.nombre && f.email ? '<span class="cbit-sub">' + esc(f.email) + '</span>' : '') + '</td>' +
-                    '<td><span class="cbit-acc" style="--c:' + a[2] + '"><i class="fas fa-' + a[1] + '"></i>' + esc(a[0]) + '</span>' + (det ? '<span class="cbit-sub">' + esc(det) + '</span>' : '') + '</td>' +
+                    '<td><span class="cbit-acc" style="--c:' + a[2] + '"><i class="fas fa-' + a[1] + '"></i>' + esc(lbl) + '</span>' + (det ? '<span class="cbit-sub">' + esc(det) + '</span>' : '') + '</td>' +
                     '<td>' + (f.num_empleado ? '<b>No. ' + esc(f.num_empleado) + '</b>' + (f.colaborador ? '<span class="cbit-sub">' + esc(f.colaborador) + '</span>' : '') : '—') + '</td>' +
                     '<td>' + esc(f.ip || '—') + '<span class="cbit-sub">' + esc(navegador(f.navegador)) + '</span></td></tr>';
             }).join('') + '</tbody></table>';
@@ -263,7 +321,7 @@ body.dark-mode .colab-aviso-bitacora{color:#8cc0ec;background:rgba(111,168,220,.
         if (!filas.length) return;
         const c = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const lineas = [['Fecha y hora', 'Nombre', 'Correo', 'Acción', 'Detalle', 'No. empleado', 'Colaborador', 'IP', 'Navegador'].map(c).join(',')]
-            .concat(filas.map(f => [fechaHora(f.creado_en), f.nombre, f.email, (NOMBRE_ACCION[f.accion] || [f.accion])[0], describir(f), f.num_empleado, f.colaborador, f.ip, f.navegador].map(c).join(',')));
+            .concat(filas.map(f => [fechaHora(f.creado_en), f.nombre, f.email, etiqueta(f), describir(f), f.num_empleado, f.colaborador, f.ip, f.navegador].map(c).join(',')));
         const blob = new Blob(['﻿' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
         const a = doc.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = 'bitacora_colaboradores_' + hoyISO() + '.csv';
@@ -377,5 +435,5 @@ body.dark-mode .colab-aviso-bitacora{color:#8cc0ec;background:rgba(111,168,220,.
         else iniciar();
     }
 
-    return Object.freeze({ anotar, ruta, tipoDe, numDe, firmar, abrir, abrirBitacora, describir, navegador });
+    return Object.freeze({ anotar, ruta, tipoDe, numDe, indiceDe, firmar, abrir, abrirBitacora, describir, etiqueta, navegador });
 });

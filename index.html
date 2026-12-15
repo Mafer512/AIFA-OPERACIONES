@@ -14296,7 +14296,12 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
 
                         function renderFicha(c) {
                             // Bitácora de consultas (js/colab-bitacora.js): quién abrió qué ficha.
-                            try { window.colabBitacora?.('ficha', val(gc(c, 'num')), {}); } catch (_) { /* nunca estorba */ }
+                            try {
+                                // Qué documentos se ven al abrirla (se muestran solos en la ficha).
+                                const mostro = [['foto_ine', 'INE (frente)'], ['foto_ine_rev', 'INE (reverso)'], ['foto_cred', 'Credencial'],
+                                    ['foto_licencia', 'Licencia de manejo'], ['cv_url', 'CV']].filter(([k]) => val(gc(c, k))).map(([, t]) => t);
+                                window.colabBitacora?.('ficha', val(gc(c, 'num')), mostro.length ? { mostro } : {});
+                            } catch (_) { /* nunca estorba */ }
                             // Breadcrumb
                             const actionNombre = document.getElementById('colab-action-nombre');
                             if (actionNombre) actionNombre.textContent = val(gc(c, 'nombre')) || '—';
@@ -22364,7 +22369,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                     ? `<span class="colab-curso-badge recur"><i class="fas fa-redo"></i>${ccFreqLabel(curso.frecuencia_dias)}</span>`
                                     : `<span class="colab-curso-badge one-time"><i class="fas fa-file-alt"></i>Inico</span>`;
                                 const pdfBtns = curso.pdf_url
-                                    ? `<a href="${esc(curso.pdf_url)}" target="_blank" rel="noopener noreferrer" class="cc-btn view-pdf" title="Ver PDF"><i class="fas fa-file-pdf"></i> Ver PDF</a>`
+                                    ? `<a href="${esc(curso.pdf_url)}" target="_blank" rel="noopener noreferrer" class="cc-btn view-pdf" title="Ver PDF" data-doc="${esc(curso.nombre || '')}"><i class="fas fa-file-pdf"></i> Ver PDF</a>`
                                     : (canEdit ? `<label class="cc-btn up-pdf" title="Subir PDF"><i class="fas fa-upload"></i> Subir PDF<input type="file" accept="application/pdf" style="display:none" onchange="colabCursosSubirPdf('${esc(curso.id)}', this)"></label>` : '');
                                 const delBtn = canEdit ? `<button type="button" class="cc-btn del" title="Eliminar" onclick="event.stopPropagation();colabCursosEliminar('${esc(curso.id)}')"><i class="fas fa-trash-alt"></i></button>` : '';
                                 let nextInfo = '';
@@ -22528,7 +22533,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                                 : '';
                                     const recurTag = c.es_recurrente ? `<span class="badge cedit-curso-row-badge ms-1" style="background:#ede9fe;color:#5b21b6">${ccFreqLabel(c.frecuencia_dias)}</span>` : '';
                                     const pdfBtn = c.pdf_url
-                                        ? `<a href="${esc(c.pdf_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-danger btn-sm py-0 px-1" style="font-size:.68rem" title="Ver PDF"><i class="fas fa-file-pdf"></i></a>`
+                                        ? `<a href="${esc(c.pdf_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-danger btn-sm py-0 px-1" style="font-size:.68rem" title="Ver PDF" data-doc="${esc(c.nombre || '')}"><i class="fas fa-file-pdf"></i></a>`
                                         : `<label class="btn btn-outline-primary btn-sm py-0 px-1" style="font-size:.68rem" title="Subir PDF"><i class="fas fa-upload"></i><input type="file" accept="application/pdf" style="display:none" onchange="colabCursosSubirPdf('${esc(c.id)}', this)"></label>`;
                                     const curFreqVal = c.frecuencia_dias && ![365,180,730,90].includes(c.frecuencia_dias) ? 'custom' : String(c.frecuencia_dias||'365');
                                     const editPanel = `<div class="cedit-curso-edit-panel" id="cep-${esc(c.id)}">
@@ -42927,7 +42932,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <!-- Nieve de bienvenida en diciembre: unos segundos en la pantalla de acceso y al entrar (js/nieve.js). -->
     <script src="js/nieve.js?v=3" defer></script>
     <!-- Colaboradores: bitácora de consultas y archivos cerrados con enlace firmado (js/colab-bitacora.js). -->
-    <script src="js/colab-bitacora.js?v=1" defer></script>
+    <script src="js/colab-bitacora.js?v=2" defer></script>
     <link rel="stylesheet" href="agenda-privada.css?v=10">
     <script src="js/tono-iphone.js?v=1"></script>
     <script src="js/agenda-privada.js?v=10"></script>
