@@ -13579,7 +13579,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
-                    <script src="js/colab-organigrama.js?v=20261215-mapa"></script>
+                    <script src="js/colab-organigrama.js?v=20261215-bitacora"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -14295,6 +14295,8 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                         }
 
                         function renderFicha(c) {
+                            // Bitácora de consultas (js/colab-bitacora.js): quién abrió qué ficha.
+                            try { window.colabBitacora?.('ficha', val(gc(c, 'num')), {}); } catch (_) { /* nunca estorba */ }
                             // Breadcrumb
                             const actionNombre = document.getElementById('colab-action-nombre');
                             if (actionNombre) actionNombre.textContent = val(gc(c, 'nombre')) || '—';
@@ -15750,6 +15752,10 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                 if (!result) result = todos.find(c => norm(gc(c, 'puesto')).includes(q));
                             }
 
+                            try {
+                                window.colabBitacora?.('buscar', result ? val(gc(result, 'num')) : null,
+                                    { num: numVal || undefined, texto: nameVal ? nameVal.slice(0, 80) : undefined, encontrado: result ? val(gc(result, 'num')) : null });
+                            } catch (_) { /* nunca estorba */ }
                             if (!result) {
                                 const msgEl = document.getElementById('colab-vacio-msg');
                                 if (msgEl) {
@@ -42920,6 +42926,8 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/seguimiento.js?v=64"></script>
     <!-- Nieve de bienvenida en diciembre: unos segundos en la pantalla de acceso y al entrar (js/nieve.js). -->
     <script src="js/nieve.js?v=3" defer></script>
+    <!-- Colaboradores: bitácora de consultas y archivos cerrados con enlace firmado (js/colab-bitacora.js). -->
+    <script src="js/colab-bitacora.js?v=1" defer></script>
     <link rel="stylesheet" href="agenda-privada.css?v=10">
     <script src="js/tono-iphone.js?v=1"></script>
     <script src="js/agenda-privada.js?v=10"></script>

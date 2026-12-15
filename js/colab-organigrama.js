@@ -3804,6 +3804,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     async function descargar(ops) {
         if (_descargando || !st.modelo) return;
         _descargando = true;
+        try { if (root && typeof root.colabBitacora === 'function') root.colabBitacora('descargar', null, { que: 'organigrama', formato: ops.fmt, modo: ops.modo }); } catch (_) { /* nunca estorba */ }
         const fmt = FORMATOS[ops.fmt];
         const avanza = prepAbrir(fmt);
         try {
