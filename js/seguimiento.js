@@ -668,6 +668,12 @@
             (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + (r.n != null ? Number(r.n) || 0 : 1)));
             state.cargado = true;
             if (state.filtros.verCerradas && !state.historialCompleto) setTimeout(asegurarHistorial, 0);
+            // Quien crea tareas: el mapa del organigrama listo de antemano (subdirector automático y cadena).
+            if (puedeEditar() && !state.mapaPreparado) {
+                state.mapaPreparado = true;
+                const listo = () => { try { prepararSubdirectores(); } catch (_) { /* no estorba */ } };
+                if (window.requestIdleCallback) window.requestIdleCallback(listo, { timeout: 4000 }); else setTimeout(listo, 1500);
+            }
             state.errorCarga = null;
             return true;
         })().catch(e => {
@@ -3580,6 +3586,7 @@
         pintarDrawer();
         mostrarDrawer(true);
         if (t.subdireccion) autoSubdirector();
+        else prepararSubdirectores();
         setTimeout(() => { const ti = $('seg-dr-titulo'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 230);
     }
 
@@ -3600,7 +3607,15 @@
     function titularesMapa() {
         const m = state.mapaTitulares;
         if (m && Date.now() - m.en < MAPA_VIGENCIA_MS) return Promise.resolve(m.nodos);
+        // Ya viejo: se usa el que hay (sin esperar) y se renueva por detrás.
+        if (m && m.nodos) {
+            if (!state.mapaPromesa) leerMapa();
+            return Promise.resolve(m.nodos);
+        }
         if (state.mapaPromesa) return state.mapaPromesa;
+        return leerMapa();
+    }
+    function leerMapa() {
         state.mapaPromesa = (async () => {
             const f = window.colabTitularesDelMapa;
             if (typeof f !== 'function') return null;
@@ -3696,6 +3711,14 @@
             });
         }
         return pasos.length ? pasos : null;
+    }
+
+    /* El mapa y la lista de personas se preparan desde que se abre «Nueva tarea»
+       (y una vez al cargar el módulo, con el navegador desocupado): al elegir la
+       subdirección, el subdirector aparece al instante, sin esperar. */
+    function prepararSubdirectores() {
+        if (!state.personasCargadas && !state.personasPromesa) cargarPersonas();
+        titularesMapa().catch(() => null);
     }
 
     async function autoSubdirector() {

@@ -66,7 +66,9 @@ AS $$
            AND (x.em IS NULL OR x.em <> coalesce(p_quien, ''))
       ) z) END;
 $$;
-REVOKE ALL ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text) FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text) FROM public, anon;
+-- La regla de la base corre con el usuario conectado: necesita poder llamarla.
+GRANT EXECUTE ON FUNCTION public._seguimiento_cadena_limpia(jsonb, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public._seguimiento_cadena_primero(p jsonb, p_despues int DEFAULT -1)
 RETURNS int LANGUAGE sql IMMUTABLE
