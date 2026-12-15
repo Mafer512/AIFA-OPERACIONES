@@ -335,6 +335,8 @@
               '</div>' +
               '<div class="seg-head-actions">' +
                 '<button type="button" class="seg-btn" id="seg-btn-guia"' + tip('Guía', 'Cómo organizar tu información y dar de alta una tarea.', { ico: 'book-open' }) + '><i class="fas fa-book-open"></i>Guía</button>' +
+                // Tutorial interactivo (js/seguimiento-tutorial.js): sólo para quien crea tareas.
+                '<button type="button" class="seg-btn" id="seg-btn-tutorial" hidden' + tip('Tutorial', 'Te enseño a crear una tarea: el cursor se mueve por la página y lo hace contigo.', { ico: 'graduation-cap' }) + '><i class="fas fa-graduation-cap"></i>Tutorial</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-resumen"' + tip('Descargar resumen', 'Resumen ejecutivo en PDF o Excel: indicadores, quién hizo qué y cuánto tardó.', { ico: 'download' }) + '><i class="fas fa-download"></i>Descargar resumen</button>' +
                 '<button type="button" class="seg-btn seg-btn-avisos" id="seg-btn-avisos" hidden' + tip('Avisos al teléfono', 'Para que te llegue al teléfono cuando te entreguen una tarea para validar.', { ico: 'bell' }) + '><i class="fas fa-bell"></i>Avisos</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-historial" hidden' + tip('Historial', 'Quién dio de alta, cambió o eliminó cada tarea, y cuándo. Lo registra la base.', { ico: 'clock-rotate-left' }) + '><i class="fas fa-clock-rotate-left"></i>Historial</button>' +
@@ -534,6 +536,8 @@
         if (his) his.hidden = !esAdmin();
         const nueva = $('seg-btn-nueva');
         if (nueva) nueva.hidden = !puedeEditar();
+        const tuto = $('seg-btn-tutorial');
+        if (tuto) tuto.hidden = !puedeEditar() || !window.SeguimientoTutorial;
         if (!state.cargado) {
             pintarCargando();
             const ok = await cargar();
@@ -3866,6 +3870,11 @@
               '<button type="button" class="seg-icon-btn" data-m="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
             '<div class="seg-modal-body seg-gc">' +
               '<p class="seg-gc-intro">Una tarea es algo que alguien tiene que cumplir para una fecha. Bien capturada, cualquiera puede ver <b>qué falta, quién lo atiende y si va a tiempo</b>, sin tener que preguntar.</p>' +
+              (puedeEditar() && window.SeguimientoTutorial
+                ? '<div class="seg-gc-tuto"><i class="fas fa-graduation-cap"></i><span><b>¿Prefieres verlo?</b> El tutorial mueve el cursor por la página y lo hace contigo.</span>' +
+                    '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary" data-segt-abrir="rapida"><i class="fas fa-bolt"></i>Tarea rápida</button>' +
+                    '<button type="button" class="seg-btn seg-btn-sm" data-segt-abrir="subtareas"><i class="fas fa-list-check"></i>Con subtareas</button></div>'
+                : '') +
 
               seccion(1, 'Antes de capturar, junta esta información',
                 '<div class="seg-gc-grid">' +
@@ -4583,7 +4592,13 @@
                   '</div>' +
                   (puedeRepartir ? '<button type="button" class="seg-ck-repartir" data-ck-accion="repartir"' +
                       tip('Repartir en el periodo', 'Les pone fechas a las ' + nSinFecha + ': divide el periodo del ' + C.fechaCorta(t.fecha_inicio) + ' al ' + C.fechaCorta(t.fecha_limite) + ' en tramos seguidos, uno por subtarea.', { ico: 'calendar-days' }) +
-                      '><i class="fas fa-wand-magic-sparkles"></i>Repartir ' + nSinFecha + ' en el periodo</button>' : '')
+                      '><i class="fas fa-wand-magic-sparkles"></i>Repartir ' + nSinFecha + ' en el periodo</button>' : '') +
+                  // Asistente: cuánto dura cada paso y el sistema pone las fechas, uno tras otro.
+                  (items.filter(i => !i.hecho).length && !cerrada
+                    ? '<button type="button" class="seg-ck-asistente" data-ck-accion="asistente"><span class="seg-ck-asis-ico"><i class="fas fa-calendar-week"></i></span>' +
+                        '<span><b>Asistente de fechas</b><small>Dime cuánto dura cada paso y yo les pongo inicio y fin, uno tras otro' + (t.fecha_limite ? ', dentro del plazo' : '') + '.</small></span>' +
+                        '<i class="fas fa-chevron-right"></i></button>'
+                    : '')
                 : (items.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin subtareas.</div>'));
     }
 
@@ -5305,6 +5320,155 @@
     }
 
     /** Cambio de una propiedad desde un menú del panel. */
+    /* ---------- Asistente de fechas de las subtareas ----------
+       Se dice cuánto dura cada paso (o se reparte parejo en el plazo) y el sistema
+       pone inicio y fin, uno tras otro, con o sin fines de semana. Se ve en una
+       línea de tiempo antes de aplicarlo y avisa si se pasa del plazo. */
+    function abrirAsistenteFechas() {
+        const t = tareaDelPanel();
+        const m = $('seg-modal');
+        if (!t || !m) return;
+        const todos = (t.checklist || []).filter(i => i && !i.hecho);
+        if (!todos.length) { toast('Primero agrega las subtareas (los pasos).', 'info'); return; }
+        const hayConFecha = todos.some(i => i.fecha);
+        const h = hoy();
+        const inicio = t.fecha_inicio || (t.fecha_limite && t.fecha_limite < h ? t.fecha_limite : h);
+        const a = state.asis = { id: t.id || null, inicio, habiles: true, todas: !hayConFecha, durs: {} };
+        repartirParejoAsistente();
+        // Las que ya tienen fecha conservan lo que duran.
+        todos.forEach(i => { if (i.fecha) a.durs[i.id] = C.diasSubtarea(i) || 1; });
+        m.hidden = false;
+        pintarAsistente();
+    }
+    function pasosAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        return (t && t.checklist || []).filter(i => i && !i.hecho && (a.todas || !i.fecha));
+    }
+    function repartirParejoAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        const pasos = pasosAsistente();
+        const total = t.fecha_limite && t.fecha_limite >= a.inicio ? C.diasDisponibles(a.inicio, t.fecha_limite, a.habiles) : pasos.length * 2;
+        C.duracionesParejas(pasos.length, total).forEach((d, k) => { a.durs[pasos[k].id] = d; });
+    }
+    function planAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        const pasos = pasosAsistente();
+        const r = C.planearSubtareas(t.checklist || [], { inicio: a.inicio, habiles: a.habiles, cuales: pasos.map(i => i.id), duraciones: pasos.map(i => a.durs[i.id] || 1) });
+        return { t, pasos, items: r.items, fin: r.fin, porId: new Map(r.items.map(i => [i.id, i])) };
+    }
+    function pintarAsistente() {
+        const m = $('seg-modal');
+        const a = state.asis;
+        if (!m || !a) return;
+        const { t, pasos, porId, fin } = planAsistente();
+        const lim = t.fecha_limite || null;
+        const sobra = lim && fin ? C.diasEntre(fin, lim) : null;
+        const disp = lim && lim >= a.inicio ? C.diasDisponibles(a.inicio, lim, a.habiles) : 0;
+        const usados = pasos.reduce((s, i) => s + (a.durs[i.id] || 1), 0);
+        // Línea de tiempo: del inicio al fin del plan o al plazo, lo que llegue más lejos.
+        const hasta = lim && lim > (fin || a.inicio) ? lim : (fin || a.inicio);
+        const dias = C.diasEntre(a.inicio, hasta) + 1;
+        const pct = iso => (C.diasEntre(a.inicio, iso) / dias * 100).toFixed(2) + '%';
+        const ancho = (x, y) => ((C.diasEntre(x, y) + 1) / dias * 100).toFixed(2) + '%';
+        const colores = ['#0d2152', '#3b6e8f', '#0f766e', '#b7791f', '#1565c0', '#7a4f0e'];
+        const regla = dias <= 45 ? '<div class="seg-asis-dias" style="grid-template-columns:repeat(' + dias + ',1fr)">' +
+            Array.from({ length: dias }, (_, k) => { const iso = C.sumarDias(a.inicio, k); return '<span class="' + (C.esFinde(iso) ? 'is-finde' : '') + (iso === lim ? ' is-lim' : '') + '">' + C.deISO(iso).getDate() + '</span>'; }).join('') + '</div>' : '';
+        const fecha = iso => C.fechaCorta(iso).replace(/ \d{4}$/, '');
+        const filas = pasos.map((i, k) => {
+            const p = porId.get(i.id) || {};
+            const ini = p.fecha_inicio || p.fecha;
+            const d = a.durs[i.id] || 1;
+            const fuera = lim && p.fecha > lim;
+            return '<div class="seg-asis-fila' + (fuera ? ' is-fuera' : '') + '" style="--c:' + colores[k % colores.length] + '">' +
+                '<span class="seg-asis-n">' + (k + 1) + '</span>' +
+                '<span class="seg-asis-nom" title="' + esc(i.texto) + '">' + esc(i.texto) + '</span>' +
+                '<span class="seg-asis-dur" role="group" aria-label="Duración de ' + esc(i.texto) + '">' +
+                  '<button type="button" data-asis="menos" data-id="' + esc(i.id) + '" aria-label="Un día menos"' + (d <= 1 ? ' disabled' : '') + '>−</button>' +
+                  '<input type="number" min="1" max="365" value="' + d + '" data-asis-dur="' + esc(i.id) + '" aria-label="Días">' +
+                  '<button type="button" data-asis="mas" data-id="' + esc(i.id) + '" aria-label="Un día más">+</button>' +
+                  '<small>' + (d === 1 ? 'día' : 'días') + (a.habiles ? ' háb.' : '') + '</small></span>' +
+                '<span class="seg-asis-rango">' + esc(fecha(ini)) + (ini !== p.fecha ? ' → ' + esc(fecha(p.fecha)) : '') + (fuera ? ' <i class="fas fa-triangle-exclamation" title="Se pasa del plazo"></i>' : '') + '</span>' +
+                '<span class="seg-asis-pista"><i style="left:' + pct(ini) + ';width:' + ancho(ini, p.fecha) + '"></i></span>' +
+                '</div>';
+        }).join('');
+        const estado = !lim ? '<span class="is-info"><i class="fas fa-circle-info"></i>La tarea no tiene fecha límite: se le pondrá el ' + esc(C.fechaLarga(fin)) + ', cuando termina el último paso.</span>'
+            : sobra >= 0 ? '<span class="is-ok"><i class="fas fa-circle-check"></i>Termina el ' + esc(C.fechaLarga(fin)) + (sobra ? ' · ' + plural(sobra, 'día', 'días') + ' antes del plazo' : ' · justo en el plazo') + '.</span>'
+            : '<span class="is-mal"><i class="fas fa-triangle-exclamation"></i>Se pasa ' + plural(-sobra, 'día', 'días') + ' del plazo (' + esc(C.fechaLarga(lim)) + ').</span>' +
+              '<button type="button" class="seg-btn seg-btn-sm" data-asis="parejo"><i class="fas fa-compress"></i>Que quepa en el plazo</button>';
+        m.innerHTML = '<div class="seg-modal-box seg-asis" id="seg-asis" role="dialog" aria-modal="true" aria-labelledby="seg-asis-t">' +
+            '<div class="seg-modal-head"><span class="seg-asis-ico"><i class="fas fa-calendar-week"></i></span><h3 id="seg-asis-t">Asistente de fechas<small>Cuánto dura cada paso; yo pongo inicio y fin, uno tras otro.</small></h3>' +
+              '<button type="button" class="seg-icon-btn" data-asis="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+            '<div class="seg-modal-body">' +
+              '<div class="seg-asis-ctl">' +
+                '<label class="seg-asis-campo"><span>Empieza el</span><input type="date" data-asis-inicio value="' + esc(a.inicio) + '"' + (lim ? ' max="' + esc(lim) + '"' : '') + '></label>' +
+                '<label class="seg-asis-sw"><input type="checkbox" data-asis-habiles' + (a.habiles ? ' checked' : '') + '><span></span>Sólo días hábiles<small>lunes a viernes</small></label>' +
+                (lim ? '<div class="seg-asis-plazo"><i class="fas fa-flag-checkered"></i><span>Plazo: <b>' + esc(fecha(lim)) + '</b><small>' + plural(disp, a.habiles ? 'día hábil' : 'día', a.habiles ? 'días hábiles' : 'días') + ' · usas ' + usados + '</small></span>' +
+                    '<button type="button" class="seg-btn seg-btn-sm" data-asis="parejo"' + tip('Repartir parejo', 'Divide el plazo entre los pasos, lo más parejo posible.', { ico: 'scale-balanced' }) + '><i class="fas fa-scale-balanced"></i>Repartir parejo</button></div>' : '') +
+              '</div>' +
+              (state.asis && (t.checklist || []).some(i => i && !i.hecho && i.fecha) ? '<label class="seg-asis-todas"><input type="checkbox" data-asis-todas' + (a.todas ? ' checked' : '') + '> Cambiar también las que ya tienen fecha</label>' : '') +
+              '<div class="seg-asis-tl">' + regla +
+                '<div class="seg-asis-lista">' + (filas || '<p class="seg-vacio-mini">Todas tus subtareas ya tienen fecha.</p>') + '</div></div>' +
+              '<div class="seg-asis-estado">' + (pasos.length ? estado : '') + '</div>' +
+            '</div>' +
+            '<div class="seg-dup-foot"><button type="button" class="seg-btn" data-asis="cerrar">Cancelar</button>' +
+              '<button type="button" class="seg-btn seg-btn-primary" data-asis="aplicar"' + (pasos.length ? '' : ' disabled') + '><i class="fas fa-calendar-check"></i>Poner fechas</button></div>' +
+            '</div>';
+        const box = m.querySelector('#seg-asis');
+        box.addEventListener('click', clicAsistente);
+        box.addEventListener('change', cambioAsistente);
+    }
+    function cerrarAsistente() {
+        state.asis = null;
+        const m = $('seg-modal');
+        if (m) { m.hidden = true; m.innerHTML = ''; }
+    }
+    function clicAsistente(e) {
+        const b = e.target.closest('[data-asis]');
+        const a = state.asis;
+        if (!b || !a) return;
+        const acc = b.dataset.asis;
+        if (acc === 'cerrar') { cerrarAsistente(); return; }
+        if (acc === 'menos' || acc === 'mas') {
+            a.durs[b.dataset.id] = Math.max(1, Math.min(365, (a.durs[b.dataset.id] || 1) + (acc === 'mas' ? 1 : -1)));
+            pintarAsistente();
+            return;
+        }
+        if (acc === 'parejo') { repartirParejoAsistente(); pintarAsistente(); return; }
+        if (acc === 'aplicar') aplicarAsistente();
+    }
+    function cambioAsistente(e) {
+        const a = state.asis;
+        if (!a) return;
+        const el = e.target;
+        if (el.matches('[data-asis-dur]')) a.durs[el.dataset.asisDur] = Math.max(1, Math.min(365, Math.round(+el.value || 1)));
+        else if (el.matches('[data-asis-inicio]') && el.value) a.inicio = el.value;
+        else if (el.matches('[data-asis-habiles]')) a.habiles = el.checked;
+        else if (el.matches('[data-asis-todas]')) a.todas = el.checked;
+        else return;
+        pintarAsistente();
+    }
+    function aplicarAsistente() {
+        const a = state.asis;
+        const { t, items, fin, pasos } = planAsistente();
+        if (!pasos.length || !fin) { cerrarAsistente(); return; }
+        cerrarAsistente();
+        const dr = state.dr;
+        // La tarea toma su inicio y, si no tenía, su fecha límite.
+        const patch = {};
+        const primero = items.filter(i => pasos.some(p => p.id === i.id)).map(i => i.fecha_inicio || i.fecha).sort()[0];
+        if (!t.fecha_inicio || (primero && primero < t.fecha_inicio)) patch.fecha_inicio = primero || a.inicio;
+        if (!t.fecha_limite) patch.fecha_limite = fin;
+        if (dr && dr.modo === 'crear') { Object.assign(dr.t, patch); dr.t.checklist = items; pintarDrawer(); }
+        else {
+            guardarChecklist(items);
+            if (Object.keys(patch).length && t.id) actualizar(t.id, patch, { bitacora: true });
+        }
+        toast('Listo: ' + plural(pasos.length, 'paso', 'pasos') + ' con fechas, del ' + C.fechaCorta(primero || a.inicio) + ' al ' + C.fechaCorta(fin) + '.', 'ok');
+    }
+
     function cambiarDesdePanel(patch) {
         const dr = state.dr;
         if (!dr) return;
@@ -6951,7 +7115,7 @@
         const dia = enDiarias();
         const vistas = dia ? [] : VISTAS.filter(v => !['lista', 'tablero', 'cronograma'].includes(v.clave))
             .map(v => ({ valor: 'vista:' + v.clave, texto: v.nombre, icono: v.icono, sel: state.vista === v.clave }));
-        const botones = [['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
+        const botones = [['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-tutorial', 'Tutorial', 'graduation-cap'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
             ['seg-btn-historial', 'Historial', 'clock-rotate-left'], ['seg-btn-acceso', 'Quién puede ver Seguimiento', 'user-lock']]
             .filter(([id]) => $(id) && !$(id).hidden)
             .map(([id, texto, icono]) => ({ valor: 'btn:' + id, texto, icono }));
@@ -7184,7 +7348,7 @@
         d.addEventListener('click', e => {
             const dupEnVivo = e.target.closest('#seg-dr-dup [data-dup-id]');
             if (dupEnVivo) { abrirTarea(dupEnVivo.dataset.dupId); return; }
-            const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
+            const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="asistente"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
                 '[data-ck-accion="con-fechas"], [data-ck-accion="sin-fechas"], [data-ck-accion="ver-cronograma"], [data-ck-ir], ' +
                 '[data-ck-accion="expandir"], [data-ck-accion="contraer"], [data-ck-accion="asignar"], [data-ck-accion="persona"], ' +
                 '[data-ck-accion="obs-abrir"], [data-ck-accion="adjuntar"], [data-ck-accion="archivo-quitar"], [data-ck-file], [data-ev], [data-ev-borrar], [data-coment-borrar]');
@@ -7233,6 +7397,7 @@
                 guardarChecklist(C.repartirSubtareas(t.checklist || [], t.fecha_inicio, t.fecha_limite));
                 return;
             }
+            if (b.dataset.ckAccion === 'asistente') { abrirAsistenteFechas(); return; }
             if (b.dataset.ckAccion === 'borrar') { quitarSubtarea(ckId); return; }
             if (b.dataset.ev != null) { abrirEvidencia(+b.dataset.ev); return; }
             accionPanel(b.dataset.dr, b);

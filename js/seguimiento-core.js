@@ -859,6 +859,61 @@
         tramos seguidos, uno por subtarea, que juntos lo cubren completo (6
         subtareas en 6 días = una por día; 3 en 6 días = dos días cada una).
         Las que ya tienen fecha no se tocan. Devuelve una lista nueva. */
+    /* ---------- Asistente de fechas de subtareas ----------
+       Cada paso con su duración, uno tras otro desde un inicio. Con «sólo días
+       hábiles» se brinca sábados y domingos (un paso no empieza ni termina en fin
+       de semana). */
+    const esFinde = iso => { const d = deISO(iso); const w = d ? d.getDay() : 1; return w === 0 || w === 6; };
+    function siguienteHabil(iso) { let x = iso; while (esFinde(x)) x = sumarDias(x, 1); return x; }
+    /** El día en que termina un tramo de «dias» días que empieza en «ini». */
+    function finDeTramo(ini, dias, habiles) {
+        const n = Math.max(1, Math.round(+dias || 1));
+        if (!habiles) return sumarDias(ini, n - 1);
+        let x = siguienteHabil(ini), cuenta = 1;
+        while (cuenta < n) { x = siguienteHabil(sumarDias(x, 1)); cuenta++; }
+        return x;
+    }
+    /** Días (hábiles o naturales) de «a» a «b», contando los dos. */
+    function diasDisponibles(a, b, habiles) {
+        if (!a || !b || b < a) return 0;
+        if (!habiles) return diasEntre(a, b) + 1;
+        let n = 0;
+        for (let x = a; x <= b; x = sumarDias(x, 1)) if (!esFinde(x)) n++;
+        return n;
+    }
+    /** Reparte «total» días entre «n» pasos lo más parejo posible (al menos 1 cada uno). */
+    function duracionesParejas(n, total) {
+        if (n <= 0) return [];
+        const t = Math.max(n, Math.round(+total || n));
+        return Array.from({ length: n }, (_, k) => Math.floor((k + 1) * t / n) - Math.floor(k * t / n));
+    }
+    /**
+     * Pone fechas a los pasos, uno tras otro: el primero empieza en «inicio» y cada
+     * uno empieza el día (hábil) siguiente al que termina el anterior.
+     * o: { inicio, duraciones: [días por paso], habiles, cuales: [ids a fechar] }
+     * Devuelve { items, fin } (fin: el último día que ocupa el plan).
+     */
+    function planearSubtareas(items, o) {
+        const lista = Array.isArray(items) ? items : [];
+        const op = o || {};
+        if (!op.inicio) return { items: lista.slice(), fin: null };
+        const cuales = Array.isArray(op.cuales) ? new Set(op.cuales) : null;
+        const dur = op.duraciones || [];
+        let cursor = op.habiles ? siguienteHabil(op.inicio) : op.inicio;
+        let fin = null, k = 0;
+        const nuevos = lista.map(i => {
+            if (!i || (cuales && !cuales.has(i.id))) return i;
+            const ini = op.habiles ? siguienteHabil(cursor) : cursor;
+            const hasta = finDeTramo(ini, dur[k++] || 1, op.habiles);
+            cursor = sumarDias(hasta, 1);
+            fin = hasta;
+            const nuevo = Object.assign({}, i, { fecha: hasta });
+            if (ini !== hasta) nuevo.fecha_inicio = ini; else delete nuevo.fecha_inicio;
+            return nuevo;
+        });
+        return { items: nuevos, fin };
+    }
+
     function repartirSubtareas(items, inicio, fin) {
         const lista = Array.isArray(items) ? items : [];
         if (!inicio || !fin || fin < inicio) return lista.slice();
@@ -1423,6 +1478,7 @@
         normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
         estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas, personasDe, asignadosDe, asignarSubtarea, repartoDe,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
+        planearSubtareas, duracionesParejas, diasDisponibles, finDeTramo, siguienteHabil, esFinde,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
         posiblesDuplicadas, bloqueaDuplicado,
         alcanceDeArea, alcancesPosibles, filtrarAlcance, urgenciaMando, resumenMando, desgloseMando,
