@@ -479,13 +479,14 @@
             if (cierre) {
                 const carril = llegada ? 'LLEGADA' : 'SALIDA';
                 const opsOficio = cierre >= OFICIO_SIN_MIXTAS_DESDE && opDelta && esFilaMixta() ? 0 : opDelta;
-                // En el cierre, los kilos de la operación (nacional + internacional,
-                // lo vacío vale 0) van completos al lado que diga TIPO DE
-                // OPERACIÓN, igual que la operación: una internacional capturada
-                // en la columna nacional suma como internacional, no se pierde.
-                const opInt = esInternacional(operacion);
-                const subNac = opInt ? 0 : kg;
-                const subInt = opInt ? kg : 0;
+                // En el cierre, los kilos van del lado de su COLUMNA (nacional o
+                // internacional) y la operación del lado de TIPO DE OPERACIÓN,
+                // como el oficio: el Estafeta 615 SALIDA es internacional pero
+                // deja su carga en Mérida (columna nacional); el 10/12/2026 el
+                // oficio dio 98 / 2,343 t así, y por tipo de operación habría
+                // dado 69 / 2,372.
+                const subNac = nacKg;
+                const subInt = intKg;
                 const delDiaKg = kgPorCierre.get(cierre) || { nac: 0, int: 0, opsNac: 0, opsInt: 0 };
                 delDiaKg.nac += subNac;
                 delDiaKg.int += subInt;

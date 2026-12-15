@@ -142,24 +142,28 @@ describe('agregación', () => {
     expect(dia.SALIDA.NACIONAL.kg).toBe(11465);         // KG. DE CARGA SALIDA NLU
   });
 
-  test('en el cierre, una salida internacional con carga en la columna nacional suma como internacional', () => {
-    // Los kilos de la operación (nacional + internacional) van completos al
-    // lado de TIPO DE OPERACIÓN, igual que la operación.
+  test('en el cierre, una salida internacional con carga en la columna nacional suma su carga como nacional', () => {
+    // Como el oficio: los kilos del lado de su columna y la operación del lado
+    // de TIPO DE OPERACIÓN (Estafeta 615 SALIDA: internacional que deja la
+    // carga en Mérida; 10/12/2026, oficio 98 / 2,343 t).
     const r = agregar([
       manifiesto({ fecha: '2026-08-31', cierre: '2026-09-01', tipo: 'SALIDA', operacion: 'INTERNACIONAL', nac: 4150 })
     ]);
-    expect(r.sub.actual.dia.SALIDA.INTERNACIONAL.kg).toBe(4150);
-    expect(r.sub.actual.dia.SALIDA.NACIONAL.kg).toBe(0);
+    expect(r.sub.actual.dia.SALIDA.NACIONAL.kg).toBe(4150);
+    expect(r.sub.actual.dia.SALIDA.INTERNACIONAL.kg).toBe(0);
     expect(r.sub.actual.dia.SALIDA.INTERNACIONAL.ops).toBe(1);
+    expect(r.sub.actual.dia.SALIDA.NACIONAL.ops).toBe(0);
   });
 
-  test('en el cierre, una operación con kilos en las dos columnas suma ambas de su lado (lo vacío vale 0)', () => {
+  test('en el cierre, una operación con kilos en las dos columnas suma cada columna de su lado (lo vacío vale 0)', () => {
     const r = agregar([
       manifiesto({ fecha: '2026-08-31', cierre: '2026-09-01', tipo: 'LLEGADA', operacion: 'INTERNACIONAL', nac: 1000, int: 5000 }),
       manifiesto({ fecha: '2026-08-31', cierre: '2026-09-01', tipo: 'LLEGADA', operacion: 'NACIONAL', nac: 200, int: 300 })
     ]);
-    expect(r.sub.actual.dia.LLEGADA.INTERNACIONAL.kg).toBe(6000);
-    expect(r.sub.actual.dia.LLEGADA.NACIONAL.kg).toBe(500);
+    expect(r.sub.actual.dia.LLEGADA.INTERNACIONAL.kg).toBe(5300);
+    expect(r.sub.actual.dia.LLEGADA.NACIONAL.kg).toBe(1200);
+    expect(r.sub.actual.dia.LLEGADA.INTERNACIONAL.ops).toBe(1);
+    expect(r.sub.actual.dia.LLEGADA.NACIONAL.ops).toBe(1);
     // El Reporte de Carga (por FECHA) conserva cada columna en su campo.
     expect(r.porMes[7].impKg).toBe(5300);
     expect(r.porMes[7].nacLlegadaKg).toBe(1200);
