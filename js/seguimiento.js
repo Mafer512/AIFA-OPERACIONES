@@ -7751,6 +7751,7 @@
        pinta como una barra del alto de los accesos directos (cifras en chips y
        semáforo en luces); el detalle se despliega debajo sólo cuando se pide. */
     const ABREV = { SSO: 'SSO', SSA: 'SSA', SSC: 'SSC', SI: 'ING', SGE: 'SGE', DO: 'DO' };
+    const nivelCumplimiento = p => (p >= 85 ? 'is-bien' : p >= 60 ? 'is-regular' : 'is-mal');
 
     function pintarMando() {
         const el = $('seg-mando');
@@ -7777,6 +7778,12 @@
             ? '<button type="button" class="seg-mando-chip is-' + cls + '" data-mando="filtro" data-filtro="' + filtro + '"' + tip(plural(n, uno, varios), 'Abrir Seguimiento con sólo éstas.', { ico }) + '>' +
                 '<i class="fas fa-' + ico + '"></i><b>' + n + '</b>' + (n === 1 ? uno : varios) + '</button>'
             : '';
+        // Recuadro del detalle: ícono, cifra grande y qué es. En cero se ve apagado.
+        const stat = (acc, filtro, n, lbl, cls, ico) =>
+            '<button type="button" class="seg-mando-stat is-' + cls + (n ? '' : ' is-cero') + '" data-mando="' + acc + '"' + (filtro ? ' data-filtro="' + filtro + '"' : '') + '>' +
+              '<span class="seg-mando-stat-ico" aria-hidden="true"><i class="fas fa-' + ico + '"></i></span>' +
+              '<span class="seg-mando-stat-txt"><b>' + (n || 0) + '</b><small>' + esc(lbl) + '</small></span></button>';
+        const maxAbiertas = Math.max(1, ...desglose.map(d => d.abiertas || 0));
 
         // Semáforo en luces: sólo en la vista de toda la Dirección (una por subdirección).
         const luces = verArea
@@ -7806,6 +7813,7 @@
         const tituloDesglose = alc.tipo === 'todo' ? 'Por subdirección' : alc.tipo === 'subdireccion' ? 'Por gerencia' : 'Por responsable';
         const filaDesglose = d => '<button type="button" class="seg-mando-sem is-' + d.nivel + '" data-mando="area" data-tipo="' + alc.tipo + '" data-clave="' + esc(d.clave) + '">' +
             '<span class="seg-mando-luz" aria-hidden="true"></span><span class="seg-mando-sem-nom">' + esc(d.nombre) + '</span>' +
+            '<span class="seg-mando-sem-bar" aria-hidden="true"><i style="width:' + Math.round(((d.abiertas || 0) / maxAbiertas) * 100) + '%"></i></span>' +
             '<span class="seg-mando-sem-num">' + (d.vencidas ? '<b class="is-rojo">' + d.vencidas + '</b>' : '') + (d.porVencer ? '<b class="is-ambar">' + d.porVencer + '</b>' : '') +
               '<span>' + (d.abiertas || '—') + '</span></span></button>';
         const filaRenovacion = x => '<button type="button" class="seg-mando-ren' + (x.dias <= 30 ? ' is-pronto' : '') + '" data-mando="ver" data-id="' + esc(x.tarea.id) + '">' +
@@ -7829,8 +7837,10 @@
                       chip('detenida', r.detenidas, 'detenida', 'detenidas', 'naranja', 'circle-pause') +
                       (puedeValidar() && state.conValidacion ? chip('validar', r.porValidar, 'por validar', 'por validar', 'cian', 'stamp') : '')) +
                 chip('diarias', diariasHoy, 'diaria para hoy', 'diarias para hoy', 'sol', 'sun') +
-                '<span class="seg-mando-dato">' + (r.abiertas ? plural(r.abiertas, 'abierta', 'abiertas') : 'Sin tareas abiertas') +
-                  (r.cumplimiento == null ? '' : ' · <b>' + r.cumplimiento + '%</b> a tiempo') + '</span>' +
+                '<span class="seg-mando-dato">' +
+                  (r.cumplimiento == null ? '' : '<span class="seg-mando-anillo ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"></span>') +
+                  '<span class="seg-mando-dato-txt">' + (r.abiertas ? plural(r.abiertas, 'abierta', 'abiertas') : 'Sin tareas abiertas') +
+                  (r.cumplimiento == null ? '' : ' · <b>' + r.cumplimiento + '%</b> a tiempo') + '</span></span>' +
               '</div>' +
               luces +
               '<button type="button" class="seg-mando-toggle" data-mando="toggle" aria-expanded="' + Boolean(mando.abierto) + '" aria-controls="seg-mando-pop">' +
@@ -7841,26 +7851,41 @@
                 (opciones.length > 1 ? '<div class="seg-mando-alcance" role="group" aria-label="Qué ver">' + opciones.map((o, i) =>
                     '<button type="button" class="' + (o.tipo === alc.tipo ? 'is-on' : '') + '" data-mando="alcance" data-i="' + i + '" aria-pressed="' + (o.tipo === alc.tipo) + '">' + etiquetaAlcance(o) + '</button>').join('') + '</div>'
                   : '<span class="seg-mando-pop-t">' + esc(nombreAlcance(alc)) + '</span>') +
-                '<span class="seg-mando-corte">Corte: ' + esc(C.fechaLarga(h)) + '</span>' +
+                '<span class="seg-mando-corte"><i class="far fa-calendar" aria-hidden="true"></i>Corte: ' + esc(C.fechaLarga(h)) + '</span>' +
                 (puedeEditar() ? '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary" data-mando="instruccion"><i class="fas fa-bullhorn"></i>Dar una instrucción</button>' : '') +
                 '<button type="button" class="seg-btn seg-btn-sm" data-mando="abrir">Abrir Seguimiento<i class="fas fa-arrow-right"></i></button>' +
               '</div>' +
+              // Las cifras grandes de un vistazo; cada una abre Seguimiento ya filtrado.
+              '<div class="seg-mando-stats">' +
+                stat('abrir', '', r.abiertas, 'Abiertas', 'acero', 'layer-group') +
+                stat('filtro', 'vencida', r.vencidas, r.vencidas === 1 ? 'Vencida' : 'Vencidas', 'rojo', 'triangle-exclamation') +
+                stat('filtro', 'semana', r.semana, 'Vencen esta semana', 'ambar', 'hourglass-half') +
+                (puedeValidar() && state.conValidacion ? stat('filtro', 'validar', r.porValidar, 'Por validar', 'cian', 'stamp') : '') +
+                (r.cumplimiento == null ? '' :
+                  '<div class="seg-mando-stat is-anillo">' +
+                    '<span class="seg-mando-anillo is-grande ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"><b>' + r.cumplimiento + '%</b></span>' +
+                    '<span class="seg-mando-stat-txt"><b>' + r.cumplimiento + '%</b><small>Entregadas a tiempo</small></span></div>') +
+              '</div>' +
               '<div class="seg-mando-pop-grid">' +
-                '<section class="seg-mando-col">' +
-                  '<h3>Requiere atención<span class="seg-mando-n">' + r.atencion.length + '</span>' +
+                '<section class="seg-mando-col seg-mando-card">' +
+                  '<h3><i class="fas fa-bell" aria-hidden="true"></i>Requiere atención<span class="seg-mando-n">' + r.atencion.length + '</span>' +
                     (r.atencion.length > LIMITE_ATENCION ? '<button type="button" class="seg-link" data-mando="abrir">Ver todas</button>' : '') + '</h3>' +
                   (r.atencion.length
                       ? '<div class="seg-mando-lista">' + r.atencion.slice(0, LIMITE_ATENCION).map(filaAtencion).join('') + '</div>'
                       : '<p class="seg-mando-vacio"><i class="fas fa-circle-check"></i>Nada vencido, por vencer ni detenido.</p>' +
-                        (proximas.length ? '<h3 class="seg-mando-h3-sep">Próximas</h3><div class="seg-mando-lista">' + proximas.map(filaAtencion).join('') + '</div>' : '')) +
+                        (proximas.length ? '<h3 class="seg-mando-h3-sep"><i class="fas fa-calendar-day" aria-hidden="true"></i>Próximas</h3><div class="seg-mando-lista">' + proximas.map(filaAtencion).join('') + '</div>' : '')) +
                 '</section>' +
-                '<section class="seg-mando-col">' +
-                  '<h3>' + tituloDesglose + '</h3>' +
-                  (desglose.length ? '<div class="seg-mando-semaforo">' + desglose.map(filaDesglose).join('') + '</div>' : '<p class="seg-mando-vacio">Sin tareas abiertas.</p>') +
-                  '<h3 class="seg-mando-h3-sep">Renovaciones · 90 días</h3>' +
-                  (r.renovaciones.length ? '<div class="seg-mando-rens">' + r.renovaciones.slice(0, 4).map(filaRenovacion).join('') + '</div>'
-                      : '<p class="seg-mando-vacio">Ninguna licencia ni certificado por vencer.</p>') +
-                '</section>' +
+                '<div class="seg-mando-col seg-mando-col-der">' +
+                  '<section class="seg-mando-card">' +
+                    '<h3><i class="fas fa-sitemap" aria-hidden="true"></i>' + tituloDesglose + '</h3>' +
+                    (desglose.length ? '<div class="seg-mando-semaforo">' + desglose.map(filaDesglose).join('') + '</div>' : '<p class="seg-mando-vacio">Sin tareas abiertas.</p>') +
+                  '</section>' +
+                  '<section class="seg-mando-card">' +
+                    '<h3><i class="fas fa-rotate" aria-hidden="true"></i>Renovaciones · 90 días</h3>' +
+                    (r.renovaciones.length ? '<div class="seg-mando-rens">' + r.renovaciones.slice(0, 4).map(filaRenovacion).join('') + '</div>'
+                        : '<p class="seg-mando-vacio"><i class="fas fa-shield-halved"></i>Ninguna licencia ni certificado por vencer.</p>') +
+                  '</section>' +
+                '</div>' +
               '</div>' +
             '</div>';
         // El globo del menú cuenta las vencidas de su propia área.

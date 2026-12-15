@@ -2720,3 +2720,204 @@ body.dark-mode .seg-tag.is-mi-ok { color: #86efac; }
     .seg-esp-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .seg-esp-val { position: absolute; top: -9px; right: -6px; margin: 0; padding: 1px 8px; box-shadow: 0 0 0 2px var(--seg-surface), inset 0 0 0 1px color-mix(in srgb, #0e7f96 25%, transparent); }
 }
+
+/* ==========================================================================
+   Pendientes en el Inicio · diseño 3
+   Barra: tarjeta con acento marino a la izquierda, cifras como fichas con su
+   número en globo, anillo de cumplimiento y semáforo agrupado en una cápsula.
+   Detalle: recuadros con las cifras grandes, y tarjetas para «Requiere
+   atención», el desglose (con barra de carga) y las renovaciones.
+   Sólo marino, acero, verde azulado y dorado; el rojo y el ámbar, para alertas.
+   ========================================================================== */
+.seg-mando { --mn-navy: #0d2152; --mn-acero: #3b6e8f; --mn-teal: #0f766e; --mn-oro: #b7791f; }
+
+/* ---------- Barra ---------- */
+.seg-mando-barra {
+    position: relative; overflow: hidden; gap: 16px; min-height: 60px; padding: 9px 12px 9px 14px; border-radius: 16px;
+    background:
+        radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--mn-teal) 7%, transparent), transparent 46%),
+        var(--seg-surface);
+    border: 1px solid color-mix(in srgb, var(--mn-navy) 9%, var(--seg-border));
+    box-shadow: 0 1px 2px rgba(13, 33, 82, .06), 0 10px 28px -18px rgba(13, 33, 82, .45);
+    transition: box-shadow .2s ease, border-color .2s ease;
+}
+.seg-mando-barra::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+    background: linear-gradient(180deg, var(--mn-navy), var(--mn-teal));
+}
+.seg-mando-barra:hover { box-shadow: 0 1px 2px rgba(13, 33, 82, .06), 0 14px 32px -18px rgba(13, 33, 82, .55); }
+.seg-mando.is-abierto .seg-mando-barra { border-color: color-mix(in srgb, var(--mn-acero) 45%, var(--seg-border)); }
+
+.seg-mando-logo {
+    width: 40px; height: 40px; border-radius: 12px; font-size: .95rem;
+    background: linear-gradient(140deg, var(--mn-navy) 10%, var(--mn-acero) 60%, var(--mn-teal));
+    box-shadow: 0 6px 14px -6px rgba(13, 33, 82, .7), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+.seg-mando-logo.is-alerta::after { top: -4px; right: -4px; width: 12px; height: 12px; box-shadow: 0 0 0 0 rgba(220, 38, 38, .55); animation: segMandoLatido 2.2s ease-out infinite; }
+@keyframes segMandoLatido { 0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .5); } 70%, 100% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); } }
+.seg-mando-titulo b { font-size: .98rem; letter-spacing: -.01em; color: var(--seg-text); }
+.seg-mando-titulo small { font-size: .74rem; margin-top: 2px; }
+.seg-mando-cabeza:hover .seg-mando-titulo b { color: var(--seg-accent); }
+
+/* Fichas: el número va en su globo de color. */
+.seg-mando-chips { gap: 8px; padding-left: 16px; }
+.seg-mando-chip {
+    height: 34px; padding: 0 12px 0 5px; gap: 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--k) 8%, var(--seg-surface));
+    border-color: color-mix(in srgb, var(--k) 22%, transparent);
+    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.seg-mando-chip:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--k) 13%, var(--seg-surface)); box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--k) 70%, transparent); }
+.seg-mando-chip i { order: 3; font-size: .7rem; opacity: .75; }
+.seg-mando-chip b {
+    order: -1; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; display: inline-grid; place-items: center;
+    border-radius: 999px; background: var(--k); color: #fff; font-size: .78rem; font-weight: 800;
+    box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--k) 80%, transparent);
+}
+.seg-mando-ok { height: 34px; padding: 0 14px; font-size: .8rem; }
+
+/* Cumplimiento: anillo + texto. */
+.seg-mando-dato { display: inline-flex; align-items: center; gap: 9px; margin-left: 6px; }
+.seg-mando-dato-txt { line-height: 1.2; }
+.seg-mando-anillo {
+    --p: 0; --c: var(--seg-ok); position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%;
+    background: conic-gradient(var(--c) calc(var(--p) * 1%), color-mix(in srgb, var(--c) 14%, var(--seg-surface-2)) 0);
+}
+.seg-mando-anillo::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--seg-surface); }
+.seg-mando-anillo.is-regular { --c: #d97706; }
+.seg-mando-anillo.is-mal { --c: var(--seg-danger); }
+.seg-mando-anillo b { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; font-size: .8rem; font-weight: 800; color: var(--seg-text); }
+.seg-mando-anillo.is-grande { width: 54px; height: 54px; }
+.seg-mando-anillo.is-grande::after { inset: 6px; }
+
+/* Semáforo por subdirección: una sola cápsula con separadores. */
+.seg-mando-luces { gap: 0; padding: 3px; margin-left: 2px; border: 1px solid var(--seg-border); border-radius: 11px; background: var(--seg-surface-2); }
+.seg-mando-luz-btn { height: 28px; padding: 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--seg-muted); font-size: .68rem; transition: background .15s ease, color .15s ease; }
+.seg-mando-luz-btn:hover { background: var(--seg-surface); color: var(--seg-text); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.seg-mando-luz-btn + .seg-mando-luz-btn { position: relative; }
+.seg-mando-luz-btn + .seg-mando-luz-btn::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--seg-border); }
+.seg-mando-luz-btn .seg-mando-luz, .seg-mando-sem .seg-mando-luz, .seg-mando-fila .seg-mando-luz { box-shadow: 0 0 0 3px color-mix(in srgb, var(--l) 18%, transparent); }
+.seg-mando-luz-btn.is-vacio .seg-mando-luz { box-shadow: none; }
+
+.seg-mando-toggle {
+    height: 36px; padding: 0 14px; border-radius: 11px; border: 0;
+    background: linear-gradient(135deg, var(--mn-navy), var(--mn-acero)); color: #fff;
+    box-shadow: 0 6px 14px -8px rgba(13, 33, 82, .8); transition: filter .15s ease, transform .15s ease;
+}
+.seg-mando-toggle:hover { background: linear-gradient(135deg, var(--mn-navy), var(--mn-acero)); filter: brightness(1.1); transform: translateY(-1px); }
+
+/* ---------- Detalle ---------- */
+.seg-mando-pop {
+    margin-top: 10px; padding: 18px; border-radius: 18px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--mn-acero) 5%, var(--seg-surface)), var(--seg-surface) 140px);
+    border: 1px solid color-mix(in srgb, var(--mn-navy) 9%, var(--seg-border));
+    box-shadow: 0 1px 2px rgba(13, 33, 82, .06), 0 20px 44px -26px rgba(13, 33, 82, .5);
+    animation: segMandoIn2 .22s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes segMandoIn2 { from { opacity: 0; transform: translateY(-6px) scale(.995); } to { opacity: 1; transform: none; } }
+.seg-mando-pop-h { gap: 12px; padding-bottom: 14px; margin-bottom: 14px; }
+.seg-mando-pop-t { font-size: 1rem; letter-spacing: -.01em; }
+.seg-mando-corte { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--seg-surface-2); border: 1px solid var(--seg-border); font-size: .74rem; }
+.seg-mando-corte i { color: var(--mn-acero); }
+.seg-mando-corte { margin-right: auto; }
+.seg-mando-alcance { border-radius: 12px; }
+.seg-mando-alcance button.is-on { color: var(--mn-navy); }
+
+/* Cifras grandes */
+.seg-mando-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.seg-mando-stat {
+    --k: var(--mn-acero); display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; text-align: left; cursor: pointer;
+    border: 1px solid var(--seg-border); border-radius: 14px; background: var(--seg-surface); color: var(--seg-text); font: inherit;
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+button.seg-mando-stat:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--k) 40%, var(--seg-border)); box-shadow: 0 12px 24px -16px color-mix(in srgb, var(--k) 80%, transparent); }
+.seg-mando-stat.is-rojo { --k: var(--seg-danger); }
+.seg-mando-stat.is-ambar { --k: #c2710c; }
+.seg-mando-stat.is-cian { --k: var(--mn-teal); }
+.seg-mando-stat.is-cero { --k: #94a3b8; }
+.seg-mando-stat.is-anillo { cursor: default; }
+.seg-mando-stat-ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: color-mix(in srgb, var(--k) 12%, var(--seg-surface)); color: var(--k); font-size: .95rem; }
+.seg-mando-stat-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.seg-mando-stat-txt b { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; color: var(--seg-text); }
+.seg-mando-stat:not(.is-cero):not(.is-acero):not(.is-anillo) .seg-mando-stat-txt b { color: var(--k); }
+.seg-mando-stat-txt small { font-size: .72rem; color: var(--seg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-mando-stat.is-anillo .seg-mando-stat-txt b { font-size: 1.05rem; }
+.seg-mando-stat.is-anillo .seg-mando-anillo b { display: none; }
+
+/* Tarjetas */
+.seg-mando-pop-grid { gap: 14px; align-items: start; }
+.seg-mando-col-der { display: flex; flex-direction: column; gap: 14px; }
+.seg-mando-card { padding: 14px 14px 10px; border: 1px solid var(--seg-border); border-radius: 14px; background: var(--seg-surface); box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+.seg-mando-col h3, .seg-mando-card h3 { margin-bottom: 10px; color: var(--seg-text); font-size: .7rem; }
+.seg-mando-card h3 > i { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--mn-acero) 12%, var(--seg-surface)); color: var(--mn-acero); font-size: .7rem; }
+.seg-mando-n { min-width: 22px; height: 20px; display: inline-grid; place-items: center; padding: 0 7px; box-sizing: border-box; background: var(--mn-navy); border-color: transparent; color: #fff; font-weight: 800; }
+.seg-mando-h3-sep { margin-top: 16px !important; }
+
+/* Requiere atención: renglones con su barra de color y el estado en ficha. */
+.seg-mando-lista { gap: 6px; }
+.seg-mando-fila {
+    position: relative; padding: 10px 10px 10px 14px; border: 1px solid var(--seg-border); border-radius: 12px; background: var(--seg-surface);
+    transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.seg-mando-fila:last-child { border-bottom: 1px solid var(--seg-border); }
+.seg-mando-fila::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--l); }
+.seg-mando-fila:hover { background: var(--seg-surface); border-color: color-mix(in srgb, var(--l) 35%, var(--seg-border)); box-shadow: 0 8px 18px -14px color-mix(in srgb, var(--l) 80%, transparent); transform: translateX(2px); }
+.seg-mando-fila > .seg-mando-luz { display: none; }
+.seg-mando-nom { font-size: .88rem; }
+.seg-mando-folio { padding: 1px 6px; border-radius: 6px; background: var(--seg-surface-2); border: 1px solid var(--seg-border); color: var(--seg-muted); }
+.seg-mando-meta { margin-top: 3px; font-size: .72rem; }
+.seg-mando-estado { padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--l) 11%, var(--seg-surface)); font-size: .72rem; }
+.seg-mando-wa { border-radius: 10px; background: rgba(37, 165, 90, .1); transition: background .15s ease; }
+.seg-mando-wa:hover { background: rgba(37, 165, 90, .18); }
+
+/* Desglose: nombre, barra de carga y cifras. */
+.seg-mando-sem { gap: 10px; padding: 8px 6px; border-radius: 9px; border-bottom-color: transparent; }
+.seg-mando-sem + .seg-mando-sem { border-top: 1px solid var(--seg-border); border-bottom: 0; }
+.seg-mando-sem:hover { background: var(--seg-hover); }
+.seg-mando-sem-nom { flex: 0 1 46%; font-size: .82rem; font-weight: 600; }
+.seg-mando-sem-bar { flex: 1; min-width: 30px; height: 6px; border-radius: 999px; background: var(--seg-surface-2); box-shadow: inset 0 0 0 1px var(--seg-border); overflow: hidden; }
+.seg-mando-sem-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--l) 70%, #fff), var(--l)); }
+.seg-mando-sem.is-vacio .seg-mando-sem-bar i { display: none; }
+.seg-mando-sem-num { width: 92px; justify-content: flex-end; }
+.seg-mando-sem-num span { font-weight: 700; color: var(--seg-text); }
+.seg-mando-ren { padding: 8px 6px; border-radius: 9px; }
+.seg-mando-vacio { padding: 10px 12px; border-radius: 10px; background: var(--seg-surface-2); }
+.seg-mando-vacio i { color: var(--mn-teal); }
+
+/* Modo oscuro */
+body.dark-mode .seg-mando { --mn-navy: #8cc0ec; --mn-acero: #6fa8dc; --mn-teal: #2dd4bf; }
+body.dark-mode .seg-mando-barra { border-color: var(--seg-border); box-shadow: 0 10px 28px -18px rgba(0, 0, 0, .8); }
+body.dark-mode .seg-mando-barra::before { background: linear-gradient(180deg, #1f5f99, #0f766e); }
+body.dark-mode .seg-mando-logo { background: linear-gradient(140deg, #12304f, #1f5f99 60%, #0f766e); }
+body.dark-mode .seg-mando-toggle { background: linear-gradient(135deg, #1f5f99, #0f766e); }
+body.dark-mode .seg-mando-n { background: #1f5f99; }
+body.dark-mode .seg-mando-pop { background: var(--seg-surface); border-color: var(--seg-border); }
+body.dark-mode .seg-mando-chip.is-rojo, body.dark-mode .seg-mando-stat.is-rojo { --k: #f87171; }
+body.dark-mode .seg-mando-chip.is-ambar, body.dark-mode .seg-mando-stat.is-ambar { --k: #fbbf24; }
+body.dark-mode .seg-mando-chip.is-naranja { --k: #fb923c; }
+body.dark-mode .seg-mando-chip.is-cian, body.dark-mode .seg-mando-stat.is-cian { --k: #22d3ee; }
+body.dark-mode .seg-mando-chip.is-sol { --k: #fcd34d; }
+body.dark-mode .seg-mando-chip b { color: #0b1220; }
+body.dark-mode .seg-mando-fila.is-naranja, body.dark-mode .seg-mando-fila.is-detenida { --l: #fb923c; }
+body.dark-mode .seg-mando-fila.is-incompleta { --l: #fb7185; }
+
+/* Teléfono: la barra en recuadros (inicio-movil.css) y el detalle en una columna. */
+@media (max-width: 767.98px) {
+    .seg-mando-barra::before { width: 0; }
+    .seg-mando-chip { padding: 0 12px; }
+    .seg-mando-chip b { order: 0; display: block; min-width: 0; height: auto; padding: 0; justify-self: start; text-align: left; background: none; box-shadow: none; color: var(--k); }
+    body.dark-mode .seg-mando-chip b { color: var(--k); }
+    .seg-mando .seg-mando-fila { padding: 10px 10px 10px 14px; }
+    .seg-mando .seg-mando-estado { flex: 0 0 auto; padding: 3px 10px; }
+    .seg-mando-stat-txt small { white-space: normal; }
+    .seg-mando-chip i { order: 0; opacity: 1; }
+    .seg-mando-dato { justify-content: center; margin: 0; }
+    .seg-mando-toggle { color: var(--seg-accent); box-shadow: none; }
+    .seg-mando-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .seg-mando-stat { padding: 10px; gap: 10px; }
+    .seg-mando-stat-ico { width: 34px; height: 34px; }
+    .seg-mando-fila:hover { transform: none; }
+    .seg-mando-sem-nom { flex: 1 1 auto; }
+    .seg-mando-sem-bar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .seg-mando-logo.is-alerta::after { animation: none; } }
