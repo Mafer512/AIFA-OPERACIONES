@@ -2711,3 +2711,12 @@ body.dark-mode .seg-tag.is-mi-ok { color: #86efac; }
 .seg-acc-bar.is-pend > i { color: #b7791f; }
 .seg-chip-pend { border: 1px solid #e8c36b; background: #fff; color: #5c4300; border-radius: 999px; padding: 1px 10px; font-size: .76rem; font-weight: 700; margin: 2px 2px 0 0; }
 .seg-chip-pend:hover { background: #fdf0cf; }
+
+/* ---------- Teléfono: encabezado compacto y el contador de «Agenda» sin tapar la palabra ---------- */
+@media (max-width: 575px) {
+    .seg-crumb { flex-wrap: wrap; row-gap: 4px; }
+    .seg-crumb > span:first-child, .seg-crumb > .fa-chevron-right { display: none; }   /* «Dirección de Operación ›» ya se sabe */
+    .seg-crumb > span { white-space: nowrap; }
+    .seg-esp-txt b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .seg-esp-val { position: absolute; top: -9px; right: -6px; margin: 0; padding: 1px 8px; box-shadow: 0 0 0 2px var(--seg-surface), inset 0 0 0 1px color-mix(in srgb, #0e7f96 25%, transparent); }
+}
