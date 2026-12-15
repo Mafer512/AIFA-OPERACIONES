@@ -622,6 +622,9 @@
             out.push({
                 clave: n.clave, nivel: n.nivel, nombre: n.nombre, capturado: n.nombreCapturado || n.nombre,
                 ruta: Object.assign({}, n.ruta), cargo: n.cargoTexto || '',
+                // De quién depende (con las áreas acomodadas) y quiénes están ahí: para la cadena de validación.
+                padre: n.padre ? n.padre.clave : null,
+                nums: n.personas.map(p => p.num).filter(Boolean),
                 titular: t ? { num: t.persona.num || null, nombre: t.persona.nombre, puesto: t.persona.puesto || '', encargado: Boolean(t.encargado), fijo: Boolean(t.fijo) } : null,
             });
         });

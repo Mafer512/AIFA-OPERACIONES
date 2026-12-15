@@ -2921,3 +2921,50 @@ body.dark-mode .seg-mando-fila.is-incompleta { --l: #fb7185; }
     .seg-mando-sem-bar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .seg-mando-logo.is-alerta::after { animation: none; } }
+
+/* ==========================================================================
+   Validación por niveles: la cadena dentro del detalle de la tarea
+   ========================================================================== */
+.seg-cadena { margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--seg-border); border-radius: 14px; background: var(--seg-surface); }
+.seg-cadena-t { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; font-size: .68rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--seg-muted); }
+.seg-cadena-t i { color: #3b6e8f; }
+.seg-cadena ol { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.seg-cad-paso { --c: #94a3b8; position: relative; display: flex; align-items: flex-start; gap: 9px; flex: 1 1 150px; min-width: 0; padding-right: 22px; }
+.seg-cad-paso:not(:last-child)::after {
+    content: ''; position: absolute; top: 15px; left: 38px; right: 6px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 25%, var(--seg-border)));
+}
+.seg-cad-paso.is-ok { --c: #16a34a; }
+.seg-cad-paso.is-actual { --c: #0e7f96; }
+.seg-cad-paso.is-salto { --c: #cbd5e1; }
+.seg-cad-ico {
+    position: relative; z-index: 1; flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%;
+    background: color-mix(in srgb, var(--c) 14%, var(--seg-surface)); color: var(--c); font-size: .72rem;
+    box-shadow: 0 0 0 3px var(--seg-surface), 0 0 0 4px color-mix(in srgb, var(--c) 35%, transparent);
+}
+.seg-cad-paso.is-ok .seg-cad-ico { background: var(--c); color: #fff; }
+.seg-cad-paso.is-actual .seg-cad-ico { background: var(--c); color: #fff; animation: segCadLatido 2s ease-out infinite; }
+@keyframes segCadLatido { 0% { box-shadow: 0 0 0 3px var(--seg-surface), 0 0 0 4px rgba(14, 127, 150, .55); } 70%, 100% { box-shadow: 0 0 0 3px var(--seg-surface), 0 0 0 10px rgba(14, 127, 150, 0); } }
+.seg-cad-txt { display: flex; flex-direction: column; min-width: 0; padding-top: 1px; background: var(--seg-surface); padding-right: 6px; position: relative; z-index: 1; }
+.seg-cad-txt small { font-size: .62rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--c); }
+.seg-cad-paso.is-salto .seg-cad-txt small, .seg-cad-paso.is-espera .seg-cad-txt small { color: var(--seg-muted); }
+.seg-cad-txt b { font-size: .8rem; color: var(--seg-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-cad-txt em { font-style: normal; font-size: .68rem; color: var(--seg-muted); }
+.seg-cad-paso.is-actual .seg-cad-txt em { color: #0e7f96; font-weight: 700; }
+.seg-cad-paso.is-salto .seg-cad-txt b { color: var(--seg-muted); font-weight: 600; }
+@media (max-width: 575.98px) {
+    .seg-cadena ol { flex-direction: column; gap: 10px; }
+    .seg-cad-paso { flex: none; padding-right: 0; }
+    .seg-cad-paso:not(:last-child)::after { top: 34px; bottom: -10px; left: 14px; right: auto; width: 2px; height: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .seg-cad-paso.is-actual .seg-cad-ico { animation: none; } }
+/* En la ventana de entrega: el orden de quién la valida. */
+.seg-ent-cadena { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; counter-reset: paso; }
+.seg-ent-cadena li { counter-increment: paso; position: relative; display: flex; flex-direction: column; padding: 7px 12px 7px 32px; border-radius: 10px; border: 1px solid color-mix(in srgb, #0e7f96 30%, var(--seg-border)); background: color-mix(in srgb, #0e7f96 6%, var(--seg-surface)); line-height: 1.2; }
+.seg-ent-cadena li::before { content: counter(paso); position: absolute; left: 9px; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: #0e7f96; color: #fff; font-size: .62rem; font-weight: 800; display: grid; place-items: center; }
+.seg-ent-cadena li small { font-size: .6rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #0e7f96; }
+.seg-ent-cadena li b { font-size: .78rem; }
+.seg-ent-cadena li em { font-style: normal; font-size: .66rem; color: var(--seg-muted); }
+.seg-ent-cadena li.is-salto { border-style: dashed; border-color: var(--seg-border); background: var(--seg-surface-2); }
+.seg-ent-cadena li.is-salto::before { background: #cbd5e1; }
+.seg-ent-cadena li.is-salto small { color: var(--seg-muted); }

@@ -134,6 +134,30 @@
        «Valida» en Acceso (sólo lo de su área). */
     const puedeValidar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
     const requiereValidar = () => Boolean(state.conValidacion) && !puedeValidar();
+    /* Validación por niveles (db/seguimiento_cadena.sql): al entregar, la tarea lleva su
+       cadena (Coordinación → Gerencia → Subdirección → Dirección, según el organigrama)
+       y cada quien la valida cuando le toca. Sin cadena, valida quien siempre validó. */
+    const pasoActual = t => (t && Array.isArray(t.cadena) && t.cadena_paso != null && t.cadena[t.cadena_paso]) || null;
+    const conCadenaPendiente = t => Boolean(pasoActual(t));
+    function meToca(t) {
+        if (!t || t.estatus !== 'por_validar') return false;
+        const p = pasoActual(t);
+        if (!p) return puedeValidar();
+        if (esAdmin()) return true;
+        const yo = String(usuario().email || '').toLowerCase();
+        if (yo && String(p.email || '').toLowerCase() === yo) return true;
+        // Suplente: un editor con «Valida» en esa área.
+        return state.rol === 'editor' && Boolean(state.validador) && enMiArea(t.subdireccion, t.gerencia);
+    }
+    /** Lo que espera a quien está conectado (para contar): su paso, o sin cadena, lo de siempre.
+        El Director puede validar cualquiera, pero sólo cuenta las que ya llegaron a él. */
+    function esMiTurno(t) {
+        if (!meToca(t)) return false;
+        const p = pasoActual(t);
+        if (!p) return true;
+        const yo = String(usuario().email || '').toLowerCase();
+        return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador));
+    }
     /* Eliminar: sólo el admin, o quien valida (sólo lo de su área: la base lo
        limita con db/seguimiento_eliminar.sql). Los demás, si ya no aplica, la cancelan. */
     const puedeEliminar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
@@ -609,7 +633,7 @@
             const cm = cmBase && !cmBase.error && Array.isArray(cmBase.data) ? cmBase
                 : await c.from('seguimiento_comentarios').select('tarea_id').limit(50000);
             const columna = col => (cap ? Promise.resolve(cap.columnas[col] ? {} : { error: { message: 'no existe' } }) : c.from('seguimiento_tareas').select(col).limit(1));
-            const [val, esp, car, cor, nta, ent, inc, mail, rep] = await Promise.all([
+            const [val, esp, car, cor, nta, ent, inc, mail, rep, cad] = await Promise.all([
                 columna('entregada_en'),        // db/seguimiento_validacion.sql
                 columna('clase'),               // db/seguimiento_diarias.sql
                 columna('responsable_nombre'),  // db/seguimiento_cargos.sql (tareas al cargo)
@@ -620,7 +644,9 @@
                 columna('responsable_email'),   // cada responsable con su cuenta (db/seguimiento_mejoras.sql)
                 // Cada quien entrega su subtarea (db/seguimiento_entrega_subtareas.sql).
                 cap ? Promise.resolve({ data: cap.reparto }) : llamar('seguimiento_mi_reparto'),
+                columna('cadena'),              // validación por niveles (db/seguimiento_cadena.sql)
             ]);
+            state.conCadena = Boolean(cad && !cad.error);
             state.conValidacion = Boolean(val && !val.error);
             state.conDiarias = Boolean(esp && !esp.error);
             state.conCargo = Boolean(car && !car.error);
@@ -742,6 +768,9 @@
         if (!state.conNota) delete f.responsable_nota;
         if (!state.conEntrega) delete f.entrega_nota;
         if (!state.conIncompleta) { delete f.incompleta_nota; delete f.incompleta_por; }
+        // La cadena la revisa la base (db/seguimiento_cadena.sql); sin ese script no se manda.
+        if (!state.conCadena) { delete f.cadena; delete f.cadena_paso; }
+        delete f.cadena_paso;
         if (!state.conMejoras) delete f.responsable_email;
         else if ('responsable_email' in f) f.responsable_email = String(f.responsable_email || '').trim().toLowerCase() || null;
         // Sin la columna «corresponsables» tampoco se mandan los demás responsables.
@@ -921,6 +950,12 @@
             if (patchIn.estatus === 'completada' && !puedeValidar()) patchIn.estatus = 'por_validar';
             if (patchIn.estatus === 'por_validar') patchIn.entregada_por = usuario().nombre;
             if (patchIn.estatus === 'completada') patchIn.validada_por = usuario().nombre;
+            // Al entregarla, su cadena de validación por niveles (la base la revisa y decide).
+            if (['por_validar', 'completada'].includes(patchIn.estatus) && !['por_validar', 'completada'].includes(t.estatus)
+                && state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
+                const cad = await cadenaPara(t);
+                if (cad) patchIn.cadena = cad;
+            }
         }
         if (('subdireccion' in patchIn || 'gerencia' in patchIn) && !enMiArea('subdireccion' in patchIn ? patchIn.subdireccion : t.subdireccion, 'gerencia' in patchIn ? patchIn.gerencia : t.gerencia)) {
             toast(fueraDeArea(), 'error'); pintarDrawerSi(id, true); return false;
@@ -959,7 +994,7 @@
         const cambioEstatus = 'estatus' in patch && t.estatus !== antes.estatus;
         const entrego = cambioEstatus && t.estatus === 'por_validar';
         const valido = cambioEstatus && t.estatus === 'completada' && antes.estatus === 'por_validar';
-        let cs = C.cambios(antes, patch).filter(x => !['entregada_por', 'validada_por', 'incompleta_nota', 'incompleta_por'].includes(x.campo));
+        let cs = C.cambios(antes, patch).filter(x => !['entregada_por', 'validada_por', 'incompleta_nota', 'incompleta_por', 'cadena', 'cadena_paso'].includes(x.campo));
         if (entrego || valido) cs = cs.filter(x => x.campo !== 'estatus');
         if (o.bitacora !== false) {
             if (cs.length) bitacora(id, 'cambio', { cambios: cs });
@@ -979,7 +1014,10 @@
         // Una rutina no espera al visto bueno: la de mañana queda lista al entregar la de hoy.
         const sigRutina = entrego && C.diasRecurrencia(t) ? await programarSiguiente(t, { silencioso: true }) : null;
         if (entrego && !o.silencioso) {
-            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que ' + (state.conEntrega ? 'quien valida la revise; ya se le avisó.' : 'el Director la revise.') +
+            const primero = pasoActual(t);
+            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que ' +
+                (primero ? 'la validen por niveles. Primero: ' + (primero.nombre || primero.area) + ' (' + (NIVEL_CADENA[primero.nivel] || 'Área') + '); ya se le avisó.'
+                    : state.conEntrega ? 'quien valida la revise; ya se le avisó.' : 'el Director la revise.') +
                 (sigRutina ? ' La siguiente quedó para el ' + C.fechaLarga(sigRutina.fecha_limite) + '.' : ''), 'ok', { texto: 'Deshacer', fn: () => actualizar(id, { estatus: previo }) });
         }
         renderPronto();
@@ -1131,6 +1169,10 @@
                 '</div>';
             pintarEntrega();
             validadoresDe(t).then(q => { if (state.entrega && state.entrega.id === t.id) { state.entrega.quienes = q; pintarEntrega(); } });
+            // Por niveles: quién la va a validar, en orden (según el organigrama).
+            if (state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
+                cadenaPara(t).then(cad => { if (state.entrega && state.entrega.id === t.id) { state.entrega.cadena = cad; pintarEntrega(); } }).catch(() => {});
+            }
             setTimeout(() => $('seg-ent-nota')?.focus(), 60);
         });
     }
@@ -1154,13 +1196,23 @@
                 folio: C.folio(t), titulo: t.titulo, entregada_por: usuario().nombre, nota: nota ? recortar(nota, 300) : '',
                 evidencias: (t.evidencias || []).length + e.archivos.length,
             });
-            const quienes = e.quienes;
-            prev.innerHTML = state.conEntrega
+            // Con cadena, le llega primero al del primer nivel que tiene usuario.
+            const cad = Array.isArray(e.cadena) ? e.cadena : null;
+            const yo = String(usuario().email || '').toLowerCase();
+            const conUsuario = cad ? cad.filter(p => p.email && String(p.email).toLowerCase() !== yo) : [];
+            const quienes = cad && conUsuario.length ? [conUsuario[0].nombre || conUsuario[0].area] : e.quienes;
+            const orden = cad ? '<div class="seg-ent-lbl"><i class="fas fa-layer-group"></i>La validan por niveles, en este orden</div>' +
+                '<ol class="seg-ent-cadena">' + cad.map(p => {
+                    const salta = !p.email || String(p.email).toLowerCase() === yo;
+                    return '<li class="' + (salta ? 'is-salto' : '') + '"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(p.nombre || 'Sin titular') + '</b>' +
+                        (salta ? '<em>' + esc(!p.nombre ? 'se salta: sin titular' : !p.email ? 'se salta: sin usuario en Seguimiento' : 'eres tú: se salta') + '</em>' : '') + '</li>';
+                }).join('') + '</ol>' : '';
+            prev.innerHTML = orden + (state.conEntrega
                 ? '<div class="seg-ent-lbl"><i class="fas fa-bell"></i>Así le llega al teléfono ' +
                     (quienes == null ? 'a quien valida' : quienes.length ? 'a ' + esc(quienes.join(', ')) : 'a quien valida (todavía nadie valida esta área)') + '</div>' +
                   '<div class="seg-ent-notif"><span class="seg-ent-notif-ico" style="--c:' + ((C.SUBDIR[t.subdireccion] || {}).color || '#0a1f44') + '"><i class="fas fa-check"></i></span>' +
                     '<div><b>' + esc(av.titulo) + '</b><p>' + esc(av.cuerpo).replace(/\n/g, '<br>') + '</p></div></div>'
-                : '<div class="seg-ent-ayuda"><i class="fas fa-bell-slash"></i>Para avisarle al teléfono a quien valida, falta correr <code>db/seguimiento_entregas_push.sql</code> en Supabase.</div>';
+                : '<div class="seg-ent-ayuda"><i class="fas fa-bell-slash"></i>Para avisarle al teléfono a quien valida, falta correr <code>db/seguimiento_entregas_push.sql</code> en Supabase.</div>');
         }
     }
 
@@ -1886,14 +1938,62 @@
             abrirTarea(t.id);
             return false;
         }
-        if (t.estatus === 'por_validar') return puedeValidar() ? validarTarea(t) : retirarEntrega(t);
+        if (t.estatus === 'por_validar') return meToca(t) ? validarTarea(t) : retirarEntrega(t);
         if (t.estatus === 'completada') return actualizar(t.id, { estatus: 'pendiente' });
         return actualizar(t.id, { estatus: 'completada' });
     }
 
-    function validarTarea(t) {
-        if (!t || !puedeValidar()) return false;
-        return actualizar(t.id, { estatus: 'completada' });
+    async function validarTarea(t) {
+        if (!t || !meToca(t)) return false;
+        if (!conCadenaPendiente(t)) return actualizar(t.id, { estatus: 'completada' });
+        // Por niveles: el paso que toca. El Director, si no es su turno, puede validarla de una vez.
+        const p = pasoActual(t);
+        const yo = String(usuario().email || '').toLowerCase();
+        const esSuTurno = yo && String(p.email || '').toLowerCase() === yo;
+        let deUnaVez = false;
+        if (esAdmin() && !esSuTurno) {
+            const faltan = t.cadena.filter((x, i) => i >= t.cadena_paso && x.estado === 'pendiente' && String(x.email || '').toLowerCase() !== yo);
+            const ok = await confirmar({
+                tono: 'aviso', icono: 'stamp', iconoAceptar: 'stamp',
+                titulo: '¿Validarla de una vez?',
+                texto: 'Le toca a <b>' + esc(p.nombre || p.area) + '</b> (' + esc(NIVEL_CADENA[p.nivel] || 'Área') + ')' +
+                    (faltan.length > 1 ? ' y después ' + (faltan.length - 1) + (faltan.length - 1 === 1 ? ' nivel más' : ' niveles más') : '') +
+                    '. Si la validas ahora, queda terminada y esos pasos quedan como <b>saltados por ti</b>.',
+                tarjeta: tarjetaTarea(t),
+                aceptar: 'Validar de una vez', cancelar: 'Esperar a los niveles',
+            });
+            if (ok !== 'si') return false;
+            deUnaVez = true;
+        }
+        return validarPaso(t, deUnaVez);
+    }
+
+    async function validarPaso(t, deUnaVez) {
+        const c = await sb();
+        indicador('guardando');
+        const { data, error } = await c.rpc('seguimiento_validar_paso', { p_id: t.id, p_todo: Boolean(deUnaVez) });
+        const fila = Array.isArray(data) ? data[0] : data;
+        if (error || !fila) {
+            indicador('error');
+            toast('No se validó: ' + (error ? mensajeError(error) : 'la base no respondió.'), 'error');
+            return false;
+        }
+        indicador('ok');
+        const local = buscar(t.id) || t;
+        Object.assign(local, fila);
+        alCargo(local);
+        if (local.estatus === 'completada') {
+            bitacora(t.id, 'valido', {});
+            const sig = await programarSiguiente(local);
+            if (!sig) toast('«' + recortar(local.titulo, 48) + '» validada: queda como terminada.', 'ok');
+        } else {
+            const p = pasoActual(local);
+            bitacora(t.id, 'valido_paso', { nivel: (t.cadena[t.cadena_paso] || {}).area || '', sigue: p ? (p.nombre || p.area) : '' });
+            toast('Validaste tu parte. Ahora la revisa ' + (p ? (p.nombre || p.area) + ' (' + (NIVEL_CADENA[p.nivel] || 'Área') + ')' : 'el siguiente nivel') + '; ya se le avisó.', 'ok');
+        }
+        renderPronto();
+        pintarDrawerSi(t.id, true);
+        return true;
     }
 
     async function retirarEntrega(t) {
@@ -1926,7 +2026,7 @@
        Si ya estaba incompleta, sirve para mandarle otro comentario. */
     async function marcarIncompleta(t) {
         if (!t) return false;
-        if (!puedeValidar()) { toast('Sólo el Director o quien valida puede marcar una tarea como incompleta.', 'error'); return false; }
+        if (!puedeValidar() && !meToca(t)) { toast('Sólo el Director o quien valida puede marcar una tarea como incompleta.', 'error'); return false; }
         if (!state.conIncompleta) { toast('Para usar «Incompleta» falta correr db/seguimiento_incompleta.sql en Supabase.', 'error'); return false; }
         const ya = t.estatus === 'incompleta';
         const nombres = [responsablesTxt(t), t.entregada_por].map(x => String(x || '').trim()).filter(Boolean);
@@ -1958,7 +2058,7 @@
     }
 
     async function regresarTarea(t) {
-        if (!t || !puedeValidar()) return false;
+        if (!t || !(puedeValidar() || meToca(t))) return false;
         const ok = await confirmar({
             tono: 'aviso', icono: 'reply', iconoAceptar: 'reply',
             titulo: 'Regresar para corrección',
@@ -2398,14 +2498,15 @@
     function pintarValidar() {
         const el = $('seg-validar');
         if (!el) return;
-        if (!puedeValidar()) { el.innerHTML = ''; return; }
+        // Con la validación por niveles, también a quien le toca un paso aunque no sea validador.
+        if (!puedeValidar() && !state.tareas.some(esMiTurno)) { el.innerHTML = ''; return; }
         if (!state.conValidacion) {
             if (!esAdmin()) { el.innerHTML = ''; return; }
             el.innerHTML = '<i class="fas fa-stamp"></i><div class="seg-alerta-txt"><b>Validación del Director.</b> Para que lo que se marca como hecho espere tu visto bueno, ' +
                 'falta correr <code>db/seguimiento_validacion.sql</code> en Supabase (SQL Editor → Run).</div>';
             return;
         }
-        const lista = alcance().filter(t => t.estatus === 'por_validar')
+        const lista = alcance().filter(esMiTurno)
             .sort((a, b) => String(a.entregada_en || '').localeCompare(String(b.entregada_en || '')));
         if (!lista.length) { el.innerHTML = ''; return; }
         const primera = lista[0];
@@ -3506,7 +3607,7 @@
             try {
                 const dir = await cargarDirectorio();
                 if (!dir || !dir.length) return null;
-                const nodos = await f(dir, 'subdireccion');
+                const nodos = await f(dir);    // todos los niveles: también arma la cadena de validación
                 return Array.isArray(nodos) && nodos.length ? nodos : null;
             } catch (e) {
                 console.info('[Seguimiento] Sin el mapa del organigrama:', errTxt(e));
@@ -3525,7 +3626,8 @@
         const area = C.normalizar(sd.corto);
         if (mapa) {
             const meta = C.normalizar(sd.nombre);
-            const nodos = mapa.filter(n => [n.ruta && n.ruta.subdireccion, n.capturado, n.nombre].some(x => C.normalizar(x || '') === meta));
+            const nodos = mapa.filter(n => (!n.nivel || n.nivel === 'subdireccion')
+                && [n.ruta && n.ruta.subdireccion, n.capturado, n.nombre].some(x => C.normalizar(x || '') === meta));
             const n = nodos.find(x => /operacion/.test(C.normalizar((x.ruta && x.ruta.direccion) || ''))) || nodos[0];
             if (n) {                                            // el mapa manda, aunque no tenga titular
                 const t = n.titular;
@@ -3543,6 +3645,59 @@
         const cands = personas.filter(p => p.cuenta && /^subdirector/.test(C.normalizar(p.cargo || '')) && C.normalizar(p.cargo || '').includes(area));
         return cands[0] || null;
     }
+    /* La cadena de validación de una tarea, según el organigrama: desde el área del
+       responsable hacia arriba, quien encabeza cada nivel, hasta la Dirección.
+         · Si el responsable encabeza su área, empieza en el nivel de arriba.
+         · Si una misma persona encabeza dos niveles seguidos, es un solo paso.
+         · Un nivel sin titular, o cuyo titular no tiene usuario, va igual (la base lo
+           marca como saltado): así se ve en la cadena que se saltó y por qué.
+       Sin el mapa (sin permiso para leer Colaboradores) no hay cadena: se valida como
+       siempre. La base revisa lo que se manda (db/seguimiento_cadena.sql). */
+    const NIVEL_CADENA = { coordinacion: 'Coordinación', gerencia: 'Gerencia', subdireccion: 'Subdirección', direccion: 'Dirección', otro: 'Área' };
+    async function cadenaPara(t) {
+        if (!state.conCadena || !t) return null;
+        const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
+        const [mapa] = await Promise.all([titularesMapa().catch(() => null), pend ? pend.catch(() => {}) : null]);
+        if (!Array.isArray(mapa) || !mapa.length) return null;
+        const porClave = new Map(mapa.map(n => [n.clave, n]));
+        const personas = state.personas || [];
+        const norm = x => C.normalizar(x || '');
+        // ¿Quién es el responsable en el directorio?
+        let resp = t.responsable_num ? String(t.responsable_num) : null;
+        if (!resp) {
+            const nom = norm(personaDe(t));
+            const p = nom && personas.find(x => x.num && norm(x.nombre) === nom);
+            if (p) resp = String(p.num);
+        }
+        let nodo = resp ? mapa.find(n => (n.nums || []).some(x => String(x) === resp)) : null;
+        // Sin responsable en el mapa: el área de la tarea (su gerencia o su subdirección).
+        if (!nodo && t.gerencia) nodo = mapa.find(n => n.nivel === 'gerencia' && [n.nombre, n.capturado, n.ruta && n.ruta.gerencia].some(x => norm(x) === norm(t.gerencia)));
+        if (!nodo && C.SUBDIR[t.subdireccion] && t.subdireccion !== 'DO') {
+            const sd = norm(C.SUBDIR[t.subdireccion].nombre);
+            nodo = mapa.find(n => n.nivel === 'subdireccion' && [n.nombre, n.capturado, n.ruta && n.ruta.subdireccion].some(x => norm(x) === sd));
+        }
+        if (!nodo) nodo = mapa.find(n => n.nivel === 'direccion' && /operacion/.test(norm(n.nombre)));
+        if (!nodo) return null;
+        const pasos = [];
+        for (let n = nodo, vueltas = 0; n && vueltas < 8; n = n.padre ? porClave.get(n.padre) : null, vueltas++) {
+            const tit = n.titular;
+            if (tit && resp && String(tit.num) === resp) continue;           // él mismo encabeza: empieza arriba
+            const ant = pasos[pasos.length - 1];
+            if (tit && ant && ant.num && String(ant.num) === String(tit.num)) {   // la misma persona, dos niveles
+                ant.area = ant.area + ' y ' + n.nombre;
+                ant.nivel = n.nivel;
+                continue;
+            }
+            const cuentas = tit && tit.num ? personas.filter(p => p.cuenta && p.email && String(p.num) === String(tit.num)) : [];
+            pasos.push({
+                nivel: NIVEL_CADENA[n.nivel] ? n.nivel : 'otro', area: n.nombre,
+                num: tit ? (tit.num || null) : null, nombre: tit ? tit.nombre : null,
+                email: cuentas.length ? String(cuentas[0].email).toLowerCase() : null,
+            });
+        }
+        return pasos.length ? pasos : null;
+    }
+
     async function autoSubdirector() {
         const dr = state.dr;
         if (!dr || dr.modo !== 'crear') return;
@@ -3923,6 +4078,27 @@
             '</div>';
     }
 
+    /** La cadena de validación por niveles: quién validó, a quién le toca y qué se saltó. */
+    function htmlCadena(t) {
+        if (!t || !Array.isArray(t.cadena) || !t.cadena.length) return '';
+        const ICO = { validada: 'check', pendiente: 'hourglass-half', saltada: 'forward' };
+        const pasos = t.cadena.map((p, i) => {
+            const actual = t.estatus === 'por_validar' && i === t.cadena_paso;
+            const cls = p.estado === 'validada' ? 'is-ok' : actual ? 'is-actual' : p.estado === 'saltada' ? 'is-salto' : 'is-espera';
+            const quien = p.nombre || (p.estado === 'saltada' ? 'Sin titular' : '—');
+            const det = p.estado === 'validada'
+                ? 'Validó ' + (p.por_nombre || p.por || quien) + (p.en ? ' · ' + fechaDe(p.en) : '') +
+                  (p.como === 'suplente' ? ' (suplente)' : p.como === 'director' ? ' (Director)' : '')
+                : actual ? 'Le toca validar'
+                : p.estado === 'saltada' ? (p.motivo || 'Se saltó')
+                : t.estatus === 'por_validar' ? 'Después' : 'No llegó a este nivel';
+            return '<li class="seg-cad-paso ' + cls + '"' + tip(NIVEL_CADENA[p.nivel] || 'Área', (p.area || '') + (p.nota ? ' · «' + p.nota + '»' : ''), { ico: 'sitemap' }) + '>' +
+                '<span class="seg-cad-ico"><i class="fas fa-' + (actual ? 'user-clock' : ICO[p.estado] || 'circle') + '"></i></span>' +
+                '<span class="seg-cad-txt"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(quien) + '</b><em>' + esc(det) + '</em></span></li>';
+        }).join('');
+        return '<div class="seg-cadena"><div class="seg-cadena-t"><i class="fas fa-layer-group"></i>Validación por niveles</div><ol>' + pasos + '</ol></div>';
+    }
+
     /** La instrucción, a la vista bajo el resumen (se edita en los datos de la tarea). */
     function htmlResumenDescripcion(t) {
         const d = String(t.descripcion || '').trim();
@@ -3936,15 +4112,21 @@
             const quien = t.validada_por ? 'La validó ' + t.validada_por + (cuando ? ' el ' + cuando : '') + '.'
                 : cuando ? 'Se completó el ' + cuando + '.' : 'Ya se completó.';
             const entrega = t.entregada_en || t.entregada_por ? ' ' + textoEntrega(t) : '';
-            return '<div class="seg-barra-hecho is-done"><span class="seg-hecho is-done" aria-hidden="true"><i class="fas fa-check"></i></span>' +
+            return htmlCadena(t) + '<div class="seg-barra-hecho is-done"><span class="seg-hecho is-done" aria-hidden="true"><i class="fas fa-check"></i></span>' +
                 '<div class="seg-barra-txt"><b>' + (t.validada_por ? 'Hecha y validada' : 'Hecha') + '</b><small>' + esc(quien + entrega) + '</small></div>' +
                 (ed && !requiereValidar() ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="completar"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
         }
         if (t.estatus === 'por_validar') {
             const icono = '<span class="seg-hecho is-validar" aria-hidden="true"><i class="fas fa-hourglass-half"></i></span>';
-            if (puedeValidar()) {
-                return '<div class="seg-barra-hecho is-validar">' + icono +
-                    '<div class="seg-barra-txt"><b>Entregada · falta tu validación</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
+            const paso = pasoActual(t);
+            const yo = String(usuario().email || '').toLowerCase();
+            if (meToca(t)) {
+                const titulo = !paso ? 'Entregada · falta tu validación'
+                    : String(paso.email || '').toLowerCase() === yo ? 'Entregada · te toca validar (' + (NIVEL_CADENA[paso.nivel] || 'tu nivel') + ')'
+                    : esAdmin() ? 'Entregada · la está validando ' + (paso.nombre || paso.area)
+                    : 'Entregada · puedes validarla como suplente';
+                return htmlCadena(t) + '<div class="seg-barra-hecho is-validar">' + icono +
+                    '<div class="seg-barra-txt"><b>' + esc(titulo) + '</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                     '<div class="seg-barra-acc">' +
                       (state.conIncompleta
                         ? '<button type="button" class="seg-btn seg-btn-sm seg-btn-incompleta" data-dr="incompleta"' + tip('Incompleta', 'Le avisa en automático a quien la hizo, con tu comentario si escribes uno.', { ico: 'circle-exclamation' }) + '><i class="fas fa-circle-exclamation"></i>Incompleta</button>'
@@ -3952,8 +4134,8 @@
                       '<button type="button" class="seg-btn seg-btn-sm seg-btn-validar" data-dr="validar"' + tip('Validar', 'Queda como terminada, con tu nombre y la fecha.', { ico: 'stamp' }) + '><i class="fas fa-stamp"></i>Validar</button>' +
                     '</div></div>';
             }
-            return '<div class="seg-barra-hecho is-validar">' + icono +
-                '<div class="seg-barra-txt"><b>Entregada · espera la validación del Director</b><small>' + esc(textoEntrega(t)) + ' Cuando la valide, quedará como terminada.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
+            return htmlCadena(t) + '<div class="seg-barra-hecho is-validar">' + icono +
+                '<div class="seg-barra-txt"><b>' + esc(paso ? 'Entregada · la está validando ' + (paso.nombre || paso.area) + ' (' + (NIVEL_CADENA[paso.nivel] || 'Área') + ')' : 'Entregada · espera la validación del Director') + '</b><small>' + esc(textoEntrega(t)) + (paso ? ' Pasa sola a cada nivel; cuando la valide el último, quedará como terminada.' : ' Cuando la valide, quedará como terminada.') + '</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="retirar"><i class="fas fa-rotate-left"></i>Retirar entrega</button>' : '') + '</div>';
         }
         if (t.estatus === 'incompleta') {
@@ -4465,7 +4647,14 @@
         const items = (actual.checklist || []).map(i => (i.id !== item.id ? i : Object.assign({}, i, cambio)));
         estadoSubtareas('guardando');
         const antes = actual.estatus;
-        const ok = await actualizar(t.id, { checklist: items }, { bitacora: false, sinPintar: true });
+        const patch = { checklist: items };
+        // Si con ésta quedan todas, la base la entrega sola: va con su cadena de validación.
+        if (cambio.hecho && items.length && items.every(i => i.hecho) && !['por_validar', 'completada'].includes(actual.estatus)
+            && state.conCadena && !esAdmin() && C.claseDe(actual) !== 'diaria') {
+            const cad = await cadenaPara(actual);
+            if (cad) patch.cadena = cad;
+        }
+        const ok = await actualizar(t.id, patch, { bitacora: false, sinPintar: true });
         estadoSubtareas(ok ? 'ok' : 'error');
         if (!ok) { repintarChecklist(); return false; }
         if (extra) bitacora(t.id, extra.accion, extra.detalle);
@@ -4956,7 +5145,7 @@
 
     function iconoActividad(a) {
         return { creo: 'plus', cambio: 'pen', whatsapp: 'paper-plane', evidencia: 'paperclip', evidencia_borrada: 'trash', recurrencia: 'repeat',
-            entrego: 'share-from-square', valido: 'stamp', regreso: 'reply', incompleta: 'circle-exclamation', reparto: 'user-check', subentrega: 'share-from-square', subregreso: 'reply', subretiro: 'rotate-left', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
+            entrego: 'share-from-square', valido: 'stamp', valido_paso: 'stamp', regreso: 'reply', incompleta: 'circle-exclamation', reparto: 'user-check', subentrega: 'share-from-square', subregreso: 'reply', subretiro: 'rotate-left', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
     }
     function textoActividad(a) {
         const d = a.detalle || {};
@@ -4968,6 +5157,7 @@
             case 'evidencia_borrada': return 'quitó la evidencia ' + esc(d.nombre || '');
             case 'entrego': return 'entregó la tarea para que el Director la valide';
             case 'valido': return 'validó la tarea: queda como <b>terminada</b>';
+            case 'valido_paso': return 'validó su nivel' + (d.nivel ? ' (' + esc(d.nivel) + ')' : '') + (d.sigue ? '; ahora la revisa <b>' + esc(d.sigue) + '</b>' : '');
             case 'regreso': return 'la regresó para corrección' + (d.motivo ? ': «' + esc(d.motivo) + '»' : '');
             case 'reparto': return 'repartió subtareas: ' + esc((d.lista || []).join('; '));
             case 'subentrega': return 'entregó su subtarea «' + esc(d.subtarea || '') + '»' + (d.nota ? ': «' + esc(d.nota) + '»' : '');
@@ -7766,7 +7956,10 @@
             && t.estatus !== 'por_validar' && t.fecha_limite && t.fecha_limite <= h).length : 0;
         const opciones = opcionesMando();
         const verArea = alc.tipo === 'todo';
-        const alDia = !r.vencidas && !r.semana && !r.detenidas && !r.incompletas && !(puedeValidar() && state.conValidacion && r.porValidar);
+        // Por validar: las que esperan a quien está conectado (su nivel de la cadena, o lo de siempre).
+        const miValidar = state.conValidacion ? C.filtrarAlcance(formales, alc).filter(esMiTurno).length : 0;
+        const conValidar = state.conValidacion && (puedeValidar() || miValidar > 0);
+        const alDia = !r.vencidas && !r.semana && !r.detenidas && !r.incompletas && !miValidar;
         // Lo siguiente que vence, para que el detalle nunca quede vacío.
         const proximas = r.atencion.length ? [] : C.filtrarAlcance(formales, alc)
             .filter(t => C.estaAbierta(t) && t.fecha_limite && C.diasEntre(h, t.fecha_limite) >= 0)
@@ -7835,7 +8028,7 @@
                       chip('semana', r.semana, 'vence esta semana', 'vencen esta semana', 'ambar', 'hourglass-half') +
                       chip('incompleta', r.incompletas, 'incompleta', 'incompletas', 'rosa', 'circle-exclamation') +
                       chip('detenida', r.detenidas, 'detenida', 'detenidas', 'naranja', 'circle-pause') +
-                      (puedeValidar() && state.conValidacion ? chip('validar', r.porValidar, 'por validar', 'por validar', 'cian', 'stamp') : '')) +
+                      (conValidar ? chip('validar', miValidar, 'por validar', 'por validar', 'cian', 'stamp') : '')) +
                 chip('diarias', diariasHoy, 'diaria para hoy', 'diarias para hoy', 'sol', 'sun') +
                 '<span class="seg-mando-dato">' +
                   (r.cumplimiento == null ? '' : '<span class="seg-mando-anillo ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"></span>') +
@@ -7860,7 +8053,7 @@
                 stat('abrir', '', r.abiertas, 'Abiertas', 'acero', 'layer-group') +
                 stat('filtro', 'vencida', r.vencidas, r.vencidas === 1 ? 'Vencida' : 'Vencidas', 'rojo', 'triangle-exclamation') +
                 stat('filtro', 'semana', r.semana, 'Vencen esta semana', 'ambar', 'hourglass-half') +
-                (puedeValidar() && state.conValidacion ? stat('filtro', 'validar', r.porValidar, 'Por validar', 'cian', 'stamp') : '') +
+                (conValidar ? stat('filtro', 'validar', miValidar, 'Por validar', 'cian', 'stamp') : '') +
                 (r.cumplimiento == null ? '' :
                   '<div class="seg-mando-stat is-anillo">' +
                     '<span class="seg-mando-anillo is-grande ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"><b>' + r.cumplimiento + '%</b></span>' +
