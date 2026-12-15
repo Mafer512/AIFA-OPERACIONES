@@ -1735,6 +1735,6 @@
     }
 
     window.conciCierreSubsecretaria = {
-        abrirModalCierre, abrirModalCorreccion, abrirModalSolicitudes, cierresDeFecha, avisoCierreFaltante
+        abrirModalCierre, abrirModalCorreccion, abrirModalSolicitudes, cierresDeFecha, avisoCierreFaltante, puedeCerrar
     };
 })();

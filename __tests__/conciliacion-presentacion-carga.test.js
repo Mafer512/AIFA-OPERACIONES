@@ -119,6 +119,20 @@ describe('el modelo de la baraja', () => {
     expect(t.ACUM_TON).toBe('1,040,285.68');
   });
 
+  test('el día lleva las toneladas del libro, no las enteras corregidas por el oficio (14/12)', () => {
+    const datos = api.agregar({
+      filas: [
+        manifiesto({ fecha: '2026-12-13', cierre: '2026-12-14', nac: 25729, operacion: 'NACIONAL', tipo: 'SALIDA' }),
+        manifiesto({ fecha: '2026-12-13', cierre: '2026-12-14', int: 1322045.31 })
+      ],
+      columnas: COLUMNAS
+    }, '2026-12-14');
+    // El oficio del 14/12 mandó 25 + 1,322 = 1,347 enteras (el libro da 1,348).
+    datos.sub.actual.dia.enteras = { nacional: 25, internacional: 1322, total: 1347 };
+    const { texto: t } = api.modeloPresentacion(datos);
+    expect(t.DIA_TON).toBe('1,347.78');
+  });
+
   test('el renglón del día es el del SWEAR (lo cerrado ese día), no los vuelos con esa FECHA', () => {
     const datos = api.agregar({
       filas: [
@@ -156,16 +170,16 @@ describe('el modelo de la baraja', () => {
     const fila = n => m.filas.find(f => f.nombre === n);
     expect(fila('VOLARIS')).toMatchObject({ ops: '1,570', ton: '1.43' });
     expect(fila('AMERIJET')).toMatchObject({ ops: '1', ton: '1,774.72' });
-    expect(fila('ESTAFETA')).toMatchObject({ ops: '', ton: '' });
+    expect(fila('ESTAFETA')).toMatchObject({ ops: '0', ton: '0.00' });
     // El TOTAL es la suma de la tabla (con las fijas), no el conteo de manifiestos.
     expect(m.resumen.total).toEqual({ ops: 1571, ton: 1776.15 });
   });
 
-  test('una aerolínea sin operaciones deja su renglón y su tarjeta en blanco', () => {
+  test('una aerolínea sin operaciones lleva 0 en su renglón y su tarjeta', () => {
     const datos = api.agregar({ filas: [manifiesto({ fecha: '2026-08-31', int: 5000 })], columnas: COLUMNAS }, '2026-08-31');
     const m = api.modeloPresentacion(datos);
     const tsm = m.tarjetas[3][0];
-    expect(tsm).toMatchObject({ nombre: 'AERONAVES TSM', ops: '', ton: '' });
+    expect(tsm).toMatchObject({ nombre: 'AERONAVES TSM', ops: '0', ton: '0.00' });
     const estafeta = m.tarjetas[3].find(t => t.nombre === 'ESTAFETA');
     expect(estafeta).toMatchObject({ ops: '1', ton: '5.00' });
     expect(estafeta.logo).toBe('images/presentacion-carga/logos/estafeta.png');
@@ -219,13 +233,29 @@ describe('el .pptx', () => {
     expect((s6.match(/name="Logo /g) || [])).toHaveLength(5);
   });
 
-  test('un renglón sin operaciones lleva un espacio, no una celda vacía', async () => {
+  test('un renglón sin operaciones lleva 0, no una celda vacía', async () => {
     // Un tramo vacío pierde los 7 pt y el renglón crece hasta sacar la tabla
-    // de la diapositiva; la baraja original traía un espacio en esas celdas.
+    // de la diapositiva; sin operaciones va 0 (antes, un espacio).
     const s2 = await baraja.leer('ppt/slides/slide2.xml');
     const inicio = s2.indexOf('>ABSA<');
     const renglon = s2.slice(inicio, s2.indexOf('</a:tr>', inicio));
-    expect((renglon.match(/<a:t> <\/a:t>/g) || [])).toHaveLength(2);
+    expect(renglon).toContain('<a:t>0</a:t>');
+    expect(renglon).toContain('<a:t>0.00</a:t>');
+    expect(renglon).not.toMatch(/<a:t> ?<\/a:t>/);
+  });
+
+  test('una tarjeta sin operaciones lleva 0 en sus cifras', async () => {
+    let conCero = 0;
+    for (const n of [3, 4, 5, 6]) {
+      const s = await baraja.leer(`ppt/slides/slide${n}.xml`);
+      const formas = s.split('name="Cifras ').slice(1).map(f => f.slice(0, f.indexOf('</p:sp>')));
+      expect(formas.length).toBeGreaterThan(0);
+      for (const f of formas) {
+        expect(f).not.toMatch(/<a:t> ?<\/a:t>/);
+        if (f.includes('<a:t>0.00</a:t>')) conCero++;
+      }
+    }
+    expect(conCero).toBeGreaterThan(0);
   });
 
   test('las cifras de agosto de la original no vuelven', () => {

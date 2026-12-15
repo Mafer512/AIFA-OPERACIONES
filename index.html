@@ -26671,6 +26671,11 @@ FF
                                                             title="Mensaje para WhatsApp o Webex" aria-label="Mensaje para WhatsApp o Webex">
                                                             <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>SWEAR
                                                         </button>
+                                                        <!-- Conciliación del mes (js/conci-ajuste-mes.js): del 1 al 15, lo del mes anterior registrado en éste. -->
+                                                        <button class="btn btn-sm btn-outline-primary shadow-sm" type="button" id="btn-conci-ajuste-mes" disabled
+                                                            title="La Conciliación del mes se habilita del 1 al 15 de cada mes" aria-label="Conciliación del mes">
+                                                            <i class="fas fa-scale-balanced me-1" aria-hidden="true"></i>Conciliación del mes
+                                                        </button>
                                                         <!-- Exportar y capturar: van juntos; si no caben en el renglón, bajan en bloque a la derecha. -->
                                                         <div class="conci-manifest-acciones">
                                                         <div class="dropdown">
@@ -43284,6 +43289,55 @@ FF
         </div>
     </div>
 </div>
+<!-- MODAL: CONCILIACIÓN DEL MES (js/conci-ajuste-mes.js) — previo de lo que pasa al mes
+     anterior, confirmación con contraseña y el mensaje para la Superioridad. -->
+<div class="modal fade" id="modalConciAjusteMes" tabindex="-1" aria-labelledby="modalConciAjusteMesLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg">
+            <div class="modal-header conci-msg-cabeza">
+                <h5 class="modal-title" id="modalConciAjusteMesLabel">
+                    <i class="fas fa-scale-balanced me-2" aria-hidden="true"></i>Conciliación del mes
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="conci-msg-barra">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-conci-aj-actualizar" title="Volver a leer los manifiestos">
+                        <i class="fas fa-rotate me-1" aria-hidden="true"></i>Actualizar
+                    </button>
+                    <span class="conci-msg-estado" id="conci-aj-estado" aria-live="polite"></span>
+                </div>
+                <div class="alert alert-success py-2 px-3 small d-none" id="conci-aj-exito" role="status"></div>
+                <div class="alert alert-warning py-2 px-3 small d-none" id="conci-aj-aviso" role="status"></div>
+                <div class="alert alert-danger py-2 px-3 small d-none" id="conci-aj-error" role="alert"></div>
+                <div id="conci-aj-previo" class="mb-3"></div>
+                <div id="conci-aj-confirmar" class="border rounded p-2 mb-3 bg-light d-none">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="conci-aj-confirmo">
+                        <label class="form-check-label small" for="conci-aj-confirmo">Revisé las cantidades y confirmo el ajuste del mes (sólo se hace una vez).</label>
+                    </div>
+                    <label class="form-label small fw-semibold" for="conci-aj-password">Confirme su contraseña</label>
+                    <input type="password" class="form-control form-control-sm" id="conci-aj-password" autocomplete="current-password">
+                </div>
+                <label class="form-label small fw-semibold" for="conci-aj-texto">Mensaje para la Superioridad</label>
+                <textarea class="form-control conci-msg-texto" id="conci-aj-texto" rows="16" spellcheck="false"
+                    placeholder="Calculando…"></textarea>
+                <p class="conci-msg-nota mb-0">Lo cerrado en este mes con FECHA del mes anterior pasa al mes anterior: el cierre del último día del mes anterior lo suma y el acumulado del mes en curso lo resta; el año y el histórico no cambian. Puedes corregir el texto antes de copiarlo.</p>
+            </div>
+            <div class="modal-footer bg-light py-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">
+                    <i class="fas fa-xmark me-1" aria-hidden="true"></i>Cerrar
+                </button>
+                <button type="button" class="btn btn-primary btn-sm d-none" id="btn-conci-aj-realizar" disabled>
+                    <i class="fas fa-check me-1" aria-hidden="true"></i>Realizar ajuste
+                </button>
+                <button type="button" class="btn btn-success btn-sm" id="btn-conci-aj-copiar" disabled>
+                    <i class="fas fa-copy me-1" aria-hidden="true"></i>Copiar mensaje
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 <!-- MODAL: CATLOGO TIPO DE SERVICIO -->
 <div class="modal fade" id="modalFlightServiceType" tabindex="-1" aria-labelledby="modalFlightServiceTypeLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
@@ -43797,19 +43851,21 @@ FF
 <script src="js/conci-manifiestos-table.js?v=1" defer></script>
 <script src="js/conci-manifiestos-captura.js?v=20260727-v1" defer></script>
 <script src="js/conci-manifiestos-historial.js?v=20260727-insert-chips" defer></script>
-<script src="js/conci-cierre-subsecretaria.js?v=20261207-editar-sin-nuevo" defer></script>
+<script src="js/conci-cierre-subsecretaria.js?v=20261215-conciliacion-mes" defer></script>
 <script src="js/conci-alerta-30h.js?v=20260923-alerta30h" defer></script>
 <!-- Reportes de Conciliación (Carga / Pasajeros) -->
 <script src="js/conci-reportes.js?v=20260911-v1" defer></script>
 <script src="js/conci-reportes-edicion.js?v=20261012-director-general" defer></script>
 <!-- Saldos oficiales de los oficios (acumulados del mes, año e histórico) -->
-<script src="js/conci-saldos-oficio.js?v=20261207-swear-0712" defer></script>
-<script src="js/conci-reportes-pasajeros.js?v=20261207-sin-saldos" defer></script>
+<script src="js/conci-saldos-oficio.js?v=20261215-conciliacion-mes" defer></script>
+<script src="js/conci-reportes-pasajeros.js?v=20261215-conciliacion-mes" defer></script>
 <script src="js/conci-carga-catalogo.js?v=20261130-7air" defer></script>
 <script src="js/conci-presentacion-carga.js?v=20261130-7air" defer></script>
-<script src="js/conci-reportes-carga.js?v=20261207-sin-saldos" defer></script>
+<script src="js/conci-reportes-carga.js?v=20261215-conciliacion-mes" defer></script>
 <!-- Mensaje para WhatsApp o Webex: usa las cifras de los dos reportes de arriba. -->
 <script src="js/conci-mensaje-envio.js?v=20261207-swear-0712" defer></script>
+<!-- Conciliación del mes: del 1 al 15, lo del mes anterior registrado en éste (usa el mensaje de arriba). -->
+<script src="js/conci-ajuste-mes.js?v=20261215-conciliacion-mes" defer></script>
 <!-- Exportar Excel › Próximo cierre: el lote del Cierre de Subsecretaría con las cifras del SWEAR. -->
 <script src="js/conci-export-lote-cierre.js?v=20261207-editar-sin-nuevo" defer></script>
 <!-- Exportar Excel › Mes con cierre: el mes en Pasajeros y Carga, sólo lo cerrado, con las correcciones marcadas. -->

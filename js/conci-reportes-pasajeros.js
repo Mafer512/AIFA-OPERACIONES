@@ -267,6 +267,9 @@
      * tiempo de espera sin aportar nada al reporte.
      */
     async function descargar(hastaIso, avisar) {
+        // Los ajustes de la Conciliación del mes antes de calcular nada.
+        const S = window.ConciSaldosOficio;
+        if (S && typeof S.cargarAjustesMes === 'function') await S.cargarAjustesMes();
         if (cache && cache.hasta === hastaIso && cache.epoch === cacheEpoch) return cache;
 
         const client = cliente();
@@ -527,6 +530,7 @@
         }
 
         if (saldos) aplicarSaldos(sub, cierres, saldos);
+        if (saldos) aplicarAjustesMes(sub, cierres, saldos);
 
         // El promedio anual de la Plantilla 2, como la hoja ACUMULADO del
         // libro: cada mes cerrado con su Numeralia oficial (la base no trae
@@ -585,6 +589,26 @@
         for (const s of cortesDeSaldo(saldos)) {
             delete sub[`saldo ${s.fecha}`];
             delete cierres[`saldo ${s.fecha}`];
+        }
+    }
+
+    /**
+     * Conciliación del mes (ConciSaldosOficio.deltaAjustes): lo de un mes que
+     * se cerró en el siguiente pasa a su mes. Como el saldo, en el carril de
+     * LLEGADA: los acumulados sólo se muestran por nacional e internacional.
+     */
+    function aplicarAjustesMes(sub, cierres, saldos) {
+        if (typeof saldos.deltaAjustes !== 'function') return;
+        for (const clave of ['anterior', 'actual']) {
+            if (!cierres[clave] || !sub[clave]) continue;
+            const delta = saldos.deltaAjustes(cierres[clave]);
+            if (!delta) continue;
+            for (const [alcance, d] of Object.entries(delta.pasajeros)) {
+                for (const lado of ['NACIONAL', 'INTERNACIONAL']) {
+                    sub[clave][alcance].LLEGADA[lado].pax += d.pax[lado.toLowerCase()];
+                    sub[clave][alcance].LLEGADA[lado].ops += d.ops[lado.toLowerCase()];
+                }
+            }
         }
     }
 

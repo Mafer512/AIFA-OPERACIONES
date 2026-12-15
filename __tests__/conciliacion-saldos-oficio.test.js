@@ -249,7 +249,8 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
       ...Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`), '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04',
       '2026-11-07', '2026-11-08', '2026-11-10', '2026-11-14', '2026-11-15', '2026-11-16', '2026-11-17', '2026-11-19',
       '2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30',
-      '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07']);
+      '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10',
+      '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14']);
     expect(S.vigente('2026-10-17').fecha).toBe('2026-10-17');
     expect(S.vigente('2026-11-02').fecha).toBe('2026-11-02');
     expect(S.vigente('2026-11-03').fecha).toBe('2026-11-03');
@@ -264,7 +265,8 @@ describe('saldo oficial del 30/09/2026 y datos enviados: todo cuadra desde el 01
     expect(S.vigente('2026-11-30').fecha).toBe('2026-11-30');
     expect(S.vigente('2026-12-06').fecha).toBe('2026-12-06');
     expect(S.vigente('2026-12-07').fecha).toBe('2026-12-07');
-    expect(S.vigente('2026-12-08').fecha).toBe('2026-12-07');
+    expect(S.vigente('2026-12-08').fecha).toBe('2026-12-08');
+    expect(S.vigente('2026-12-15').fecha).toBe('2026-12-14');
     expect(S.vigente('2026-08-15').fecha).toBe('2026-09-30');
   });
 
@@ -622,6 +624,36 @@ d. Operaciones: 47,036 (4,965 Nacionales, 42,071 Internacionales).
 A.\tAcumulado Pasajeros del 1 de enero al 07 diciembre 2026: 7,101,528 (⬆️ 8.93%)
 B.\tAcumulado Carga del 1 de enero al 07 diciembre 2026: 406,225 (⬆️ 7.36%)`;
   ENVIADOS['2026-12-07'] = MENSAJE_0712.split('\n');
+  // 30/11 como el "Cierre al 30 Nov." del ajuste a la Superioridad.
+  ENVIADOS['2026-11-30'] = [
+    'a. Pasajeros: 666,716 (620,186 Nacionales, 46,530 Internacionales).',
+    'c. Carga: 42,760 (1,643 Nacionales, 41,117 Internacionales).',
+    'a. Pasajeros: 6,972,410 (6,579,585 Nacionales, 392,825 Internacionales).',
+    'c. Carga: 397,158 (9,062 Nacionales, 388,096 Internacionales).',
+    'a. Pasajeros: 23,892,958 (22,490,614 Nacionales, 1,402,344 Internacionales).',
+    'c. Carga: 1,436,561 (47,411 Nacionales, 1,389,150 Internacionales).'
+  ];
+  // 14/12 con el ajuste a la Superioridad: noviembre registrado en diciembre pasa a noviembre.
+  ENVIADOS['2026-12-14'] = [
+    'a.\tPasajeros: 22,707 (21,402 Nacionales, 1,305 Internacionales).',
+    'b.\tOperaciones: 163 (154 Nacionales, 9 Internacionales).',
+    'c. Carga: 1,347 (25 Nacionales, 1,322 Internacionales).',
+    'd. Operaciones: 36 (2 Nacionales, 34 Internacionales).',
+    'a. Pasajeros: 275,287 (256,842 Nacionales, 18,445 Internacionales).',
+    'b. Operaciones: 2,154 (2,021 Nacionales, 133 Internacionales).',
+    'c. Carga: 18,106 (804 Nacionales, 17,302 Internacionales).',
+    'd. Operaciones: 577 (81 Nacionales, 496 Internacionales).',
+    'a. Pasajeros: 7,247,697 (6,836,427 Nacionales, 411,270 Internacionales).',
+    'b. Operaciones: 54,193 (51,098 Nacionales, 3,095 Internacionales).',
+    'c. Carga: 415,268 (9,879 Nacionales, 405,389 Internacionales).',
+    'd. Operaciones: 15,120 (3,242 Nacionales, 11,878 Internacionales).',
+    'a. Pasajeros: 24,168,245 (22,747,456 Nacionales, 1,420,789 Internacionales).',
+    'b. Operaciones: 190,742 (178,276 Nacionales, 12,466 Internacionales).',
+    'c. Carga: 1,454,671 (48,228 Nacionales, 1,406,443 Internacionales).',
+    'd. Operaciones: 47,331 (5,006 Nacionales, 42,325 Internacionales).',
+    'A.\tAcumulado Pasajeros del 1 de enero al 14 diciembre 2026: 7,247,697 (⬆️ 8.68%)',
+    'B.\tAcumulado Carga del 1 de enero al 14 diciembre 2026: 415,268 (⬆️ 6.95%)'
+  ];
   // 04/12 como en los libros del 07/12 (hojas de Subsecretaría).
   ENVIADOS['2026-12-04'] = [
     'a.\tPasajeros: 19,971 (17,730 Nacionales, 2,241 Internacionales).',

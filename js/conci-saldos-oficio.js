@@ -286,9 +286,14 @@
         // 2026 (71226)", hoja Subsecretaría; el bloque del 05/12 dice 07/12).
         // El día de pasajeros del 30/11 es su cierre (23,571 / 179) sobre el
         // oficio del 29/11. Cada uno encadena con el anterior.
+        // 30/11 con el ajuste a la Superioridad del 14/12 ("Cierre al 30 Nov."):
+        // lo de noviembre registrado en diciembre pasa a noviembre. Pasajeros
+        // +15,194 (11,101 / 4,093; 131 op: 87 / 44); carga +977 t (65 / 912;
+        // 36 op: 10 / 26), de "BASE DE CARGA 2026 (151226)", hoja Subsecretaría
+        // (cierre Nov 42,760: 1,643 nac / 41,117 int; 1,345 op). El día no cambia.
         oficio('2026-11-30',
-            [t(23571, 22653, 918), t(179, 173, 6), t(651522, 609085, 42437), t(4834, 4542, 292), t(6957216, 6568484, 388732), t(51908, 48990, 2918), t(23877764, 22479513, 1398251), t(188457, 176168, 12289)],
-            [t(1427, 28, 1399), t(33, 0, 33), t(41783, 1578, 40205), t(1309, 194, 1115), t(396181, 8997, 387184), t(14507, 3151, 11356), t(1435584, 47346, 1388238), t(46718, 4915, 41803)]),
+            [t(23571, 22653, 918), t(179, 173, 6), t(666716, 620186, 46530), t(4965, 4629, 336), t(6972410, 6579585, 392825), t(52039, 49077, 2962), t(23892958, 22490614, 1402344), t(188588, 176255, 12333)],
+            [t(1427, 28, 1399), t(33, 0, 33), t(42760, 1643, 41117), t(1345, 204, 1141), t(397158, 9062, 388096), t(14543, 3161, 11382), t(1436561, 47411, 1389150), t(46754, 4925, 41829)]),
         oficio('2026-12-01',
             [t(15915, 14593, 1322), t(128, 119, 9), t(15915, 14593, 1322), t(128, 119, 9), t(6973131, 6583077, 390054), t(52036, 49109, 2927), t(23893679, 22494106, 1399573), t(188585, 176287, 12298)],
             [t(1243, 46, 1197), t(44, 8, 36), t(1243, 46, 1197), t(44, 8, 36), t(397424, 9043, 388381), t(14551, 3159, 11392), t(1436827, 47392, 1389435), t(46762, 4923, 41839)]),
@@ -314,6 +319,37 @@
         oficio('2026-12-07',
             [t(26072, 24821, 1251), t(196, 187, 9), t(144312, 131931, 12381), t(1140, 1037, 103), t(7101528, 6700415, 401113), t(53048, 50027, 3021), t(24022076, 22611444, 1410632), t(189597, 177205, 12392)],
             [t(1633, 87, 1546), t(44, 5, 39), t(10044, 494, 9550), t(318, 50, 268), t(406225, 9491, 396734), t(14825, 3201, 11624), t(1445628, 47840, 1397788), t(47036, 4965, 42071)]),
+        // 08 al 13/12 tal como se enviaron (libros del 15/12: "TUA y REPORTE
+        // GENERAL DICIEMBRE 2026(151226)", hoja SUBSECRETARÍA; "BASE DE CARGA
+        // 2026 (151226)", hoja Subsecretaría). Encadenan del 07/12 al 14/12.
+        oficio('2026-12-08',
+            [t(20095, 18672, 1423), t(159, 147, 12), t(164407, 150603, 13804), t(1299, 1184, 115), t(7121623, 6719087, 402536), t(53207, 50174, 3033), t(24042171, 22630116, 1412055), t(189756, 177352, 12404)],
+            [t(1175, 64, 1111), t(45, 10, 35), t(11219, 558, 10661), t(363, 60, 303), t(407400, 9555, 397845), t(14870, 3211, 11659), t(1446803, 47904, 1398899), t(47081, 4975, 42106)]),
+        oficio('2026-12-09',
+            [t(21272, 20060, 1212), t(163, 154, 9), t(185679, 170663, 15016), t(1462, 1338, 124), t(7142895, 6739147, 403748), t(53370, 50328, 3042), t(24063443, 22650176, 1413267), t(189919, 177506, 12413)],
+            [t(1401, 95, 1306), t(40, 8, 32), t(12620, 653, 11967), t(403, 68, 335), t(408801, 9650, 399151), t(14910, 3219, 11691), t(1448204, 47999, 1400205), t(47121, 4983, 42138)]),
+        oficio('2026-12-10',
+            [t(20567, 18327, 2240), t(167, 153, 14), t(206246, 188990, 17256), t(1629, 1491, 138), t(7163462, 6757474, 405988), t(53537, 50481, 3056), t(24084010, 22668503, 1415507), t(190086, 177659, 12427)],
+            [t(2441, 98, 2343), t(76, 9, 67), t(15061, 751, 14310), t(479, 77, 402), t(411242, 9748, 401494), t(14986, 3228, 11758), t(1450645, 48097, 1402548), t(47197, 4992, 42205)]),
+        oficio('2026-12-11',
+            [t(19218, 17878, 1340), t(164, 154, 10), t(225464, 206868, 18596), t(1793, 1645, 148), t(7182680, 6775352, 407328), t(53701, 50635, 3066), t(24103228, 22686381, 1416847), t(190250, 177813, 12437)],
+            [t(782, 6, 776), t(25, 0, 25), t(15843, 757, 15086), t(504, 77, 427), t(412024, 9754, 402270), t(15011, 3228, 11783), t(1451427, 48103, 1403324), t(47222, 4992, 42230)]),
+        oficio('2026-12-12',
+            [t(20405, 18897, 1508), t(164, 152, 12), t(245869, 225765, 20104), t(1957, 1797, 160), t(7203085, 6794249, 408836), t(53865, 50787, 3078), t(24123633, 22705278, 1418355), t(190414, 177965, 12449)],
+            [t(848, 63, 785), t(37, 7, 30), t(16691, 820, 15871), t(541, 84, 457), t(412872, 9817, 403055), t(15048, 3235, 11813), t(1452275, 48166, 1404109), t(47259, 4999, 42260)]),
+        oficio('2026-12-13',
+            [t(21905, 20776, 1129), t(165, 157, 8), t(267774, 246541, 21233), t(2122, 1954, 168), t(7224990, 6815025, 409965), t(54030, 50944, 3086), t(24145538, 22726054, 1419484), t(190579, 178122, 12457)],
+            [t(1049, 37, 1012), t(36, 5, 31), t(17740, 857, 16883), t(577, 89, 488), t(413921, 9854, 404067), t(15084, 3240, 11844), t(1453324, 48203, 1405121), t(47295, 5004, 42291)]),
+        // 14/12 con el ajuste a la Superioridad ("de conformidad con los
+        // registros operacionales definitivos"): lo de noviembre registrado en
+        // diciembre pasa a noviembre. El acumulado de diciembre baja 15,194 pax
+        // (11,101 nac, 4,093 int; 131 op: 87 / 44) y 981 t (78 / 903; 36 op:
+        // 10 / 26): el mes del 13/12 más el día, menos éste. El año y el
+        // histórico no cambian (AJUSTES_EN_OFICIOS). Los días siguientes parten
+        // de aquí.
+        oficio('2026-12-14',
+            [t(22707, 21402, 1305), t(163, 154, 9), t(275287, 256842, 18445), t(2154, 2021, 133), t(7247697, 6836427, 411270), t(54193, 51098, 3095), t(24168245, 22747456, 1420789), t(190742, 178276, 12466)],
+            [t(1347, 25, 1322), t(36, 2, 34), t(18106, 804, 17302), t(577, 81, 496), t(415268, 9879, 405389), t(15120, 3242, 11878), t(1454671, 48228, 1406443), t(47331, 5006, 42325)]),
     ]);
 
     // Dato del día tal como se envió, cuando el libro cambió después.
@@ -325,6 +361,126 @@
             '2026-10-02': { ton: t(1275, 28, 1247), ops: t(40, 5, 35) }
         }
     });
+
+    /* ── Conciliación del mes ─────────────────────────────────────────────
+       En los primeros 15 días de un mes, lo que se registró (cerró) en este
+       mes pero tiene FECHA del mes anterior se pasa al mes anterior:
+         · el cierre del último día del mes anterior suma la diferencia al mes,
+           al año (el del mes anterior) y al histórico;
+         · desde la fecha del ajuste, el acumulado del mes en curso la resta
+           (y en enero también el año); el histórico no cambia.
+       Cada ajuste: { mes: "AAAA-MM" (el ajustado), fecha: "AAAA-MM-DD" (el
+       cierre con que se hizo), pasajeros: { pax, ops }, carga: { ton, ops } },
+       cada cifra t(total, nacional, internacional). Los registra el botón
+       "Conciliación del mes" (tabla conciliacion_ajustes_mes). Un corte con
+       oficio propio desde la fecha del ajuste no se toca: ese oficio ya lo
+       trae. */
+
+    // Noviembre 2026: ya está en los oficios (30/11 ajustado y 14/12 oficial).
+    const AJUSTES_EN_OFICIOS = Object.freeze([
+        {
+            mes: '2026-11', fecha: '2026-12-14', enOficios: true,
+            pasajeros: { pax: t(15194, 11101, 4093), ops: t(131, 87, 44) },
+            carga: { ton: t(981, 78, 903), ops: t(36, 10, 26) }
+        }
+    ]);
+    let ajustesRegistrados = [];
+    let ajustesDePrueba = [];
+
+    function ajustesMes() {
+        return [...AJUSTES_EN_OFICIOS, ...ajustesRegistrados, ...ajustesDePrueba];
+    }
+    /** El ajuste de un mes ("AAAA-MM"), o null si no se ha hecho. */
+    function ajusteDeMes(mes) {
+        return ajustesMes().find(a => a.mes === mes) || null;
+    }
+
+    /** Último día de un mes "AAAA-MM", como AAAA-MM-DD. */
+    function finDeMes(mes) {
+        const [a, m] = mes.split('-').map(Number);
+        return `${mes}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`;
+    }
+
+    /**
+     * Lo que los ajustes del mes mueven en un corte, o null si ninguno aplica:
+     * { pasajeros: { <alcance>: { pax, ops } }, carga: { <alcance>: { ton, ops } } }
+     * con { nacional, internacional } en cada cifra; sólo los alcances que cambian.
+     */
+    function deltaAjustes(corteIso) {
+        const corte = String(corteIso || '');
+        const salida = { pasajeros: {}, carga: {} };
+        let alguno = false;
+        const sumar = (a, alcance, signo) => {
+            for (const [tipo, valor] of [['pasajeros', 'pax'], ['carga', 'ton']]) {
+                const d = salida[tipo][alcance] || (salida[tipo][alcance] = {
+                    [valor]: { nacional: 0, internacional: 0 }, ops: { nacional: 0, internacional: 0 }
+                });
+                for (const lado of ['nacional', 'internacional']) {
+                    d[valor][lado] += signo * a[tipo][valor][lado];
+                    d.ops[lado] += signo * a[tipo].ops[lado];
+                }
+            }
+            alguno = true;
+        };
+        for (const a of ajustesMes()) {
+            if (a.enOficios) continue;
+            if (corte === finDeMes(a.mes)) {
+                for (const alcance of ['mes', 'anio', 'historico']) sumar(a, alcance, 1);
+            } else if (corte.slice(0, 7) === a.fecha.slice(0, 7) && corte >= a.fecha && vigente(corte).fecha < a.fecha) {
+                sumar(a, 'mes', -1);
+                if (a.fecha.slice(5, 7) === '01') sumar(a, 'anio', -1);
+            }
+        }
+        return alguno ? salida : null;
+    }
+
+    /** Calcula con un ajuste más (el previo del botón), sin registrarlo. */
+    function probarAjuste(ajuste, fn) {
+        ajustesDePrueba = ajuste ? [ajuste] : [];
+        try { return fn(); } finally { ajustesDePrueba = []; }
+    }
+
+    // Un renglón de conciliacion_ajustes_mes, al formato de arriba.
+    function deRegistro(r) {
+        const tercia = o => t(Number(o && o.total) || 0, Number(o && o.nacional) || 0, Number(o && o.internacional) || 0);
+        const p = r.pasajeros || {};
+        const c = r.carga || {};
+        return {
+            id: r.id, mes: String(r.mes).slice(0, 7), fecha: String(r.fecha_corte).slice(0, 10),
+            pasajeros: { pax: tercia(p.pax), ops: tercia(p.ops) },
+            carga: { ton: tercia(c.ton), ops: tercia(c.ops) },
+            mensaje: r.mensaje || '', realizadoPor: r.realizado_por_nombre || '', realizadoEn: r.realizado_en || ''
+        };
+    }
+    function registrarAjustes(filas) {
+        ajustesRegistrados = (filas || []).map(deRegistro)
+            .filter(a => !AJUSTES_EN_OFICIOS.some(o => o.mes === a.mes));
+    }
+
+    /**
+     * Lee los ajustes registrados (una vez; `forzar` vuelve a leer). Sin la
+     * tabla (migración 080 sin correr) o sin conexión, sigue sin ellos.
+     */
+    let lecturaAjustes = null;
+    function cargarAjustesMes({ forzar = false } = {}) {
+        const cliente = root.supabaseClient;
+        if (!cliente || typeof cliente.from !== 'function') return Promise.resolve(ajustesMes());
+        if (!lecturaAjustes || forzar) {
+            lecturaAjustes = Promise.resolve()
+                .then(() => cliente.from('conciliacion_ajustes_mes').select('*').order('mes'))
+                .then(r => {
+                    if (r && r.error) throw r.error;
+                    registrarAjustes(r && r.data);
+                    return ajustesMes();
+                })
+                .catch(e => {
+                    console.warn('[Conciliación del mes] sin ajustes registrados:', e && (e.message || e));
+                    lecturaAjustes = null;
+                    return ajustesMes();
+                });
+        }
+        return lecturaAjustes;
+    }
 
     /** El saldo que usa un corte: el más reciente a esa fecha (o el primero). */
     function vigente(corteIso) {
@@ -462,6 +618,9 @@
     }
 
     // fecha / pasajeros / carga: los del primer saldo, como antes de haber varios.
-    root.ConciSaldosOficio = { ...CORTES[0], cortes: CORTES, enviados: ENVIADOS, vigente, aplica, acumuladoAnioAnterior, numeraliaMes };
+    root.ConciSaldosOficio = {
+        ...CORTES[0], cortes: CORTES, enviados: ENVIADOS, vigente, aplica, acumuladoAnioAnterior, numeraliaMes,
+        ajustesMes, ajusteDeMes, deltaAjustes, probarAjuste, registrarAjustes, cargarAjustesMes, finDeMes
+    };
     if (typeof module !== 'undefined' && module.exports) module.exports = root.ConciSaldosOficio;
 })(typeof window !== 'undefined' ? window : globalThis);

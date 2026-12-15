@@ -306,6 +306,9 @@
     }
 
     async function descargar(hastaIso, avisar) {
+        // Los ajustes de la Conciliación del mes antes de calcular nada.
+        const S = window.ConciSaldosOficio;
+        if (S && typeof S.cargarAjustesMes === 'function') await S.cargarAjustesMes();
         if (cache && cache.hasta === hastaIso && cache.epoch === cacheEpoch) return cache;
         const client = cliente();
         const epoch = cacheEpoch;
@@ -598,6 +601,7 @@
         }
         if (saldos) aplicarEnviados(sub, cierres, kgPorCierre, (saldos.enviados && saldos.enviados.carga) || {});
         if (saldos) aplicarSaldos(sub, cierres, saldos);
+        if (saldos) aplicarAjustesMes(sub, cierres, saldos);
 
         return {
             sub, cierres, anioSub, mesSub,
@@ -682,6 +686,28 @@
         for (const s of cortesDeSaldo(saldos)) {
             delete sub[`saldo ${s.fecha}`];
             delete cierres[`saldo ${s.fecha}`];
+        }
+    }
+
+    /**
+     * Conciliación del mes (ConciSaldosOficio.deltaAjustes): lo de un mes que
+     * se cerró en el siguiente pasa a su mes. Toneladas en enteras (las del
+     * oficio) y operaciones en el carril de LLEGADA, como el saldo.
+     */
+    function aplicarAjustesMes(sub, cierres, saldos) {
+        if (typeof saldos.deltaAjustes !== 'function') return;
+        for (const clave of ['anterior', 'actual']) {
+            if (!cierres[clave] || !sub[clave]) continue;
+            const delta = saldos.deltaAjustes(cierres[clave]);
+            if (!delta) continue;
+            for (const [alcance, d] of Object.entries(delta.carga)) {
+                const b = sub[clave][alcance];
+                b.enteras.nacional += d.ton.nacional;
+                b.enteras.internacional += d.ton.internacional;
+                b.enteras.total = b.enteras.nacional + b.enteras.internacional;
+                b.LLEGADA.NACIONAL.ops += d.ops.nacional;
+                b.LLEGADA.INTERNACIONAL.ops += d.ops.internacional;
+            }
         }
     }
 
@@ -959,7 +985,7 @@
     /**
      * La Hoja 2 del libro es la maqueta de las diapositivas 3 a 6: las mismas
      * tarjetas, en los mismos grupos y con el mismo logotipo. Una aerolínea sin
-     * operaciones en el periodo lleva la tarjeta en blanco, como en la original.
+     * operaciones en el periodo lleva 0 en sus cifras (antes iba en blanco).
      */
     function renderHoja2(datos) {
         const modelo = modeloPresentacion(datos);
@@ -1087,18 +1113,20 @@
      * El renglón "Carga <fecha>" lleva el día del SWEAR (oficio a la
      * Subsecretaría): lo cerrado con CIERRE SUBSECRETARIA de esa fecha, con el
      * dato enviado o el saldo oficial si los hay, no los vuelos cuya FECHA es
-     * ese día. Toneladas con dos decimales: los kilos del cierre más lo que el
-     * oficio corrige en enteras. CARGA <año> sigue siendo el total del año
+     * ese día. Toneladas con dos decimales: las del libro (nacional más
+     * internacional), sin la corrección en enteras del oficio. CARGA <año> sigue siendo el total del año
      * (Hoja 1) menos ese día, así el ACUMULADO no cambia.
      */
     function delDiaSwear(datos) {
         const bloque = datos.sub && datos.sub.actual && datos.sub.actual.dia;
         if (!bloque) return null;
         const t = totales(bloque);
-        const ton = toneladas(bloque);
-        const calculadas = repartirEnteros(ton.exactas.nacional, ton.exactas.internacional).total;
-        const correccion = ton.enteras.total - calculadas;
-        return { ops: t.total.ops, ton: Math.round((ton.exactas.total + correccion) * 100) / 100 };
+        // Las toneladas son las del libro (nacional e internacional con dos
+        // decimales), sin la corrección en enteras del oficio: el 14/12 el
+        // oficio mandó 1,347 y la presentación original lleva 25.73 +
+        // 1,322.05 = 1,347.78, no 1,346.77.
+        const dos = kg => Math.round(kg / 10) / 100;
+        return { ops: t.total.ops, ton: Math.round((dos(t.nacional.kg) + dos(t.internacional.kg)) * 100) / 100 };
     }
 
     function modeloPresentacion(datos) {
@@ -1144,7 +1172,7 @@
         });
         const cifrasDe = nombre => {
             const v = catalogo.get(nombre);
-            return v && v.hay ? { ops: entero(v.ops), ton: dosDec(ton(v.kg)) } : { ops: '', ton: '' };
+            return v && v.hay ? { ops: entero(v.ops), ton: dosDec(ton(v.kg)) } : { ops: entero(0), ton: dosDec(0) };   // sin operaciones: 0, no en blanco
         };
         const filas = C.AEROLINEAS.map((a, i) => {
             const c = cifrasDe(a.nombre);
