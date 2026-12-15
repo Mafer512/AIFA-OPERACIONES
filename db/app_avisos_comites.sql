@@ -30,6 +30,7 @@ DECLARE
   v_cal    jsonb := '[]'::jsonb;
   v_prox   jsonb := '[]'::jsonb;
   v_veh    jsonb := '[]'::jsonb;
+  v_agp    jsonb := '[]'::jsonb;
 BEGIN
   IF coalesce(p_llave, '') !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('ok', false); END IF;
   SELECT * INTO v_disp FROM public.app_dispositivos WHERE huella = sha256(convert_to(p_llave, 'UTF8'));
@@ -68,7 +69,7 @@ BEGIN
     -- recuerda por «clave» cuáles ya mostró. Los de Seguimiento llegan arriba.
     SELECT coalesce(jsonb_agg(jsonb_build_object('id', 9000600000000 + e.id,
              'tipo', CASE WHEN e.tipo = 'veh_vence' THEN 'vehiculos' ELSE 'agenda' END, 'tarea', NULL,
-             'clave', CASE WHEN e.tipo = 'veh_vence' THEN 'veh@' ELSE 'ag@' END || e.id,
+             'clave', CASE WHEN e.tipo = 'veh_vence' THEN 'veh@' || e.id ELSE 'ag@' || coalesce(e.clave, e.id::text) END,
              'titulo', e.datos->>'aviso_titulo', 'cuerpo', e.datos->>'aviso_cuerpo') ORDER BY e.id), '[]'::jsonb)
       INTO v_veh
       FROM public.agenda_alertas_envios e
@@ -93,7 +94,13 @@ BEGIN
      AND k.fecha BETWEEN (now() AT TIME ZONE 'America/Mexico_City')::date - 1 AND (now() AT TIME ZONE 'America/Mexico_City')::date + 3
      AND w.mo > now() - interval '1 minute' AND w.mo < now() + interval '48 hours'
      AND public._agpriv_activa(m.email);
-  RETURN jsonb_build_object('ok', true, 'ultimo', coalesce(v_ultimo, 0), 'avisos', v_avisos || v_cal || v_veh, 'proximos', v_prox);
+  -- Los de la Agenda de Comités de las próximas 48 horas, para que también suenen con el
+  -- teléfono bloqueado (db/comites_telefono_bloqueado.sql). Su clave es la de la fila.
+  IF to_regprocedure('public._agenda_alertas_app_proximos(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT public._agenda_alertas_app_proximos($1)' INTO v_agp USING v_disp.user_id;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'ultimo', coalesce(v_ultimo, 0), 'avisos', v_avisos || v_cal || v_veh,
+                            'proximos', v_prox || coalesce(v_agp, '[]'::jsonb));
 END;
 $function$;
 

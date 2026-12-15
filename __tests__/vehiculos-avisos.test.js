@@ -62,7 +62,7 @@ describe('la base (db/vehiculos_avisos.sql)', () => {
     // Los de vehículos y los de la Agenda de Comités, nunca los de Seguimiento (llegan por su lado).
     expect(sql).toMatch(/e\.tipo NOT LIKE 'seg\\_%' AND e\.datos \? 'aviso_titulo'/);
     expect(sql).toMatch(/AND e\.creado_en > now\(\) - interval '60 minutes'/);
-    expect(sql).toMatch(/WHEN e\.tipo = 'veh_vence' THEN 'veh@' ELSE 'ag@'/);
+    expect(sql).toMatch(/WHEN e\.tipo = 'veh_vence' THEN 'veh@' \|\| e\.id ELSE 'ag@' \|\| coalesce\(e\.clave, e\.id::text\)/);
   });
 
   test('db/app_avisos_comites.sql es la misma app_avisos que la de vehículos', () => {
