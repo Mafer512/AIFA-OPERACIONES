@@ -18,30 +18,33 @@
     // Las subdirecciones de la Dirección de Operación. "DO" es la propia
     // Dirección: Coord. Auditoría, GPyC y Archivo le reportan directo.
     const SUBDIRECCIONES = Object.freeze([
-        { clave: 'SSO', nombre: 'Subdirección de Seguridad Operacional', corto: 'Seguridad Operacional', icono: 'plane-departure', color: '#2563eb',
+        { clave: 'SSO', nombre: 'Subdirección de Seguridad Operacional', corto: 'Seguridad Operacional', icono: 'plane-departure', color: '#2b77b8',
           gerencias: ['Gerencia de Operaciones Parte Aeronáutica', 'Gerencia de Operaciones Edificio Terminal', 'Gerencia de Seguridad Operacional', 'Gerencia de Servicios Médicos'] },
-        { clave: 'SSA', nombre: 'Subdirección de Seguridad de la Aviación', corto: 'Seguridad de la Aviación', icono: 'user-shield', color: '#7c3aed',
+        { clave: 'SSA', nombre: 'Subdirección de Seguridad de la Aviación', corto: 'Seguridad de la Aviación', icono: 'user-shield', color: '#0f766e',
           gerencias: ['Gerencia de Seguridad', 'Gerencia de Identificación Aeroportuaria', 'Gerencia de Programas de Seguridad', 'Gerencia de Protección Civil'] },
-        { clave: 'SSC', nombre: 'Subdirección de Servicios Conexos', corto: 'Servicios Conexos', icono: 'truck-ramp-box', color: '#ea580c',
+        { clave: 'SSC', nombre: 'Subdirección de Servicios Conexos', corto: 'Servicios Conexos', icono: 'truck-ramp-box', color: '#b9501a',
           gerencias: ['Gerencia de Carga', 'Gerencia de Combustibles', 'Gerencia de Aviación General'] },
         { clave: 'SI', nombre: 'Subdirección de Ingeniería', corto: 'Ingeniería', icono: 'helmet-safety', color: '#16a34a',
           gerencias: ['Gerencia de Ingeniería Civil', 'Gerencia de Ingeniería Electromecánica', 'Gerencia de Operación y Mantenimiento de Instalaciones Hidráulicas'] },
-        { clave: 'SGE', nombre: 'Subdirección de Gestión Energética', corto: 'Gestión Energética', icono: 'bolt', color: '#ca8a04',
+        { clave: 'SGE', nombre: 'Subdirección de Gestión Energética', corto: 'Gestión Energética', icono: 'bolt', color: '#a86f12',
           gerencias: ['Gerencia de Generación', 'Gerencia de Transformación y Distribución'] },
-        { clave: 'DO', nombre: 'Dirección de Operación', corto: 'Dirección (staff)', icono: 'sitemap', color: '#334155',
+        { clave: 'DO', nombre: 'Dirección de Operación', corto: 'Dirección', icono: 'sitemap', color: '#334155',
           gerencias: ['Coordinación de Auditoría', 'Gerencia de Proyectos y Concursos', 'Archivo'] },
     ]);
 
     // En el orden en que avanza una tarea. "cancelada" queda al final y fuera
     // de los conteos de pendientes. "por_validar": quien la hizo la entregó y
     // falta que el Director (admin de Seguimiento) la valide para darla por
-    // terminada (db/seguimiento_validacion.sql).
+    // terminada (db/seguimiento_validacion.sql). "incompleta": quien valida la
+    // revisó y le falta algo; la base le avisa al responsable con su comentario
+    // (db/seguimiento_incompleta.sql).
     const ESTATUS = Object.freeze([
         { clave: 'pendiente',   nombre: 'Pendiente',   color: '#64748b', icono: 'circle' },
-        { clave: 'en_proceso',  nombre: 'En proceso',  color: '#2563eb', icono: 'circle-half-stroke' },
-        { clave: 'en_revision', nombre: 'En revisión', color: '#9333ea', icono: 'magnifying-glass' },
-        { clave: 'detenida',    nombre: 'Detenida',    color: '#ea580c', icono: 'circle-pause' },
-        { clave: 'por_validar', nombre: 'Por validar', color: '#0891b2', icono: 'stamp' },
+        { clave: 'en_proceso',  nombre: 'En proceso',  color: '#2b77b8', icono: 'circle-half-stroke' },
+        { clave: 'en_revision', nombre: 'En revisión', color: '#8f2746', icono: 'magnifying-glass' },
+        { clave: 'detenida',    nombre: 'Detenida',    color: '#b9501a', icono: 'circle-pause' },
+        { clave: 'por_validar', nombre: 'Por validar', color: '#0e7f96', icono: 'stamp' },
+        { clave: 'incompleta',  nombre: 'Incompleta',  color: '#be123c', icono: 'circle-exclamation' },
         { clave: 'completada',  nombre: 'Completada',  color: '#16a34a', icono: 'circle-check' },
         { clave: 'cancelada',   nombre: 'Cancelada',   color: '#94a3b8', icono: 'circle-xmark' },
     ]);
@@ -49,7 +52,7 @@
     const PRIORIDADES = Object.freeze([
         { clave: 'urgente', nombre: 'Urgente', color: '#dc2626', peso: 0 },
         { clave: 'alta',    nombre: 'Alta',    color: '#f59e0b', peso: 1 },
-        { clave: 'normal',  nombre: 'Normal',  color: '#3b82f6', peso: 2 },
+        { clave: 'normal',  nombre: 'Normal',  color: '#5b8fc4', peso: 2 },
         { clave: 'baja',    nombre: 'Baja',    color: '#94a3b8', peso: 3 },
     ]);
 
@@ -107,7 +110,7 @@
     const RECU = Object.freeze(Object.assign({}, porClave(RECURRENCIAS),
         { [PERSONALIZADA]: { clave: PERSONALIZADA, nombre: 'Personalizado', meses: null } }));
 
-    const ABIERTOS = Object.freeze(['pendiente', 'en_proceso', 'en_revision', 'detenida', 'por_validar']);
+    const ABIERTOS = Object.freeze(['pendiente', 'en_proceso', 'en_revision', 'detenida', 'por_validar', 'incompleta']);
     const estaAbierta = t => ABIERTOS.includes(t && t.estatus);
 
     /* ---------- Fechas (siempre en días calendario, hora local) ---------- */
@@ -201,11 +204,11 @@
 
     const SITUACIONES = Object.freeze({
         vencida:    { nombre: 'Vencidas',     color: '#dc2626', orden: 0 },
-        vence_hoy:  { nombre: 'Vencen hoy',   color: '#ea580c', orden: 1 },
+        vence_hoy:  { nombre: 'Vencen hoy',   color: '#b9501a', orden: 1 },
         por_vencer: { nombre: 'Por vencer',   color: '#d97706', orden: 2 },
         a_tiempo:   { nombre: 'A tiempo',     color: '#16a34a', orden: 3 },
         sin_fecha:  { nombre: 'Sin fecha',    color: '#64748b', orden: 4 },
-        por_validar: { nombre: 'Por validar', color: '#0891b2', orden: 5 },
+        por_validar: { nombre: 'Por validar', color: '#0e7f96', orden: 5 },
         completada: { nombre: 'Completadas',  color: '#16a34a', orden: 6 },
         cancelada:  { nombre: 'Canceladas',   color: '#94a3b8', orden: 7 },
     });
@@ -303,7 +306,8 @@
         const checklist = Array.isArray(t.checklist)
             ? t.checklist.map(i => Object.assign({ id: i.id, texto: i.texto, hecho: false },
                 i.fecha_inicio ? { fecha_inicio: sumarDias(limite, -diasEntre(i.fecha_inicio, t.fecha_limite)) } : {},
-                i.fecha ? { fecha: sumarDias(limite, -diasEntre(i.fecha, t.fecha_limite)) } : {}))
+                i.fecha ? { fecha: sumarDias(limite, -diasEntre(i.fecha, t.fecha_limite)) } : {},
+                Array.isArray(i.resp) && i.resp.length ? { resp: i.resp.slice() } : {}))
             : [];
         return {
             titulo: t.titulo,
@@ -316,6 +320,12 @@
             responsable: t.responsable || null,
             responsable_num: t.responsable_num || null,
             responsable_tel: t.responsable_tel || null,
+            // Asignada a un cargo: sigue con quien lo ocupa (sólo si la base ya tiene la columna).
+            ...('responsable_nombre' in t ? { responsable_nombre: t.responsable_nombre || null } : {}),
+            ...('responsable_nota' in t ? { responsable_nota: t.responsable_nota || null } : {}),
+            ...('responsable_email' in t ? { responsable_email: t.responsable_email || null } : {}),
+            // Y con los mismos responsables adicionales.
+            ...('corresponsables' in t ? { corresponsables: corresponsablesDe(t).map(x => Object.assign({}, x)) } : {}),
             fecha_inicio: duracion != null ? sumarDias(limite, -duracion) : null,
             fecha_limite: limite,
             recurrencia: t.recurrencia,
@@ -334,11 +344,38 @@
 
     const normalizar = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-    function folio(n) { return n == null ? '' : 'SEG-' + String(n).padStart(4, '0'); }
+    /**
+     * Folio de una tarea: por subdirección y consecutivo (SSO-001, SI-014…), con
+     * db/seguimiento_folios_area.sql. Sin él (o con sólo el número), el folio
+     * general de antes: SEG-0001. Acepta la tarea o el número.
+     */
+    function folio(x) {
+        if (x == null) return '';
+        if (typeof x === 'object') {
+            if (x.folio_area != null && x.subdireccion) return x.subdireccion + '-' + String(x.folio_area).padStart(3, '0');
+            return x.folio == null ? '' : folio(x.folio);
+        }
+        return 'SEG-' + String(x).padStart(4, '0');
+    }
+
+    /** Una lista pegada («- uno», «1. dos», «• tres»…) → un texto por renglón, sin viñetas. */
+    function lineasDeLista(texto, max) {
+        return String(texto || '').split(/\r?\n/)
+            .map(l => l.replace(/^\s*(?:[-*•·▪▫◦‣–—>]+|\(?\d{1,3}[.)\-:]|\[\s?[xX]?\s?\])\s*/, '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+            .map(l => l.slice(0, max || 300));
+    }
+
+    /** Responsables adicionales de una tarea (además del principal). */
+    function corresponsablesDe(t) {
+        return t && Array.isArray(t.corresponsables)
+            ? t.corresponsables.filter(x => x && typeof x === 'object' && String(x.responsable || '').trim()) : [];
+    }
 
     function textoBuscable(t) {
         return normalizar([
-            t.titulo, t.descripcion, t.responsable, t.referencia, t.gerencia, folio(t.folio),
+            t.titulo, t.descripcion, t.responsable, t.responsable_nombre, t.responsable_nota, t.referencia, t.gerencia, folio(t), folio(t.folio),
+            corresponsablesDe(t).map(x => [x.responsable, x.responsable_nombre, x.responsable_nota].filter(Boolean).join(' ')).join(' '),
             SUBDIR[t.subdireccion] && SUBDIR[t.subdireccion].nombre,
             TIPO[t.tipo] && TIPO[t.tipo].nombre,
             (t.etiquetas || []).join(' '),
@@ -360,7 +397,8 @@
             if (!en(f.estatus, t.estatus)) return false;
             if (!en(f.prioridades, t.prioridad)) return false;
             if (!en(f.tipos, t.tipo)) return false;
-            if (f.responsable && normalizar(t.responsable) !== normalizar(f.responsable)) return false;
+            // El responsable elegido puede ser el principal o uno de los demás.
+            if (f.responsable && ![t].concat(corresponsablesDe(t)).some(x => normalizar(x.responsable) === normalizar(f.responsable))) return false;
             if (f.situacion) {
                 const s = situacion(t, hoy);
                 const quiere = f.situacion === 'por_vencer' ? ['por_vencer', 'vence_hoy'] : [f.situacion];
@@ -410,7 +448,7 @@
         }
         if (por === 'estatus') {
             return ESTATUS.map(e => ({ clave: e.clave, nombre: e.nombre, color: e.color, icono: e.icono, tareas: lista.filter(t => t.estatus === e.clave) }))
-                .filter(g => g.tareas.length || (ABIERTOS.includes(g.clave) && g.clave !== 'por_validar'));
+                .filter(g => g.tareas.length || (ABIERTOS.includes(g.clave) && !['por_validar', 'incompleta'].includes(g.clave)));
         }
         if (por === 'prioridad') {
             return PRIORIDADES.map(p => ({ clave: p.clave, nombre: p.nombre, color: p.color, icono: 'flag', tareas: lista.filter(t => t.prioridad === p.clave) }))
@@ -702,11 +740,54 @@
         return out;
     }
 
+    /** Las subtareas como se ven: si la tarea ya quedó completada (hecha y
+        validada), todas cuentan como hechas. Lo palomeado una por una no se
+        toca en la base: si la tarea se reabre, vuelve a verse el avance real. */
+    function subtareasVistas(t) {
+        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        return t && t.estatus === 'completada' ? items.map(i => i && !i.hecho ? Object.assign({}, i, { hecho: true }) : i) : items;
+    }
+
     /** Avance del checklist: { hechos, total, pct }. */
     function avanceChecklist(t) {
-        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        const items = subtareasVistas(t);
         const hechos = items.filter(i => i && i.hecho).length;
         return { hechos, total: items.length, pct: items.length ? Math.round(hechos * 100 / items.length) : 0 };
+    }
+
+    /* ---------- A quién le toca cada subtarea ----------
+       Cada subtarea puede llevar «resp»: los nombres de los responsables de la
+       tarea a quienes les toca. La base les avisa (db/seguimiento_subtareas_responsables.sql). */
+
+    /** Las personas de la tarea (con cargo, quien lo ocupa): el principal primero, sin repetir. */
+    function personasDe(t) {
+        const vistos = new Set();
+        return [t].concat(corresponsablesDe(t))
+            .map(x => String((x && (x.responsable_nombre || x.responsable)) || '').trim())
+            .filter(n => n && !vistos.has(normalizar(n)) && vistos.add(normalizar(n)));
+    }
+    /** A quiénes les toca una subtarea. Quien ya no es responsable de la tarea no cuenta. */
+    function asignadosDe(item, t) {
+        const lista = new Set((Array.isArray(item && item.resp) ? item.resp : []).map(normalizar));
+        return lista.size ? personasDe(t).filter(n => lista.has(normalizar(n))) : [];
+    }
+    /** Cómo va cada quien en una tarea repartida: [{ persona, total, faltan: [subtareas] }]. */
+    function repartoDe(t) {
+        const items = subtareasVistas(t).map(i => ({ i, quienes: asignadosDe(i, t) })).filter(x => x.quienes.length);
+        return items.length ? personasDe(t).map(persona => {
+            const suyas = items.filter(x => x.quienes.includes(persona)).map(x => x.i);
+            return { persona, total: suyas.length, faltan: suyas.filter(i => !i.hecho) };
+        }).filter(x => x.total) : [];
+    }
+    /** Las subtareas con esa persona puesta (o quitada) en una de ellas. */
+    function asignarSubtarea(t, cid, persona, poner) {
+        return (Array.isArray(t && t.checklist) ? t.checklist : []).map(i => {
+            if (!i || i.id !== cid) return i;
+            const resp = asignadosDe(i, t).filter(n => normalizar(n) !== normalizar(persona)).concat(poner ? [persona] : []);
+            const nueva = Object.assign({}, i, { resp });
+            if (!resp.length) delete nueva.resp;
+            return nueva;
+        });
     }
 
     /* ---------- Subtareas con fecha ----------
@@ -726,7 +807,7 @@
 
     /** Subtareas que tienen fecha, en orden de inicio. */
     function subtareasConFecha(t) {
-        const items = Array.isArray(t && t.checklist) ? t.checklist : [];
+        const items = subtareasVistas(t);
         const clave = i => inicioSubtarea(i) + '|' + i.fecha;
         return items.filter(i => i && i.fecha).slice().sort((a, b) => clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0);
     }
@@ -778,6 +859,61 @@
         tramos seguidos, uno por subtarea, que juntos lo cubren completo (6
         subtareas en 6 días = una por día; 3 en 6 días = dos días cada una).
         Las que ya tienen fecha no se tocan. Devuelve una lista nueva. */
+    /* ---------- Asistente de fechas de subtareas ----------
+       Cada paso con su duración, uno tras otro desde un inicio. Con «sólo días
+       hábiles» se brinca sábados y domingos (un paso no empieza ni termina en fin
+       de semana). */
+    const esFinde = iso => { const d = deISO(iso); const w = d ? d.getDay() : 1; return w === 0 || w === 6; };
+    function siguienteHabil(iso) { let x = iso; while (esFinde(x)) x = sumarDias(x, 1); return x; }
+    /** El día en que termina un tramo de «dias» días que empieza en «ini». */
+    function finDeTramo(ini, dias, habiles) {
+        const n = Math.max(1, Math.round(+dias || 1));
+        if (!habiles) return sumarDias(ini, n - 1);
+        let x = siguienteHabil(ini), cuenta = 1;
+        while (cuenta < n) { x = siguienteHabil(sumarDias(x, 1)); cuenta++; }
+        return x;
+    }
+    /** Días (hábiles o naturales) de «a» a «b», contando los dos. */
+    function diasDisponibles(a, b, habiles) {
+        if (!a || !b || b < a) return 0;
+        if (!habiles) return diasEntre(a, b) + 1;
+        let n = 0;
+        for (let x = a; x <= b; x = sumarDias(x, 1)) if (!esFinde(x)) n++;
+        return n;
+    }
+    /** Reparte «total» días entre «n» pasos lo más parejo posible (al menos 1 cada uno). */
+    function duracionesParejas(n, total) {
+        if (n <= 0) return [];
+        const t = Math.max(n, Math.round(+total || n));
+        return Array.from({ length: n }, (_, k) => Math.floor((k + 1) * t / n) - Math.floor(k * t / n));
+    }
+    /**
+     * Pone fechas a los pasos, uno tras otro: el primero empieza en «inicio» y cada
+     * uno empieza el día (hábil) siguiente al que termina el anterior.
+     * o: { inicio, duraciones: [días por paso], habiles, cuales: [ids a fechar] }
+     * Devuelve { items, fin } (fin: el último día que ocupa el plan).
+     */
+    function planearSubtareas(items, o) {
+        const lista = Array.isArray(items) ? items : [];
+        const op = o || {};
+        if (!op.inicio) return { items: lista.slice(), fin: null };
+        const cuales = Array.isArray(op.cuales) ? new Set(op.cuales) : null;
+        const dur = op.duraciones || [];
+        let cursor = op.habiles ? siguienteHabil(op.inicio) : op.inicio;
+        let fin = null, k = 0;
+        const nuevos = lista.map(i => {
+            if (!i || (cuales && !cuales.has(i.id))) return i;
+            const ini = op.habiles ? siguienteHabil(cursor) : cursor;
+            const hasta = finDeTramo(ini, dur[k++] || 1, op.habiles);
+            cursor = sumarDias(hasta, 1);
+            fin = hasta;
+            const nuevo = Object.assign({}, i, { fecha: hasta });
+            if (ini !== hasta) nuevo.fecha_inicio = ini; else delete nuevo.fecha_inicio;
+            return nuevo;
+        });
+        return { items: nuevos, fin };
+    }
+
     function repartirSubtareas(items, inicio, fin) {
         const lista = Array.isArray(items) ? items : [];
         if (!inicio || !fin || fin < inicio) return lista.slice();
@@ -907,7 +1043,7 @@
         const sit = situacion(t, hoy);
         if (sit === 'vencida') return 0;
         if (sit === 'vence_hoy') return 1;
-        if (t.estatus === 'detenida') return 2;
+        if (t.estatus === 'detenida' || t.estatus === 'incompleta') return 2;
         if (sit === 'por_vencer') return 3;
         return null;
     }
@@ -933,6 +1069,7 @@
             vencidas: est.vencidas,
             semana: abiertas.filter(t => dias(t) != null && dias(t) >= 0 && dias(t) <= 7).length,
             detenidas: abiertas.filter(t => t.estatus === 'detenida').length,
+            incompletas: abiertas.filter(t => t.estatus === 'incompleta').length,
             porValidar: abiertas.filter(t => t.estatus === 'por_validar').length,
             cumplimiento: est.cumplimiento,
             atencion,
@@ -1122,12 +1259,12 @@
        reporta un .csv como «application/vnd.ms-excel» y no es un Excel. */
     const ARCHIVOS = Object.freeze({
         pdf:  { mime: 'application/pdf', icono: 'file-pdf', color: '#dc2626', nombre: 'PDF' },
-        doc:  { mime: 'application/msword', icono: 'file-word', color: '#2563eb', nombre: 'Word' },
-        docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', icono: 'file-word', color: '#2563eb', nombre: 'Word' },
+        doc:  { mime: 'application/msword', icono: 'file-word', color: '#2b77b8', nombre: 'Word' },
+        docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', icono: 'file-word', color: '#2b77b8', nombre: 'Word' },
         xls:  { mime: 'application/vnd.ms-excel', icono: 'file-excel', color: '#16a34a', nombre: 'Excel' },
         xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', icono: 'file-excel', color: '#16a34a', nombre: 'Excel' },
-        jpg:  { mime: 'image/jpeg', icono: 'file-image', color: '#7c3aed', nombre: 'Imagen' },
-        png:  { mime: 'image/png', icono: 'file-image', color: '#7c3aed', nombre: 'Imagen' },
+        jpg:  { mime: 'image/jpeg', icono: 'file-image', color: '#0f766e', nombre: 'Imagen' },
+        png:  { mime: 'image/png', icono: 'file-image', color: '#0f766e', nombre: 'Imagen' },
     });
     const MAX_ARCHIVO = 25 * 1024 * 1024;
 
@@ -1154,7 +1291,7 @@
         evidenciasPorTarea: 30,
         archivosPorSubtarea: 10,
         subtareas: 60,
-        titulo: 300, descripcion: 8000, referencia: 200, responsable: 200, gerencia: 200, telefono: 30,
+        titulo: 300, descripcion: 8000, referencia: 200, responsable: 200, gerencia: 200, telefono: 30, nota: 400,
         obs: 2000, comentario: 4000, nombreArchivo: 180,
     });
 
@@ -1217,7 +1354,7 @@
         return (palabras[0][0] + apellido[0]).toUpperCase();
     }
 
-    const PALETA_PERSONAS = ['#4f46e5', '#0891b2', '#be185d', '#15803d', '#b45309', '#7c3aed', '#0f766e', '#c2410c', '#1d4ed8', '#9f1239'];
+    const PALETA_PERSONAS = ['#12304f', '#0e7f96', '#be185d', '#15803d', '#b45309', '#0f766e', '#0f766e', '#9a4215', '#1d4ed8', '#9f1239'];
     function colorDeNombre(nombre) {
         const s = normalizar(nombre);
         let h = 0;
@@ -1240,13 +1377,15 @@
         const est = EST[t.estatus];
         const prio = PRIO[t.prioridad];
         const sit = situacion(t, hoy);
-        const saludo = t.responsable ? 'Hola ' + String(t.responsable).trim().split(/\s+/)[0] + ', ' : 'Hola, ';
+        // Con cargo, «responsable» es el cargo: se saluda a la persona que lo ocupa.
+        const persona = String(t.responsable_nombre || t.responsable || '').trim();
+        const saludo = persona ? 'Hola ' + persona.split(/\s+/)[0] + ', ' : 'Hola, ';
         const lineas = [
             '*AIFA · Dirección de Operación — Seguimiento*',
             '',
             saludo + 'te comparto el recordatorio de esta actividad:',
             '',
-            '📌 *' + String(t.titulo || '').trim() + '*' + (t.folio ? ' (' + folio(t.folio) + ')' : ''),
+            '📌 *' + String(t.titulo || '').trim() + '*' + (t.folio || t.folio_area ? ' (' + folio(t) + ')' : ''),
         ];
         if (sd) lineas.push('🏢 ' + sd.nombre + (t.gerencia ? ' · ' + t.gerencia : ''));
         if (t.fecha_limite) {
@@ -1256,8 +1395,16 @@
         }
         if (est) lineas.push('🚦 Estatus: ' + est.nombre + (prio ? ' · Prioridad ' + prio.nombre.toLowerCase() : ''));
         if (t.referencia) lineas.push('📄 Referencia: ' + t.referencia);
-        const pendientes = (Array.isArray(t.checklist) ? t.checklist : []).filter(i => i && !i.hecho).map(i => '   ▫️ ' + i.texto);
-        if (pendientes.length) lineas.push('', 'Pendiente por atender:', ...pendientes.slice(0, 8));
+        // La nota para quien recibe el recordatorio (cada responsable tiene la suya).
+        const nota = String(t.responsable_nota || '').trim();
+        if (nota) lineas.push('', '📝 *Nota para ti:* ' + nota);
+        const faltan = subtareasVistas(t).filter(i => i && !i.hecho);
+        // Si ya se repartieron las subtareas, a cada quien se le recuerdan las suyas.
+        const suyas = faltan.filter(i => (Array.isArray(i.resp) ? i.resp : []).some(n => normalizar(n) === normalizar(persona)));
+        // Si ya entregó las suyas, no se le piden las de los demás.
+        const cumplio = !suyas.length && repartoDe(t).some(x => normalizar(x.persona) === normalizar(persona));
+        const pendientes = (suyas.length ? suyas : cumplio ? [] : faltan).map(i => '   ▫️ ' + i.texto);
+        if (pendientes.length) lineas.push('', suyas.length ? '👉 *Lo que te toca a ti:*' : 'Pendiente por atender:', ...pendientes.slice(0, 8));
         lineas.push('', sit === 'vencida'
             ? 'La fecha ya pasó: por favor infórmame hoy el avance y la nueva fecha de cumplimiento.'
             : 'Por favor compárteme el avance. Gracias.');
@@ -1294,11 +1441,17 @@
     }
 
     /** Lo que cambió entre dos versiones de una tarea, para la bitácora. */
-    const CAMPOS_BITACORA = ['titulo', 'estatus', 'prioridad', 'subdireccion', 'gerencia', 'responsable', 'fecha_inicio', 'fecha_limite', 'recurrencia', 'recurrencia_meses', 'tipo'];
+    const CAMPOS_BITACORA = ['titulo', 'estatus', 'prioridad', 'subdireccion', 'gerencia', 'responsable', 'corresponsables', 'fecha_inicio', 'fecha_limite', 'recurrencia', 'recurrencia_meses', 'tipo'];
+    const comparable = (k, v) => (k === 'corresponsables'
+        ? corresponsablesDe({ corresponsables: v }).map(x => x.responsable).join(', ')
+        : String(v ?? ''));
     function cambios(antes, despues) {
         return CAMPOS_BITACORA
-            .filter(k => k in (despues || {}) && String((antes || {})[k] ?? '') !== String(despues[k] ?? ''))
-            .map(k => ({ campo: k, de: (antes || {})[k] ?? null, a: despues[k] ?? null }));
+            .filter(k => k in (despues || {}) && comparable(k, (antes || {})[k]) !== comparable(k, despues[k]))
+            .map(k => (k === 'corresponsables'
+                // En la bitácora sólo quedan los nombres de los demás responsables.
+                ? { campo: k, de: comparable(k, (antes || {})[k]) || null, a: comparable(k, despues[k]) || null }
+                : { campo: k, de: (antes || {})[k] ?? null, a: despues[k] ?? null }));
     }
 
     /** Texto legible de un valor de catálogo para la bitácora. */
@@ -1322,9 +1475,10 @@
         estaAbierta, aISO, hoyISO, deISO, diasEntre, sumarDias, sumarMeses, fechaCorta, fechaLarga, relativo,
         situacion, completadaATiempo, siguienteOcurrencia,
         PERSONALIZADA, MAX_MESES, mesesRecurrencia, textoCada, nombreRecurrencia, recurrenciaDeMeses,
-        normalizar, folio, filtrar, ordenar, agrupar,
-        estadisticas, estadisticasPorSubdireccion, avanceChecklist,
+        normalizar, folio, filtrar, ordenar, agrupar, corresponsablesDe, lineasDeLista,
+        estadisticas, estadisticasPorSubdireccion, avanceChecklist, subtareasVistas, personasDe, asignadosDe, asignarSubtarea, repartoDe,
         subtareasConFecha, periodoTarea, subtareaFueraDePeriodo, sugerirFechasSubtarea, repartirSubtareas,
+        planearSubtareas, duracionesParejas, diasDisponibles, finDeTramo, siguienteHabil, esFinde,
         inicioSubtarea, diasSubtarea, ajustarFechasSubtarea, diasCubiertos,
         posiblesDuplicadas, bloqueaDuplicado,
         alcanceDeArea, alcancesPosibles, filtrarAlcance, urgenciaMando, resumenMando, desgloseMando,
@@ -1333,6 +1487,6 @@
         ALCANCE_DIRECCION, alcanceDeAcceso, dentroDeAlcance, subdireccionesPermitidas, gerenciasPermitidas, nombreAlcanceArea,
         areaDeColaborador, colaboradorDeCuenta,
         iniciales, colorDeNombre, telefonoWhatsApp, mensajeWhatsApp, urlWhatsApp,
-        idCorto, etiquetasDeTexto, cambios, etiquetaValor, MESES_LARGOS,
+        idCorto, etiquetasDeTexto, cambios, etiquetaValor, MESES_LARGOS, MESES_CORTOS,
     });
 });

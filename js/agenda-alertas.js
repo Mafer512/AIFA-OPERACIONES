@@ -36,26 +36,64 @@
     }
     const faltaFuncion = e => /PGRST202|42883|Could not find the function|does not exist/i.test((e && (e.code + ' ' + e.message)) || '');
     const iniciales = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
-    const PALETA = ['#4f46e5', '#059669', '#d97706', '#db2777', '#0891b2', '#7c3aed', '#2563eb', '#dc2626'];
+    const PALETA = ['#12304f', '#0f766e', '#a86f12', '#8f2746', '#0e7f96', '#1f5f99', '#5d7422', '#b9501a'];
     const colorDe = s => PALETA[[...String(s || '')].reduce((a, ch) => a + ch.charCodeAt(0), 0) % PALETA.length];
 
+    // Dos resúmenes a hora fija; lo demás, el tiempo antes que elija cada quien (avisos_min).
     const TIEMPOS = [
         ['dia_antes', 'Un día antes', '9:00 a. m. del día anterior', 'fa-calendar-day'],
         ['mismo_dia', 'El mismo día', '7:30 a. m.', 'fa-sun'],
-        ['hora_antes', '1 hora antes', 'cuando falta una hora', 'fa-stopwatch'],
     ];
-    const TIPO_TXT = { dia_antes: 'Un día antes', mismo_dia: 'El mismo día', hora_antes: '1 hora antes', manual: 'Enviada a mano', prueba: 'Prueba' };
+    const TIPO_TXT = { dia_antes: 'Un día antes', mismo_dia: 'El mismo día', hora_antes: '1 hora antes', antes: 'Recordatorio', manual: 'Enviada a mano', prueba: 'Prueba' };
+    const OPC_MIN = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 1440, 2880];
+    const MAX_AVISOS = 6;
+    /** «15 min», «1 h 30 min», «1 día». */
+    function txtMin(m) {
+        if (m < 60) return m + ' min';
+        if (m < 1440) { const h = Math.floor(m / 60), r = m % 60; return r ? `${h} h ${r} min` : `${h} h`; }
+        const d = Math.round(m / 144) / 10;
+        return d === 1 ? '1 día' : `${d} días`;
+    }
+    /** Los minutos antes de cada sesión en que se le avisa (lo viejo: «1 hora antes»). */
+    function avisosDe(x) {
+        const l = Array.isArray(x.avisos_min) ? x.avisos_min : (x.hora_antes ? [60] : []);
+        return [...new Set(l.map(Number).filter(m => m >= 1 && m <= 10080))].sort((a, b) => b - a);
+    }
+    /**
+     * Cuándo le avisan: los dos resúmenes (se prenden y apagan) y sus tiempos antes de
+     * cada sesión (se quitan con ×, se agregan de la lista o se escribe otro).
+     * «quien»: el id de la persona (administrador) o 'yo' (cada quien lo suyo).
+     */
+    function tiemposHTML(x, quien) {
+        const avisos = avisosDe(x);
+        const q = esc(quien);
+        const lleno = avisos.length >= MAX_AVISOS;
+        return `<div class="aga-chips aga-tiempos-ed" data-tiempos="${q}">
+            ${TIEMPOS.map(t => `<button type="button" class="aga-chip" aria-pressed="${!!x[t[0]]}" data-t="${t[0]}"
+                onclick="agAlertasTiempo('${q}','${t[0]}')" title="${esc(t[2])}"><i class="fas ${t[3]}"></i>${t[1]}</button>`).join('')}
+            ${avisos.map(m => `<span class="aga-chip aga-antes" aria-pressed="true"><i class="fas fa-stopwatch"></i>${esc(txtMin(m))} antes
+                <button type="button" class="aga-antes-x" onclick="agAlertasAntes('${q}','quitar',${m})" aria-label="Quitar el aviso de ${esc(txtMin(m))} antes"><i class="fas fa-xmark"></i></button></span>`).join('')}
+            ${lleno ? '' : `<select class="aga-antes-add" aria-label="Agregar un aviso antes de la sesión" onchange="agAlertasAntes('${q}','poner',this.value);this.value=''">
+                <option value="">+ Avisar antes…</option>
+                ${OPC_MIN.filter(m => !avisos.includes(m)).map(m => `<option value="${m}">${esc(txtMin(m))} antes</option>`).join('')}
+                <option value="otro">Otro tiempo…</option></select>`}
+            <span class="aga-otro" id="aga-otro-${q}" hidden>
+                <input type="number" min="1" max="999" id="aga-otro-n-${q}" placeholder="20" aria-label="Cuánto tiempo">
+                <select id="aga-otro-u-${q}" aria-label="Unidad"><option value="1">minutos</option><option value="60">horas</option><option value="1440">días</option></select>
+                <button type="button" class="aga-b is-sm is-pri" onclick="agAlertasOtroOk('${q}')">Agregar</button></span>
+        </div>`;
+    }
 
     /* ── El aviso, igual que lo arma la función (supabase/functions/agenda-alertas) ── */
     const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
     const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const AREA_COLOR = {
-        DG: '#0ea5e9', DO: '#059669', DPE: '#4f46e5', DCS: '#2563eb', DA: '#d97706', DJ: '#ef4444',
-        GPE: '#0284c7', SMS: '#06b6d4', 'SD-SO': '#0ea5e9', 'SD-SA': '#6366f1', 'SD-ING': '#8b5cf6',
+        DG: '#0ea5e9', DO: '#059669', DPE: '#12304f', DCS: '#2563eb', DA: '#d97706', DJ: '#ef4444',
+        GPE: '#0284c7', SMS: '#06b6d4', 'SD-SO': '#0ea5e9', 'SD-SA': '#1f5f99', 'SD-ING': '#5d7422',
         'SD-SC': '#14b8a6', 'SD-CE': '#0ea5e9', 'SD-PROY': '#06b6d4', 'SD-SCPE': '#22d3ee', 'SD-CYS': '#3b82f6',
         'SD-SAYC': '#60a5fa', 'SD-MYC': '#93c5fd', 'SD-RH': '#f59e0b', 'SD-RM': '#d97706', 'SD-RF': '#b45309',
-        'SD-SIS': '#a855f7', 'SD-CONS': '#ef4444', 'SD-CONT': '#dc2626', 'SD-ACORP': '#f87171',
-        GSO: '#7c3aed', GC: '#db2777', UT: '#0891b2', AFAC: '#475569',
+        'SD-SIS': '#5d7086', 'SD-CONS': '#ef4444', 'SD-CONT': '#dc2626', 'SD-ACORP': '#f87171',
+        GSO: '#8f2746', GC: '#b9501a', UT: '#0891b2', AFAC: '#475569',
     };
     const diaDe = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
     const difDias = (a, b) => Math.round((diaDe(a).getTime() - diaDe(b).getTime()) / 86400000);
@@ -89,10 +127,15 @@
         const hora = hhmm(f.hora_inicio);
         const color = AREA_COLOR[f.area || ''] || '#0a1f44';
         const cancelada = f.estatus === 'Cancelada';
-        const ico = cancelada ? '🚫' : f.tipo === 'hora_antes' ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
+        // «antes»: el tiempo que eligió cada quien (db/agenda_alertas_tiempos.sql).
+        const recordatorio = f.tipo === 'hora_antes' || f.tipo === 'antes';
+        const ini = minDe(f.hora_inicio);
+        const faltan = f.fecha_sesion && ini !== null ? difDias(f.fecha_sesion, ahora.fecha) * 1440 + ini - ahora.min : null;
+        const ico = cancelada ? '🚫' : recordatorio ? '⏰' : f.tipo === 'manual' ? '📣' : f.tipo === 'mismo_dia' ? '📌' : '📅';
         let titulo = `${ico} ${siglas}`;
         if (cancelada) titulo += ' · sesión cancelada';
-        else if (f.tipo === 'hora_antes') titulo += ` · ${c.frase}${hora ? ` (${hora} h)` : ''}`;
+        else if (recordatorio && faltan !== null && faltan < 1440) titulo += ` · ${faltan < 1 ? 'empieza ahora' : 'empieza en ' + enCuanto(faltan)}${hora ? ` (${hora} h)` : ''}`;
+        else if (recordatorio) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
         else if (c.frase) titulo += ` · ${c.frase}${hora ? ` a las ${hora} h` : ''}`;
         else if (hora) titulo += ` · ${hora} h`;
         const lineas = [];
@@ -111,9 +154,17 @@
             sesion: {
                 id: f.reunion_id, siglas, nombre: f.comite_nombre || '', color, area: f.area || '',
                 fecha: f.fecha_sesion, hora, lugar: donde, numero: f.numero_sesion || '',
-                etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO' : c.corto,
+                etiqueta: cancelada ? 'CANCELADA' : f.tipo === 'manual' && !c.frase ? 'AVISO'
+                    : recordatorio && faltan !== null && faltan >= 1 && faltan < 1440 ? `EN ${enCuanto(faltan).toUpperCase()}` : c.corto,
             },
         };
+    }
+    /** «5 minutos», «1 hora», «2 h 30 min», «1 día» (igual que la función). */
+    function enCuanto(min) {
+        if (min < 60) return min === 1 ? '1 minuto' : `${min} minutos`;
+        if (min < 1440) { const h = Math.floor(min / 60), m = min % 60; return m ? `${h} h ${m} min` : h === 1 ? '1 hora' : `${h} horas`; }
+        const d = Math.round(min / 1440);
+        return d === 1 ? '1 día' : `${d} días`;
     }
     /** Una sesión de la Agenda en la forma que usa armarAviso. */
     function filaDe(r, extra) {
@@ -134,7 +185,7 @@
         s.textContent = `
 .aga{display:flex;flex-direction:column;gap:14px}
 .aga-hero{position:relative;overflow:hidden;border-radius:18px;padding:20px 22px;color:#fff;
-  background:radial-gradient(120% 140% at 100% 0%,#6366f1 0%,#4338ca 38%,#1e1b4b 100%);box-shadow:0 14px 30px -18px rgba(67,56,202,.8)}
+  background:radial-gradient(120% 140% at 100% 0%,#2b77b8 0%,#12304f 38%,#0b1b33 100%);box-shadow:0 14px 30px -18px rgba(67,56,202,.8)}
 .aga-hero::after{content:'';position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.08)}
 .aga-hero h3{font-size:1.15rem;font-weight:800;margin:0;display:flex;align-items:center;gap:10px}
 .aga-hero h3 .aga-campana{width:40px;height:40px;border-radius:12px;display:inline-grid;place-items:center;background:rgba(255,255,255,.16);font-size:1.05rem}
@@ -146,9 +197,9 @@
 .aga-hero-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;position:relative;z-index:1}
 .aga-b{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 15px;border-radius:11px;border:1px solid #cbd5e1;
   background:#fff;color:#0f172a;font-weight:700;font-size:.84rem;cursor:pointer;white-space:nowrap;transition:filter .15s,box-shadow .15s,border-color .15s}
-.aga-b:hover{border-color:#6366f1;color:#4338ca}
+.aga-b:hover{border-color:#2b77b8;color:#12304f}
 .aga-b:disabled{opacity:.55;cursor:not-allowed}
-.aga-b.is-pri{background:linear-gradient(135deg,#6366f1,#4338ca);border-color:transparent;color:#fff;box-shadow:0 6px 16px -8px rgba(67,56,202,.9)}
+.aga-b.is-pri{background:linear-gradient(135deg,#2b77b8,#12304f);border-color:transparent;color:#fff;box-shadow:0 6px 16px -8px rgba(67,56,202,.9)}
 .aga-b.is-pri:hover{filter:brightness(1.08);color:#fff}
 .aga-b.is-ok{background:#059669;border-color:#059669;color:#fff}
 .aga-b.is-glass{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.28);color:#fff}
@@ -157,24 +208,24 @@
 .aga-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:16px 18px;box-shadow:0 2px 10px rgba(15,23,42,.05)}
 .aga-card-h{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .aga-card-h h4{font-size:1rem;font-weight:800;margin:0;color:#0f172a;display:flex;align-items:center;gap:8px}
-.aga-card-h h4 i{color:#4f46e5}
+.aga-card-h h4 i{color:#1f5f99}
 .aga-card-h small{display:block;color:#64748b;font-size:.8rem;margin-top:2px}
 .aga-tiempos{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.aga-tiempo{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:12px;background:#f5f3ff;border:1px solid #ede9fe;color:#3730a3;font-size:.8rem}
-.aga-tiempo i{color:#6366f1}
-.aga-tiempo small{color:#6366f1;opacity:.85}
+.aga-tiempo{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:12px;background:#eef6f5;border:1px solid #e6f2f0;color:#12304f;font-size:.8rem}
+.aga-tiempo i{color:#2b77b8}
+.aga-tiempo small{color:#2b77b8;opacity:.85}
 .aga-buscar{position:relative}
 .aga-buscar input{width:100%;height:42px;border-radius:12px;border:1px solid #d6dbe4;padding:0 14px 0 38px;font-size:.9rem;background:#fff}
-.aga-buscar input:focus{outline:0;border-color:#6366f1;box-shadow:0 0 0 .2rem rgba(99,102,241,.16)}
+.aga-buscar input:focus{outline:0;border-color:#2b77b8;box-shadow:0 0 0 .2rem rgba(31,95,153,.16)}
 .aga-buscar > i{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:#94a3b8}
 .aga-sug{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;background:#fff;border:1px solid #e3e8ef;border-radius:14px;
   box-shadow:0 18px 40px -14px rgba(15,23,42,.3);max-height:290px;overflow:auto;padding:6px}
 .aga-sug button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:8px 10px;border-radius:10px;text-align:left}
-.aga-sug button:hover,.aga-sug button:focus{background:#f5f3ff;outline:0}
+.aga-sug button:hover,.aga-sug button:focus{background:#eef6f5;outline:0}
 .aga-sug .aga-vacio{padding:12px;color:#64748b;font-size:.85rem}
 .aga-lista{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .aga-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid #eef0f4;border-radius:14px;background:#fbfcfe}
-.aga-row:hover{border-color:#e0e7ff;background:#fff}
+.aga-row:hover{border-color:#dbe7f3;background:#fff}
 .aga-av{width:38px;height:38px;border-radius:12px;display:inline-grid;place-items:center;flex:none;color:#fff;font-weight:800;font-size:.82rem;
   background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 70%,#000))}
 .aga-who{flex:1 1 200px;min-width:0}
@@ -186,13 +237,21 @@
 .aga-chips{display:flex;flex-wrap:wrap;gap:6px}
 .aga-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;border:1px solid #d6dbe4;background:#fff;
   color:#64748b;font-size:.76rem;font-weight:700;cursor:pointer;transition:all .15s}
-.aga-chip[aria-pressed="true"]{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}
-.aga-chip[aria-pressed="true"] i{color:#4f46e5}
-.aga-chip:hover{border-color:#a5b4fc}
+.aga-chip[aria-pressed="true"]{background:#e8f1f9;border-color:#8cc0ec;color:#12304f}
+.aga-chip[aria-pressed="true"] i{color:#1f5f99}
+.aga-chip:hover{border-color:#8cc0ec}
+.aga-antes{padding-right:4px}
+.aga-antes-x{border:0;background:transparent;color:#2b77b8;width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:.7rem}
+.aga-antes-x:hover{background:#dbe7f3;color:#b91c1c}
+.aga-antes-add{height:30px;border-radius:999px;border:1px dashed #8cc0ec;background:#fff;color:#12304f;font-size:.78rem;font-weight:600;padding:0 10px}
+.aga-otro{display:inline-flex;align-items:center;gap:6px}
+.aga-otro[hidden]{display:none}
+.aga-otro input{width:64px;height:30px;border:1px solid #d6dbe4;border-radius:8px;padding:0 6px}
+.aga-otro select{height:30px;border:1px solid #d6dbe4;border-radius:8px}
 .aga-x{width:32px;height:32px;border-radius:9px;border:1px solid transparent;background:none;color:#94a3b8}
 .aga-x:hover{background:#fef2f2;color:#dc2626;border-color:#fecaca}
 .aga-nada{text-align:center;padding:22px 10px;color:#64748b;font-size:.88rem;border:1px dashed #d6dbe4;border-radius:14px}
-.aga-nada i{display:block;font-size:1.6rem;color:#c7d2fe;margin-bottom:6px}
+.aga-nada i{display:block;font-size:1.6rem;color:#c3d6ea;margin-bottom:6px}
 .aga-hist{display:flex;flex-direction:column;gap:6px}
 .aga-h{display:grid;grid-template-columns:86px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:12px;border:1px solid #f1f3f7}
 .aga-h:nth-child(odd){background:#fafbfd}
@@ -204,7 +263,7 @@
 .aga-est.enviada{background:#dcfce7;color:#166534}
 .aga-est.sin_dispositivo{background:#fef3c7;color:#92400e}
 .aga-est.fallida{background:#fee2e2;color:#991b1b}
-.aga-est.pendiente,.aga-est.enviando{background:#e0e7ff;color:#3730a3}
+.aga-est.pendiente,.aga-est.enviando{background:#dbe7f3;color:#12304f}
 .aga-aviso{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:.85rem}
 .aga-aviso > i{font-size:1.1rem;margin-top:2px;color:#d97706}
 .aga-aviso ol{margin:6px 0 0;padding-left:18px}
@@ -213,8 +272,8 @@
 .aga-aviso.is-ok > i{color:#16a34a}
 .aga-aviso.is-err{background:#fef2f2;border-color:#fecaca;color:#7f1d1d}
 .aga-aviso.is-err > i{color:#dc2626}
-.aga-aviso.is-info{background:#eef2ff;border-color:#c7d2fe;color:#312e81}
-.aga-aviso.is-info > i{color:#4f46e5}
+.aga-aviso.is-info{background:#e8f1f9;border-color:#c3d6ea;color:#12304f}
+.aga-aviso.is-info > i{color:#1f5f99}
 /* Vista previa: así se ve en el teléfono */
 .aga-tel{background:linear-gradient(160deg,#1e293b,#0f172a);border-radius:26px;padding:16px 12px 14px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.06),0 18px 40px -20px rgba(15,23,42,.8)}
 .aga-tel-hora{color:#e2e8f0;text-align:center;font-weight:300;font-size:1.9rem;letter-spacing:.02em;line-height:1}
@@ -228,7 +287,7 @@
 .aga-noti-txt p{margin:3px 0 0;font-size:.78rem;color:#334155;white-space:pre-line;line-height:1.35}
 .aga-noti-ico{width:44px;height:44px;border-radius:10px;flex:none}
 .aga-noti-img{display:block;width:100%;aspect-ratio:2/1;object-fit:cover;background:#e2e8f0}
-.aga-noti-acc{display:flex;gap:18px;padding:9px 14px;font-size:.78rem;font-weight:700;color:#4338ca;border-top:1px solid #e2e8f0}
+.aga-noti-acc{display:flex;gap:18px;padding:9px 14px;font-size:.78rem;font-weight:700;color:#12304f;border-top:1px solid #e2e8f0}
 /* Modal «Enviar alerta» */
 .aga-env{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
 @media (max-width:767.98px){.aga-env{grid-template-columns:1fr}}
@@ -238,13 +297,13 @@
 .aga-pers{max-height:270px;overflow:auto;border:1px solid #e5e7eb;border-radius:12px;padding:4px}
 .aga-p{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:10px;cursor:pointer;margin:0}
 .aga-p:hover{background:#f8fafc}
-.aga-p input{width:18px;height:18px;accent-color:#4f46e5;flex:none}
+.aga-p input{width:18px;height:18px;accent-color:#1f5f99;flex:none}
 .aga-p.is-off{opacity:.55;cursor:not-allowed}
 .aga-p .aga-av{width:30px;height:30px;border-radius:9px;font-size:.7rem}
 .aga-p .aga-who b{font-size:.84rem}
 .aga-p .aga-dev{margin-top:0}
 .aga-txt{width:100%;min-height:72px;border-radius:12px;border:1px solid #d6dbe4;padding:10px 12px;font-size:.88rem;resize:vertical}
-.aga-txt:focus{outline:0;border-color:#6366f1;box-shadow:0 0 0 .2rem rgba(99,102,241,.16)}
+.aga-txt:focus{outline:0;border-color:#2b77b8;box-shadow:0 0 0 .2rem rgba(31,95,153,.16)}
 .aga-cuenta{font-size:.74rem;color:#94a3b8;text-align:right}
 .aga-pie{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 18px;border-top:1px solid #eef0f4}
 .aga-pie small{color:#64748b}
@@ -262,7 +321,7 @@
 .aga-estado b{display:block;font-size:.95rem;color:#0f172a}
 .aga-estado small{color:#64748b;font-size:.8rem}
 .aga-estado.is-on{background:#f0fdf4;border-color:#bbf7d0}.aga-estado.is-on .aga-e-ico{background:#16a34a;color:#fff}
-.aga-estado.is-off{background:#f8fafc}.aga-estado.is-off .aga-e-ico{background:#e0e7ff;color:#4338ca}
+.aga-estado.is-off{background:#f8fafc}.aga-estado.is-off .aga-e-ico{background:#dbe7f3;color:#12304f}
 .aga-estado.is-warn{background:#fffbeb;border-color:#fde68a}.aga-estado.is-warn .aga-e-ico{background:#f59e0b;color:#fff}
 .aga-pasos{margin:0;padding-left:20px;font-size:.86rem;color:#334155}
 .aga-pasos li{margin:4px 0}
@@ -342,7 +401,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         css();
         if (typeof _agPintarModal !== 'function') return;
         const aviso = avisoEjemplo();
-        _agPintarModal(_agCabecera(null, '', '<i class="fas fa-bell me-2" style="color:#4f46e5"></i>Notificaciones en tu teléfono',
+        _agPintarModal(_agCabecera(null, '', '<i class="fas fa-bell me-2" style="color:#1f5f99"></i>Notificaciones en tu teléfono',
             'Te llegan los avisos de los comités aunque la app esté cerrada, como en cualquier app.') +
             `<div class="ag2-m-body"><div class="aga-mio">
                 <div>${telefonoHTML(aviso, 'aga-mio-tel')}</div>
@@ -395,9 +454,11 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
             const { data, error } = await c.from('agenda_alertas_destinatarios').select('*').eq('user_id', u.user.id).maybeSingle();
             if (error) return '';
             if (!data || !data.activo) return `<p class="text-muted small mt-3 mb-0"><i class="fas fa-circle-info me-1"></i>Un administrador decide quién recibe los avisos automáticos de las sesiones. Las alertas que te manden también te llegarán aquí.</p>`;
-            const cuando = TIEMPOS.filter(t => data[t[0]]).map(t => t[1].toLowerCase());
+            st.mio = data;
             const comites = data.comites && data.comites.length ? `${data.comites.length} ${data.comites.length === 1 ? 'comité' : 'comités'}` : 'todos los comités';
-            return `<div class="aga-aviso is-ok mt-3"><i class="fas fa-calendar-check"></i><div>Recibes avisos automáticos de <b>${esc(comites)}</b>${cuando.length ? `: ${esc(cuando.join(', '))}` : ''}.</div></div>`;
+            return `<div class="aga-aviso is-ok mt-3"><i class="fas fa-calendar-check"></i><div style="flex:1;min-width:0">Recibes avisos automáticos de <b>${esc(comites)}</b>.
+                <div class="mt-2 small"><b>¿Cuándo te avisamos?</b> Elige los que quieras; se guarda solo.</div>
+                <div class="mt-1">${tiemposHTML(data, 'yo')}</div></div></div>`;
         } catch (_) { return ''; }
     }
 
@@ -482,7 +543,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
                 <div class="aga-stat"><b>${auto}</b><span>reciben avisos automáticos</span></div>
             </div>
             <div class="aga-hero-acc">
-                <button type="button" class="aga-b is-glass" style="background:#fff;color:#3730a3" onclick="agAlertaEnviar()"><i class="fas fa-paper-plane"></i>Enviar una alerta ahora</button>
+                <button type="button" class="aga-b is-glass" style="background:#fff;color:#12304f" onclick="agAlertaEnviar()"><i class="fas fa-paper-plane"></i>Enviar una alerta ahora</button>
                 <button type="button" class="aga-b is-glass" onclick="agNotifAbrir()"><i class="fas fa-mobile-screen"></i>Mi teléfono</button>
             </div></div>`;
     }
@@ -497,7 +558,8 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
             <div class="aga-card">
                 <div class="aga-card-h"><div><h4><i class="fas fa-robot"></i>Avisos automáticos</h4>
                     <small>A estas personas el sistema les avisa solo de las sesiones programadas. Elige de qué comités y cuándo.</small></div></div>
-                <div class="aga-tiempos">${TIEMPOS.map(t => `<span class="aga-tiempo"><i class="fas ${t[3]}"></i><b>${t[1]}</b><small>${t[2]}</small></span>`).join('')}</div>
+                <div class="aga-tiempos">${TIEMPOS.map(t => `<span class="aga-tiempo"><i class="fas ${t[3]}"></i><b>${t[1]}</b><small>${t[2]}</small></span>`).join('')}
+                    <span class="aga-tiempo"><i class="fas fa-stopwatch"></i><b>Antes de cada sesión</b><small>el tiempo que elijas: 15 min, 1 h, 1 día… (hasta ${MAX_AVISOS})</small></span></div>
                 <div class="aga-buscar"><i class="fas fa-user-plus"></i>
                     <input type="search" id="aga-q" placeholder="Agregar persona: escribe su nombre o correo…" autocomplete="off"
                         oninput="agAlertasSugerir(this.value)" onfocus="agAlertasSugerir(this.value)">
@@ -528,8 +590,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         return `<div class="aga-row" data-uid="${esc(x.user_id)}">
             <span class="aga-av" style="--c:${colorDe(x.email)}">${esc(iniciales(x.nombre))}</span>
             <div class="aga-who"><b>${esc(x.nombre)}</b><small>${esc(x.email)}</small>${devHTML(x)}</div>
-            <div class="aga-chips">${TIEMPOS.map(t => `<button type="button" class="aga-chip" aria-pressed="${!!x[t[0]]}" data-t="${t[0]}"
-                onclick="agAlertasTiempo('${x.user_id}','${t[0]}')" title="${esc(t[2])}"><i class="fas ${t[3]}"></i>${t[1]}</button>`).join('')}</div>
+            ${tiemposHTML(x, x.user_id)}
             <button type="button" class="aga-b is-sm" onclick="agAlertasComites('${x.user_id}')" title="De qué comités le avisa"><i class="fas fa-users-rectangle"></i>${esc(comitesTxt(x))}</button>
             <button type="button" class="aga-x" onclick="agAlertasQuitar('${x.user_id}')" title="Ya no avisarle" aria-label="Quitar"><i class="fas fa-xmark"></i></button>
         </div>`;
@@ -576,7 +637,8 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         const c = await cliente();
         const { error } = await c.rpc('agenda_alertas_guardar_destinatario', {
             p_user: x.user_id, p_activo: true, p_comites: x.comites && x.comites.length ? x.comites : null,
-            p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia, p_hora_antes: !!x.hora_antes,
+            p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia, p_hora_antes: avisosDe(x).includes(60),
+            p_avisos: avisosDe(x),
         });
         if (error) { toast('No se guardó: ' + error.message, '#dc2626'); return false; }
         return true;
@@ -585,7 +647,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
     window.agAlertasAgregar = async function (uid) {
         const x = (st.personas || []).find(p => p.user_id === uid);
         if (!x) return;
-        const nuevo = Object.assign({}, x, { automatico: true, activo: true, comites: null, dia_antes: true, mismo_dia: true, hora_antes: true });
+        const nuevo = Object.assign({}, x, { automatico: true, activo: true, comites: null, dia_antes: true, mismo_dia: true, hora_antes: true, avisos_min: [60] });
         if (!(await guardar(nuevo))) return;
         Object.assign(x, nuevo);
         pintarPestana();
@@ -593,15 +655,65 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
         if (!x.dispositivos) toast('Aún no activa su teléfono: le llegarán cuando lo active', '#b45309');
     };
 
-    window.agAlertasTiempo = async function (uid, t) {
-        const x = (st.personas || []).find(p => p.user_id === uid);
+    /** La persona (o «yo») cuyos tiempos se están cambiando. */
+    const personaDe = quien => (quien === 'yo' ? st.mio : (st.personas || []).find(p => p.user_id === quien));
+    async function guardarTiempos(quien, x) {
+        if (quien !== 'yo') return guardar(x);
+        const c = await cliente();
+        const { error } = await c.rpc('agenda_alertas_mis_tiempos', { p_avisos: avisosDe(x), p_dia_antes: !!x.dia_antes, p_mismo_dia: !!x.mismo_dia });
+        if (error) { toast('No se guardó: ' + error.message, '#dc2626'); return false; }
+        return true;
+    }
+    function repintarTiempos(quien) {
+        const x = personaDe(quien);
+        const box = document.querySelector(`[data-tiempos="${quien}"]`);
+        if (x && box) box.outerHTML = tiemposHTML(x, quien);
+    }
+    const sinMomentos = x => !x.dia_antes && !x.mismo_dia && !avisosDe(x).length;
+
+    window.agAlertasTiempo = async function (quien, t) {
+        const x = personaDe(quien);
         if (!x) return;
         const prev = x[t];
         x[t] = !prev;
-        if (!x.dia_antes && !x.mismo_dia && !x.hora_antes) { x[t] = prev; toast('Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
-        const btn = document.querySelector(`.aga-row[data-uid="${uid}"] .aga-chip[data-t="${t}"]`);
-        if (btn) btn.setAttribute('aria-pressed', String(!!x[t]));
-        if (!(await guardar(x))) { x[t] = prev; if (btn) btn.setAttribute('aria-pressed', String(!!prev)); }
+        if (sinMomentos(x)) { x[t] = prev; toast(quien === 'yo' ? 'Deja al menos un momento para avisarte' : 'Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
+        repintarTiempos(quien);
+        if (!(await guardarTiempos(quien, x))) { x[t] = prev; repintarTiempos(quien); }
+        else if (quien === 'yo') toast('Listo: así te avisaremos', '#059669');
+    };
+
+    /** Agrega o quita un «N minutos antes». */
+    window.agAlertasAntes = async function (quien, accion, valor) {
+        const x = personaDe(quien);
+        if (!x || !valor) return;
+        if (valor === 'otro') {
+            const o = document.getElementById('aga-otro-' + quien);
+            if (o) { o.hidden = false; document.getElementById('aga-otro-n-' + quien)?.focus(); }
+            return;
+        }
+        const m = Math.round(Number(valor));
+        const antes = avisosDe(x);
+        let nuevos;
+        if (accion === 'quitar') nuevos = antes.filter(v => v !== m);
+        else {
+            if (!(m >= 1 && m <= 10080)) { toast('Elige entre 1 minuto y 7 días antes', '#b45309'); return; }
+            if (antes.includes(m)) return;
+            if (antes.length >= MAX_AVISOS) { toast(`Como máximo ${MAX_AVISOS} avisos antes de cada sesión`, '#b45309'); return; }
+            nuevos = antes.concat(m);
+        }
+        const prev = x.avisos_min;
+        x.avisos_min = nuevos;
+        if (sinMomentos(x)) { x.avisos_min = prev; toast(quien === 'yo' ? 'Deja al menos un momento para avisarte' : 'Deja al menos un momento para avisarle (o quítalo de la lista)', '#b45309'); return; }
+        x.hora_antes = nuevos.includes(60);
+        repintarTiempos(quien);
+        if (!(await guardarTiempos(quien, x))) { x.avisos_min = prev; x.hora_antes = avisosDe(x).includes(60); repintarTiempos(quien); }
+        else toast(accion === 'quitar' ? 'Aviso quitado' : `Listo: ${quien === 'yo' ? 'te avisaremos' : 'le avisaremos'} ${txtMin(m)} antes`, '#059669');
+    };
+    window.agAlertasOtroOk = function (quien) {
+        const n = Number(document.getElementById('aga-otro-n-' + quien)?.value);
+        const u = Number(document.getElementById('aga-otro-u-' + quien)?.value) || 1;
+        if (!(n > 0)) { toast('Escribe cuánto tiempo antes', '#b45309'); return; }
+        window.agAlertasAntes(quien, 'poner', n * u);
     };
 
     window.agAlertasQuitar = async function (uid) {
@@ -669,7 +781,7 @@ body.dark-mode .aga-p:hover,body.dark-mode .aga-sug button:hover{background:#334
             const c = _agComite(x.comite_id);
             return `${_agEtiqueta(c)} — ${typeof _agFechaCorta === 'function' ? _agFechaCorta(x.fecha_sesion) : x.fecha_sesion}${x.hora_inicio ? ' ' + _agHora(x.hora_inicio) + ' h' : ''}${x.estatus === 'Cancelada' ? ' (cancelada)' : ''} · ${_agAreaDe(x)}`;
         };
-        _agPintarModal(_agCabecera(null, '', '<i class="fas fa-paper-plane me-2" style="color:#4f46e5"></i>Enviar una alerta', 'Les llega al teléfono como notificación, aunque tengan la app cerrada.') +
+        _agPintarModal(_agCabecera(null, '', '<i class="fas fa-paper-plane me-2" style="color:#1f5f99"></i>Enviar una alerta', 'Les llega al teléfono como notificación, aunque tengan la app cerrada.') +
             `<div class="ag2-m-body"><div class="aga-env">
                 <div>
                     <div class="aga-sec"><label class="aga-lbl" for="aga-e-ses">Sesión</label>

@@ -54,7 +54,7 @@ window.AIFA = window.AIFA || {};
       const lb = document.getElementById('pdf-lightbox');
       const content = document.getElementById('lightbox-content');
       if (!lb || !content || !url) return;
-      content.innerHTML = `<iframe src="${url}" width="100%" height="100%" class="border-0"></iframe>`;
+      content.innerHTML = `<iframe ${window.AifaPdf ? AifaPdf.atributos(url, true) : `src="${url}"`} width="100%" height="100%" class="border-0"></iframe>`;
       lb.classList.remove('hidden');
     } catch (e) { console.warn('openPdfLightbox error:', e); }
   };

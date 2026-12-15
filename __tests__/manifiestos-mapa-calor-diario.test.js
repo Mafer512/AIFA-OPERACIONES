@@ -3,9 +3,10 @@
  *
  * El mapa de calor de la sub-pestaña Operaciones, ya dibujado.
  *
- * El módulo lee maestra_operaciones, traduce cada renglón y pinta los dos mapas
- * (pasajeros y operaciones). Aquí se arma un Supabase de mentiras con tres
- * vuelos de mayo de 2026 y se comprueba lo que se ve en pantalla:
+ * El período 2026 se arma con maestra_manifiestos (hasta el corte) y
+ * "Conciliación Manifiestos" (después del corte), y el módulo pinta los dos
+ * mapas (pasajeros y operaciones). Aquí se arma un Supabase de mentiras con
+ * tres vuelos de mayo de 2026 y se comprueba lo que se ve en pantalla:
  *
  *   · que la tabla salga con las siete columnas de la semana,
  *   · que al cambiar a "Fecha por fecha" salga una columna por día con su
@@ -13,59 +14,60 @@
  *   · y que la hora de la franja sea la que se capturó, no la del huso local.
  */
 
-const fs = require('fs');
 const path = require('path');
 
 const raiz = path.resolve(__dirname, '..');
 
-/* Tres operaciones de mayo de 2026, como las entrega PostgREST. */
-const OPERACIONES = [
+/* Tres manifiestos de mayo de 2026 en maestra_manifiestos, como los entrega
+   PostgREST: mayo cae antes del corte (31 jul), así que viven en el histórico. */
+const MANIFIESTOS = [
     {
-        id: 1, fecha_operacion: '2026-05-14', tipo_movimiento: 'LLEGADA',
-        numero_vuelo: '4021', tipo_operacion: 'Nacional', aerolinea_origen: 'VIVA Aerobus',
-        hora_operacion: '2026-05-14T14:30:00+00:00', hora_recepcion: '2026-05-14T15:00:00+00:00',
-        pax_total: 180, origen_origen: 'CUN', fuente_principal: 'CONCILIACION_MANIFIESTOS',
+        id: 1, 'MES': 'Mayo', 'FECHA': '2026-05-14', 'TIPO DE MANIFIESTO': 'Llegada',
+        'AEROLINEA': 'VIVA Aerobus', 'TIPO DE OPERACIÓN': 'Nacional', '# DE VUELO': '4021',
+        'DESTINO / ORIGEN': 'CUN', 'HR. DE OPERACIÓN': '14:30', 'TOTAL PAX': 180,
     },
     {
-        id: 2, fecha_operacion: '2026-05-15', tipo_movimiento: 'SALIDA',
-        numero_vuelo: '4022', tipo_operacion: 'Nacional', aerolinea_origen: 'VIVA Aerobus',
-        hora_operacion: '2026-05-15T07:10:00+00:00', hora_recepcion: '2026-05-15T07:40:00+00:00',
-        pax_total: 150, destino_origen: 'GDL', fuente_principal: 'CONCILIACION_MANIFIESTOS',
+        id: 2, 'MES': 'Mayo', 'FECHA': '2026-05-15', 'TIPO DE MANIFIESTO': 'Salida',
+        'AEROLINEA': 'VIVA Aerobus', 'TIPO DE OPERACIÓN': 'Nacional', '# DE VUELO': '4022',
+        'DESTINO / ORIGEN': 'GDL', 'HR. DE OPERACIÓN': '07:10', 'TOTAL PAX': 150,
     },
     {
-        id: 3, fecha_operacion: '2026-05-21', tipo_movimiento: 'LLEGADA',
-        numero_vuelo: '990', tipo_operacion: 'Internacional', aerolinea_origen: 'Arajet',
-        hora_operacion: '2026-05-21T14:45:00+00:00', hora_recepcion: '2026-05-21T15:20:00+00:00',
-        pax_total: 90, origen_origen: 'SDQ', fuente_principal: 'CONCILIACION_MANIFIESTOS',
+        id: 3, 'MES': 'Mayo', 'FECHA': '2026-05-21', 'TIPO DE MANIFIESTO': 'Llegada',
+        'AEROLINEA': 'Arajet', 'TIPO DE OPERACIÓN': 'Internacional', '# DE VUELO': '990',
+        'DESTINO / ORIGEN': 'SDQ', 'HR. DE OPERACIÓN': '14:45', 'TOTAL PAX': 90,
     },
 ];
 
-const AEROPUERTOS = [
-    { iata: 'CUN', pais: 'México' },
-    { iata: 'GDL', pais: 'México' },
-    { iata: 'SDQ', pais: 'República Dominicana' },
-];
+const pedidas = [];
 
 /* Un cliente de Supabase apenas suficiente: encadena y al final se puede
-   esperar, como el de verdad. */
+   esperar, como el de verdad. Pagina por id como lo hace el módulo. */
 function supabaseDeMentiras() {
     return {
+        rpc(nombre) {
+            pedidas.push('rpc:' + nombre);
+            return Promise.resolve({ data: '2026-07-31', error: null });
+        },
         from(tabla) {
+            pedidas.push(tabla);
             const q = {
-                _tabla: tabla, _head: false,
-                select(_cols, opciones) { q._head = !!(opciones && opciones.head); return q; },
+                _despuesDe: 0, _limite: Infinity,
+                select() { return q; },
                 gte() { return q; },
                 lte() { return q; },
+                or() { return q; },
+                not() { return q; },
                 order() { return q; },
-                limit() { return q; },
-                range(desde, hasta) { q._desde = desde; q._hasta = hasta; return q; },
+                gt(_c, valor) { q._despuesDe = valor; return q; },
+                limit(n) { q._limite = n; return q; },
+                range() { return q; },
                 then(resolver) { return Promise.resolve(q._resultado()).then(resolver); },
                 _resultado() {
-                    if (tabla === 'catalogo_aeropuertos') return { data: AEROPUERTOS, error: null };
-                    if (q._head) return { count: OPERACIONES.length, data: null, error: null };
-                    const desde = q._desde || 0;
-                    const hasta = q._hasta === undefined ? OPERACIONES.length - 1 : q._hasta;
-                    return { data: OPERACIONES.slice(desde, hasta + 1), error: null };
+                    const filas = tabla === 'maestra_manifiestos' ? MANIFIESTOS : [];
+                    return {
+                        data: filas.filter(r => r.id > q._despuesDe).slice(0, q._limite),
+                        error: null,
+                    };
                 },
             };
             return q;
@@ -74,10 +76,11 @@ function supabaseDeMentiras() {
 }
 
 const FIXTURE = `
+  <button id="aops-tab-manifiestos"></button>
   <div id="mdb-overlay" class="d-none"><span id="mdb-overlay-text"></span></div>
   <div class="btn-group" aria-label="Seleccionar período">
     <button class="btn btn-outline-primary mdb-period-btn" data-table="Base de datos Manifiestos 2025"></button>
-    <button class="btn btn-primary mdb-period-btn" data-table="maestra_operaciones" id="mdb-period-2026"></button>
+    <button class="btn btn-primary mdb-period-btn" data-table="manifiestos_2026" id="mdb-period-2026"></button>
   </div>
   <span id="mdb-period-label"></span>
   <select id="mdb-filter-year"><option value="" selected></option></select>
@@ -136,7 +139,8 @@ beforeAll(async () => {
     require(path.join(raiz, 'js/manifiestos-analisis.js'));
     document.dispatchEvent(new window.Event('DOMContentLoaded'));
 
-    // 2026 ya es el período por omisión: no hay que cambiar de botón.
+    // 2026 ya es el período por omisión; los datos se piden al entrar a la pestaña.
+    document.getElementById("aops-tab-manifiestos").click();
 
     mapaOps = document.getElementById('mdb-ops-heatmap-ops');
     mapaPax = document.getElementById('mdb-ops-heatmap-pax');
@@ -214,14 +218,14 @@ describe('el mapa de calor día por día', () => {
 });
 
 describe('la fuente de los datos', () => {
-    test('el filtro de registros aparece sólo con la maestra', () => {
-        expect(document.getElementById('mdb-filter-origen-wrap').classList.contains('d-none')).toBe(false);
-        expect(document.getElementById('mdb-filter-origen').value).toBe('manifiesto');
+    test('el filtro de "Registros" no aplica: todo lo de 2026 son manifiestos', () => {
+        expect(document.getElementById('mdb-filter-origen-wrap').classList.contains('d-none')).toBe(true);
     });
 
-    test('el módulo pide a maestra_operaciones sólo las columnas que usa', () => {
-        const fuente = fs.readFileSync(path.join(raiz, 'js/manifiestos-analisis.js'), 'utf8');
-        expect(fuente).toContain('ManifiestosMaestra.COLUMNAS.join');
-        expect(fuente).toContain("gte('fecha_operacion', periodo.desde)");
+    test('2026 sale de maestra_manifiestos y Conciliación, nunca de maestra_operaciones', () => {
+        expect(pedidas).toContain('rpc:fn_fecha_corte_maestra');
+        expect(pedidas).toContain('maestra_manifiestos');
+        expect(pedidas).toContain('Conciliación Manifiestos');
+        expect(pedidas).not.toContain('maestra_operaciones');
     });
 });

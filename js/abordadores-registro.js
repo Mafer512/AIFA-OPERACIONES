@@ -1841,7 +1841,7 @@
         // parent page's scroll offset, clipping the left/top of the content.
         // Fix: inject html2pdf INTO the iframe so it runs in that window's own
         // context (scrollX/Y are always 0,0 there) and send the blob back via postMessage.
-        const H2P   = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+        const H2P   = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.14.0/html2pdf.bundle.min.js';
         const nonce = Math.random().toString(36).slice(2);
 
         const iframeDoc = `<!DOCTYPE html><html><head>

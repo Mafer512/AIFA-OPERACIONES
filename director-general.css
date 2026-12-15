@@ -214,6 +214,23 @@
    box-shadow: none !important;
 }
 
+/* Comités y Calendario en un panel (style.css, «.ag-inicio»): sin el icono de
+   Comités, su nombre empieza al ras. */
+@media (min-width: 1200px) {
+   :root body.rol-director-general .ag-inicio .ag-tb-quien { padding-left: 20px; }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-day-label { width: auto; justify-self: start; }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-date { margin-left: 90px; }
+}
+
+/* En teléfono y tableta, la franja de los días va clara: aquí sus letras son oscuras. */
+@media (max-width: 1199.98px) {
+   :root body.rol-director-general .ag-inicio::before { border-bottom: 1px solid var(--dg-linea); background: var(--ini-ficha); }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-day-label { width: auto; }
+   :root body.rol-director-general .ag-inicio .ag-today-bar .ag-tb-day-label.ag-tb-tom-lbl { color: var(--dg-muted) !important; }
+   :root body.rol-director-general .ag-inicio .ag-tb-actions { padding-top: 8px; }
+   :root body.rol-director-general .ag-inicio .ag-tb-quien { padding-left: 12px; }
+}
+
 :root body.rol-director-general .ag-tb-day-label {
    padding: 0;
    border: 0;

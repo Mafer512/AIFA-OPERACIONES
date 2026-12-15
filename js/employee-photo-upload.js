@@ -222,6 +222,45 @@
         }
     }
 
+    /*
+     * Memoria (en este navegador, 6 h) de qué foto tiene cada quien: «png» si sólo
+     * existe en png, «» si no tiene. Sin ella, cada lista volvía a pedir al almacén
+     * las fotos que no existen (miles de avisos 400 «Object not found» al día).
+     */
+    const LLAVE_MEMORIA = 'colab-fotos-memoria';
+    const VIDA_MEMORIA = 6 * 60 * 60 * 1000;
+    let _memoria = null;
+    function leerMemoria() {
+        if (_memoria) return _memoria;
+        _memoria = {};
+        try {
+            const crudo = JSON.parse(root_ls().getItem(LLAVE_MEMORIA) || '{}');
+            const ahora = Date.now();
+            Object.keys(crudo).forEach(k => { if (crudo[k] && ahora - crudo[k].t < VIDA_MEMORIA) _memoria[k] = crudo[k]; });
+        } catch (_) { /* sin almacenamiento: sin memoria */ }
+        return _memoria;
+    }
+    function root_ls() { return typeof localStorage !== 'undefined' ? localStorage : { getItem: () => null, setItem: () => {} }; }
+    function guardarMemoria() { try { root_ls().setItem(LLAVE_MEMORIA, JSON.stringify(_memoria || {})); } catch (_) { /* lleno o bloqueado */ } }
+    /** undefined: no se sabe (pedir .jpg) · '': no tiene foto · 'png' u otra: ésa es su extensión. */
+    function fotoConocida(num) {
+        const m = leerMemoria()[String(num || '').trim()];
+        return m ? m.e : undefined;
+    }
+    function recordarFoto(num, ext) {
+        const k = String(num || '').trim();
+        if (!k) return;
+        const m = leerMemoria();
+        if (ext === 'jpg') { if (m[k]) { delete m[k]; guardarMemoria(); } return; }    // lo normal no se apunta
+        m[k] = { e: ext || '', t: Date.now() };
+        guardarMemoria();
+    }
+    function olvidarFoto(num) {
+        const m = leerMemoria();
+        const k = String(num || '').trim();
+        if (m[k]) { delete m[k]; guardarMemoria(); }
+    }
+
     async function upload({ client, file, employeeNumber }) {
         try {
             const metadata = await validate(file);
@@ -236,6 +275,7 @@
                     cacheControl: '3600'
                 });
             if (error) throw error;
+            recordarFoto(safeEmployeeNumber(employeeNumber), metadata.extension);
 
             const result = client.storage.from(BUCKET).getPublicUrl(path);
             const publicUrl = result?.data?.publicUrl;
@@ -267,6 +307,9 @@
         hasExpectedSignature,
         validate,
         storageError,
-        upload
+        upload,
+        fotoConocida,
+        recordarFoto,
+        olvidarFoto
     });
 });

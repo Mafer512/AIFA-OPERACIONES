@@ -91,6 +91,9 @@ function fakeSupabase(db, opciones) {
 }
 
 const esperar = async (veces = 8) => { for (let i = 0; i < veces; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 
 let rol = 'admin';
 let sesion = { user: { email: 'isaac.lopez@aifa.operaciones', user_metadata: {} } };
@@ -109,6 +112,10 @@ beforeAll(async () => {
             { id: 'a2', folio: 2, titulo: 'Certificado de aeródromo', tipo: 'certificado', subdireccion: 'SI', estatus: 'en_proceso', prioridad: 'urgente',
               fecha_inicio: enDias(-20), fecha_limite: enDias(10), aviso_dias: 30, recurrencia: 'anual',
               checklist: [{ id: 'c1', texto: 'Pago de derechos', hecho: false }], evidencias: [], etiquetas: [] },
+            // Asignada por nombre antes de capturar los cargos.
+            { id: 'a3', folio: 3, titulo: 'Bacheo de rodaje', tipo: 'orden', subdireccion: 'SI', estatus: 'pendiente', prioridad: 'normal',
+              responsable: 'Marta Díaz', responsable_nombre: null, fecha_limite: enDias(40), aviso_dias: 7, recurrencia: 'ninguna',
+              checklist: [], evidencias: [], etiquetas: [] },
         ],
         seguimiento_comentarios: [{ id: 'k1', tarea_id: 'a1', texto: 'Ya se pidió cotización', autor: 'Isaac' }],
         seguimiento_actividad: [],
@@ -116,7 +123,8 @@ beforeAll(async () => {
         responsables: [
             { email: 'ana.ruiz@aifa.operaciones', nombre: 'Ana Ruiz Pérez', subdireccion: 'SSO', gerencia: null, en_seguimiento: true },
             { email: 'gonzalo.sandoval@aifa.operaciones', nombre: null, subdireccion: null, gerencia: null, en_seguimiento: false },
-            { email: 'marta.diaz@aifa.operaciones', nombre: 'Marta Díaz', subdireccion: 'SI', gerencia: null, en_seguimiento: true },
+            // Con cargo (Administración de usuarios → Área y cargo).
+            { email: 'marta.diaz@aifa.operaciones', nombre: 'Marta Díaz', subdireccion: 'SI', gerencia: null, en_seguimiento: true, cargo: 'Gerente de Ingeniería Civil' },
         ],
         agenda_2026: [{ 'No. Empleado': '1020', 'Nombre': 'Gonzalo Sandoval González', 'Puesto': 'Director de Operación', 'No. telefónico': '3338448450', 'Estatus': 'Activo' }],
     };
@@ -294,8 +302,10 @@ test('el panel de detalle abre con sus comentarios', async () => {
 test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro del total', async () => {
     fila('a1').click();
     await esperar();
-    // Sin inicio en la tarea, el panel explica que primero va el periodo.
-    expect(document.querySelector('#seg-ck .seg-ck-plan').textContent).toContain('Periodo de la tarea');
+    // Sin subtareas, agregarlas es un renglón plegado.
+    document.querySelector('#seg-drawer [data-dr="subs"]').click();
+    // Sin ninguna subtarea con fecha todavía, el plan no ocupa lugar.
+    expect(document.querySelector('#seg-ck .seg-ck-plan')).toBeNull();
     const agregar = (texto, ini, fin, conBoton) => {
         document.getElementById('seg-ck-nueva-ini').value = ini;
         document.getElementById('seg-ck-nueva-fin').value = fin;
@@ -304,6 +314,9 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
         if (conBoton) document.querySelector('#seg-ck [data-ck-accion="agregar"]').click();
         else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     };
+    // Las fechas de la nueva se piden con «Ponerle fechas» y se quedan para las siguientes.
+    expect(document.getElementById('seg-ck-nueva-ini')).toBeNull();
+    document.querySelector('#seg-ck [data-ck-accion="con-fechas"]').click();
     agregar('Levantamiento en sitio', enDias(-6), enDias(-5));
     agregar('Instalar soporte', enDias(-4), enDias(-4), true);
     await esperar();
@@ -315,6 +328,7 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
     expect(document.getElementById('seg-ck-nueva-ini').value).toBe(enDias(-3));
     expect(document.getElementById('seg-ck-nueva-fin').value).toBe(enDias(-3));
     // Cada subtarea muestra claramente su Inicio y su Fin, y cuánto dura.
+    abrirSubs();
     const primera = document.querySelector('#seg-ck [data-ck]');
     expect(primera.querySelector('input[data-ck-accion="inicio"]').value).toBe(enDias(-6));
     expect(primera.querySelector('input[data-ck-accion="fin"]').value).toBe(enDias(-5));
@@ -322,7 +336,7 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
     expect(primera.textContent).toContain('Fin');
     expect(primera.querySelector('.seg-ck-dur').textContent).toBe('2 días');
     // La línea de tiempo del periodo muestra un tramo por subtarea.
-    expect(document.querySelectorAll('#seg-ck .seg-ck-tramo')).toHaveLength(2);
+    expect(document.querySelectorAll('#seg-ck .seg-ck-pl-bar')).toHaveLength(2);
 
     // Mover el fin antes del inicio arrastra el inicio: nunca quedan al revés.
     const fin = primera.querySelector('input[data-ck-accion="fin"]');
@@ -358,6 +372,215 @@ test('las subtareas llevan su inicio y su fin y en el cronograma se ven dentro d
     document.querySelector('#seg-body [data-accion="gantt-subs"]').click();
     await esperar();
     expect(document.querySelectorAll('#seg-body .seg-gantt-row.is-sub')).toHaveLength(0);
+    document.querySelector('#seg-body [data-accion="gantt-subs"]').click();
+    await esperar();
+
+    // «Ver todo»: el rango se ajusta de la primera fecha a la última, sin flechas de semana.
+    document.querySelector('#seg-body [data-accion="gantt-escala"][data-escala="todo"]').click();
+    await esperar();
+    expect(document.querySelector('#seg-body [data-accion="gantt-mover"]')).toBeNull();
+    // Lo que en «6 semanas» queda fuera (a3 vence en 40 días), en «Ver todo» se ve.
+    expect(document.querySelector('#seg-body .seg-gantt-bar[data-id="a3"]')).not.toBeNull();
+    // Todas las barras caben: ninguna empieza antes del 0 % ni termina después del 100 %.
+    [...document.querySelectorAll('#seg-body .seg-gantt-bar:not(.is-hito), #seg-body .seg-gantt-sub')].forEach(b => {
+        const l = parseFloat(b.style.left), w = parseFloat(b.style.width);
+        expect(l).toBeGreaterThanOrEqual(0);
+        expect(l + w).toBeLessThanOrEqual(100.001);
+    });
+    // Cada subtarea dice lo que es en el cronograma: dentro de su tramo o a su lado.
+    const textoSub = r => (r.querySelector('.seg-gantt-sub-txt, .seg-gantt-fuera') || {}).textContent;
+    expect([...document.querySelectorAll('#seg-body .seg-gantt-row.is-sub')].map(textoSub)).toEqual(['Levantamiento en sitio', 'Instalar soporte']);
+    // Acercar: el cronograma se hace más ancho (se recorre de lado); a 100 % no se puede alejar más.
+    const zoomVal = () => document.querySelector('#seg-body .seg-gantt-zoom-val').textContent;
+    expect(zoomVal()).toBe('100%');
+    expect(document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="-1"]').disabled).toBe(true);
+    document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="1"]').click();
+    await esperar();
+    document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="1"]').click();
+    await esperar();
+    expect(zoomVal()).toBe('200%');
+    expect(document.querySelector('#seg-body .seg-gantt-inner').getAttribute('style')).toContain('* 2)');
+    expect(JSON.parse(localStorage.getItem('aifa_seguimiento_prefs_v1')).zoom).toBe(2);
+    // El nombre de la tarea se lee junto a su barra (dentro si cabe, a un lado si no), con su avance.
+    const pistaA1 = document.querySelector('#seg-body .seg-gantt-bar[data-id="a1"]').parentElement;
+    expect((pistaA1.querySelector('.seg-gantt-bar-txt, .seg-gantt-fuera') || {}).textContent).toContain(db.seguimiento_tareas.find(t => t.id === 'a1').titulo);
+    document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="-1"]').click();
+    await esperar();
+    document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="-1"]').click();
+    await esperar();
+    expect(document.querySelector('#seg-body .seg-gantt-inner').getAttribute('style')).toBeNull();
+    // Una sola tarea: «Ver su cronograma completo» deja sólo ésa, con sus subtareas.
+    document.querySelector('#seg-body .seg-gantt-label[data-id="a1"] [data-accion="gantt-enfocar"]').click();
+    await esperar();
+    expect([...new Set([...document.querySelectorAll('#seg-body .seg-gantt-bar')].map(b => b.dataset.id))]).toEqual(['a1']);
+    expect(document.querySelectorAll('#seg-body .seg-gantt-row.is-sub')).toHaveLength(2);
+    expect(document.querySelector('#seg-body .seg-gantt-foco').textContent).toContain('SEG-0001');
+    document.querySelector('#seg-body [data-accion="gantt-foco-quitar"]').click();
+    await esperar();
+    expect(document.querySelector('#seg-body .seg-gantt-foco')).toBeNull();
+    document.querySelector('#seg-body [data-accion="gantt-escala"][data-escala="semanas"]').click();
+    await esperar();
+    document.querySelector('[data-vista="lista"]').click();
+    await esperar();
+});
+
+test('al cambiar la fecha de una subtarea de abajo, el cursor se queda en ese campo (no salta arriba)', async () => {
+    window.seguimientoModule.abrir('a1');
+    await esperar();
+    abrirSubs();
+    const campo = () => document.querySelectorAll('#seg-ck .seg-ck-lista [data-ck]')[1].querySelector('input[data-ck-accion="fin"]');
+    const antes = campo();
+    antes.focus();
+    antes.value = enDias(-3);
+    antes.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a1').checklist[1].fecha).toBe(enDias(-3));
+    // Se repintó (es otro elemento), pero el foco sigue en el «Fin» de esa misma subtarea.
+    expect(campo()).not.toBe(antes);
+    expect(document.activeElement).toBe(campo());
+    // Se deja como estaba para las pruebas que siguen.
+    campo().value = enDias(-4);
+    campo().dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
+test('cronograma: el nombre de la subtarea va dentro del bloque sólo si cabe completo; si no, a su lado', async () => {
+    document.querySelector('[data-vista="cronograma"]').click();
+    await esperar();
+    document.querySelector('#seg-body [data-accion="gantt-escala"][data-escala="semanas"]').click();
+    await esperar();
+    const subs = () => [...document.querySelectorAll('#seg-body .seg-gantt-row.is-sub')];
+    const dentro = r => Boolean(r.querySelector('.seg-gantt-sub-txt'));
+    // A 100 %, tramos de uno o dos días: el nombre completo va al lado.
+    expect(subs().map(dentro)).toEqual([false, false]);
+    expect(subs()[0].querySelector('.seg-gantt-fuera').textContent).toBe('Levantamiento en sitio');
+    // Acercando al máximo, ya caben: todos dentro, igual que los demás.
+    let mas;
+    while ((mas = document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="1"]')) && !mas.disabled) { mas.click(); await esperar(); }
+    expect(subs().map(dentro)).toEqual([true, true]);
+    while ((mas = document.querySelector('#seg-body [data-accion="gantt-zoom"][data-n="-1"]')) && !mas.disabled) { mas.click(); await esperar(); }
+    document.querySelector('[data-vista="lista"]').click();
+    await esperar();
+});
+
+test('cronograma: los nombres de las barras se ocultan con un botón o con la tecla T', async () => {
+    document.querySelector('[data-vista="cronograma"]').click();
+    await esperar();
+    const raiz = () => document.querySelector('#seg-body .seg-gantt');
+    expect(raiz().classList.contains('is-sin-textos')).toBe(false);
+    document.querySelector('#seg-body [data-accion="gantt-textos"]').click();
+    await esperar();
+    expect(raiz().classList.contains('is-sin-textos')).toBe(true);
+    expect(document.querySelector('#seg-body [data-accion="gantt-textos"]').getAttribute('aria-pressed')).toBe('false');
+    // Se recuerda para la próxima vez.
+    expect(JSON.parse(Object.values(localStorage).find(v => v.includes('textosGantt')) || '{}').textosGantt).toBe(false);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+    await esperar();
+    expect(raiz().classList.contains('is-sin-textos')).toBe(false);
+    document.querySelector('[data-vista="lista"]').click();
+    await esperar();
+});
+
+test('en el teléfono: la barra de abajo cambia de vista, «Nueva» abre una tarea y «Más» trae lo demás', async () => {
+    const nav = document.getElementById('seg-nav-movil');
+    expect(nav).not.toBeNull();
+    expect([...nav.querySelectorAll('[data-mov]')].map(b => b.dataset.mov)).toEqual(['lista', 'tablero', 'nueva', 'cronograma', 'mas']);
+    nav.querySelector('[data-mov="tablero"]').click();
+    await esperar();
+    expect(document.querySelector('#seg-views .seg-view.is-active').dataset.vista).toBe('tablero');
+    expect(nav.querySelector('[data-mov="tablero"]').classList.contains('is-on')).toBe(true);
+    nav.querySelector('[data-mov="mas"]').click();
+    await esperar();
+    const ops = [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].map(b => b.textContent.trim());
+    expect(ops).toEqual(expect.arrayContaining(['Calendario', 'Resumen', 'Guía', 'Descargar resumen', 'Historial']));
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => b.textContent.includes('Resumen') && !b.textContent.includes('Descargar')).click();
+    await esperar();
+    expect(document.querySelector('#seg-views .seg-view.is-active').dataset.vista).toBe('resumen');
+    expect(nav.querySelector('[data-mov="mas"]').classList.contains('is-on')).toBe(true);
+    nav.querySelector('[data-mov="nueva"]').click();
+    await esperar(2);
+    expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(true);
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+    nav.querySelector('[data-mov="lista"]').click();
+    await esperar();
+});
+
+test('con subtareas, arriba va el resumen, el cronograma y cada subtarea en un renglón; los datos quedan plegados', async () => {
+    window.seguimientoModule.abrir('a1');
+    await esperar();
+    const cuerpo = document.querySelector('#seg-drawer .seg-dr-body');
+    const orden = [...cuerpo.children].map(x => x.className.split(' ')[0]);
+    expect(orden.indexOf('seg-resumen')).toBeLessThan(orden.indexOf('seg-sec'));
+    if (process.env.SEG_DUMP) require('fs').writeFileSync(process.env.SEG_DUMP, document.getElementById('seg-drawer').outerHTML);
+    // Resumen: responsable, fecha límite, estatus, prioridad y avance.
+    const res = cuerpo.querySelector('.seg-resumen');
+    expect(res.textContent).toContain('Fecha límite');
+    expect(res.textContent).toContain('0 de 2');
+    // Los datos de la tarea, plegados: no se ven los pasos hasta abrirlos.
+    expect(cuerpo.querySelector('.seg-paso')).toBeNull();
+    const datos = cuerpo.querySelector('[data-dr="datos"]');
+    expect(datos.getAttribute('aria-expanded')).toBe('false');
+    // Cada subtarea, un renglón con su nombre, su tramo y sus días.
+    const filas = [...cuerpo.querySelectorAll('#seg-ck .seg-ck-item')];
+    expect(filas.every(f => f.classList.contains('is-compacta'))).toBe(true);
+    expect(filas[0].querySelector('.seg-ck-r-txt').textContent).toBe('Levantamiento en sitio');
+    expect(filas[0].querySelector('.seg-ck-dur').textContent).toContain('2 días');
+    expect(filas[0].querySelector('input[data-ck-accion="inicio"]')).toBeNull();
+    // Clic: se abre para editarla; la flecha la vuelve a cerrar.
+    filas[0].querySelector('[data-ck-accion="expandir"]').click();
+    await esperar(2);
+    const abierta = () => document.querySelector('#seg-ck .seg-ck-item:not(.is-compacta)');
+    expect(abierta().querySelector('input[data-ck-accion="inicio"]')).not.toBeNull();
+    abierta().querySelector('[data-ck-accion="contraer"]').click();
+    await esperar(2);
+    expect(abierta()).toBeNull();
+    // Palomear desde el renglón cuenta en el avance del resumen.
+    const caja = document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]');
+    caja.checked = true;
+    caja.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    expect(document.querySelector('#seg-drawer .seg-resumen').textContent).toContain('1 de 2');
+    caja.checked = false;
+    document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]').checked = false;
+    document.querySelector('#seg-ck .seg-ck-item input[data-ck-accion="marcar"]').dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    // «Fecha límite» del resumen abre los datos y lleva a ese campo.
+    document.querySelector('#seg-drawer .seg-resumen [data-ir="fecha_limite"]').click();
+    await esperar(2);
+    expect(document.querySelectorAll('#seg-drawer .seg-paso')).toHaveLength(4);
+    expect(document.querySelector('#seg-drawer [data-dr="datos"]').getAttribute('aria-expanded')).toBe('true');
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
+test('el plan de subtareas muestra cada una con su nombre y tramo, los días sin subtarea, y lleva a la tarea en el Cronograma', async () => {
+    window.seguimientoModule.abrir('a1');
+    await esperar();
+    const plan = document.querySelector('#seg-ck .seg-ck-plan');
+    const filas = [...plan.querySelectorAll('.seg-ck-pl-fila[data-ck-ir]')];
+    expect(filas.map(f => f.querySelector('.seg-ck-pl-txt b').textContent)).toEqual(['Levantamiento en sitio', 'Instalar soporte']);
+    expect(filas[0].querySelector('.seg-ck-pl-txt small').textContent).toContain('2 días');
+    // Cobertura: hay días del periodo sin subtarea (franja ámbar).
+    expect(plan.querySelectorAll('.seg-ck-pl-cob.is-no').length).toBeGreaterThan(0);
+    expect(plan.querySelectorAll('.seg-ck-pl-cob.is-si').length).toBeGreaterThan(0);
+    // Clic en un renglón del plan: va a esa subtarea.
+    filas[1].click();
+    await esperar();
+    const destino = document.querySelector('#seg-ck .seg-ck-lista [data-ck] + [data-ck]');
+    expect(destino.classList.contains('is-nueva')).toBe(true);
+    // «Cronograma» abre la vista con sólo esta tarea, de principio a fin.
+    // El renglón elegido se abrió para editarlo (el panel de subtareas se repintó).
+    expect(destino.querySelector('input[data-ck-accion="texto"]').value).toBe('Instalar soporte');
+    document.querySelector('#seg-ck .seg-ck-plan [data-ck-accion="ver-cronograma"]').click();
+    await esperar();
+    expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(false);
+    expect(document.querySelector('#seg-body .seg-gantt-foco').textContent).toContain('SEG-0001');
+    document.querySelector('#seg-body [data-accion="gantt-foco-quitar"]').click();
+    document.querySelector('#seg-body [data-accion="gantt-escala"][data-escala="semanas"]').click();
+    await esperar();
     document.querySelector('[data-vista="lista"]').click();
     await esperar();
 });
@@ -407,6 +630,7 @@ test('crear desde el panel exige subdirección', async () => {
 test('repetir con un tiempo personalizado: cada 18 meses', async () => {
     window.seguimientoModule.abrir('a1');
     await esperar();
+    verDatos();
     document.querySelector('#seg-drawer [data-dr="recurrencia"]').click();
     [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Personalizado')).click();
     expect(document.getElementById('seg-drawer').classList.contains('is-open')).toBe(true);
@@ -481,6 +705,274 @@ test('el responsable se sugiere de los usuarios dados de alta, primero los del �
     dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
     document.querySelector('#seg-confirm [data-cf="si"]')?.click();
+    await esperar();
+});
+
+test('con cargo, la lista muestra el cargo (y quién lo ocupa) y la tarea queda asignada al cargo', async () => {
+    document.getElementById('seg-btn-nueva').click();
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    const ti = document.getElementById('seg-dr-titulo');
+    ti.value = 'Revisar losas de plataforma';
+    ti.dispatchEvent(new Event('input', { bubbles: true }));
+    dr().querySelector('[data-dr="q-sd"][data-v="SI"]').click();
+    dr().querySelector('[data-dr="responsable"]').click();
+    await esperar();
+    const menu = document.getElementById('seg-menu');
+    const items = [...menu.querySelectorAll('.seg-menu-item[data-i]')];
+    const marta = items.find(b => b.textContent.includes('Gerente de Ingeniería Civil'));
+    // El cargo en grande, quien lo ocupa debajo; y quien tiene cargo va primero de su grupo.
+    expect(marta.querySelector('span > span').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(marta.querySelector('small').textContent).toContain('Marta Díaz');
+    expect(items[1]).toBe(marta);
+    // Se encuentra también escribiendo el nombre.
+    expect(marta.dataset.q).toContain('marta diaz');
+    marta.click();
+    expect(dr().querySelector('[data-dr="responsable"]').textContent).toContain('Gerente de Ingeniería Civil');
+    expect(dr().querySelector('[data-dr="responsable"] .seg-resp-quien').textContent).toBe('Marta Díaz');
+    dr().querySelector('[data-dr="crear-otra"]').click();
+    await esperar(4);
+    const t = db.seguimiento_tareas.find(x => x.titulo === 'Revisar losas de plataforma');
+    expect(t).toMatchObject({ responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' });
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    document.querySelector('#seg-confirm [data-cf="si"]')?.click();
+    await esperar();
+    // En la lista se ve el cargo; el círculo lleva las iniciales de la persona.
+    const r = fila(t.id);
+    expect(r.querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(r.querySelector('.seg-resp .seg-avatar').textContent).toBe('MD');
+    // El WhatsApp saluda a la persona, no al cargo.
+    expect(window.SeguimientoCore.mensajeWhatsApp(t, hoyISO(), 'Isaac')).toContain('Hola Marta,');
+});
+
+test('lo asignado por nombre a quien ya tiene cargo se ve con su cargo (aun después de editarlo)', async () => {
+    const r = () => fila('a3');
+    expect(r().querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+    expect(r().querySelector('.seg-resp .seg-avatar').textContent).toBe('MD');
+    // En la base sigue el nombre: sólo cambia al reasignarla.
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3')).toMatchObject({ responsable: 'Marta Díaz', responsable_nombre: null });
+    expect(window.SeguimientoCore.mensajeWhatsApp(Object.assign({}, db.seguimiento_tareas.find(x => x.id === 'a3'), { responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' }), hoyISO(), 'Isaac')).toContain('Hola Marta,');
+    // Al editar otro campo la base devuelve el nombre, y se sigue viendo el cargo.
+    r().querySelector('[data-accion="prioridad"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => /alta/i.test(b.textContent)).click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3')).toMatchObject({ prioridad: 'alta', responsable: 'Marta Díaz' });
+    expect(r().querySelector('.seg-resp-nombre').textContent).toBe('Gerente de Ingeniería Civil');
+});
+
+test('sin subtareas también abre con su resumen: área, descripción a la vista y lo demás plegado', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const cuerpo = () => document.querySelector('#seg-drawer .seg-dr-body');
+    expect(cuerpo().querySelector('.seg-resumen').textContent).toContain('Área');
+    expect(cuerpo().querySelector('.seg-resumen .is-avance')).toBeNull();
+    expect(cuerpo().querySelector('.seg-paso')).toBeNull();
+    expect(document.getElementById('seg-ck')).toBeNull();
+    expect(cuerpo().querySelector('.seg-res-desc')).toBeNull();   // no tiene descripción
+    // «Área» abre los datos en ese campo.
+    cuerpo().querySelector('.seg-resumen [data-ir="subdireccion"]').click();
+    expect(cuerpo().querySelectorAll('.seg-paso')).toHaveLength(4);
+    expect(document.activeElement.dataset.dr).toBe('subdireccion');
+    const desc = cuerpo().querySelector('[data-campo="descripcion"]');
+    desc.value = 'Tapar los baches <b>antes</b> de lluvias';
+    desc.dispatchEvent(new Event('input', { bubbles: true }));
+    cuerpo().querySelector('[data-dr="datos"]').click();
+    await esperar(3);
+    // Con los datos plegados, la instrucción queda a la vista (y sin interpretar HTML).
+    expect(cuerpo().querySelector('.seg-res-desc-txt').textContent).toBe('Tapar los baches <b>antes</b> de lluvias');
+    // «Agregar subtareas» abre el renglón para escribir.
+    cuerpo().querySelector('[data-dr="subs"]').click();
+    expect(document.activeElement.id).toBe('seg-ck-nuevo');
+    if (process.env.SEG_DUMP2) { window.seguimientoModule.abrir('a3'); require('fs').writeFileSync(process.env.SEG_DUMP2, document.getElementById('seg-drawer').outerHTML); }
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
+test('varios responsables: se agregan desde el panel, se ven como «+N» y el WhatsApp pregunta a quién', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    verDatos();
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    const menu = document.getElementById('seg-menu');
+    expect(menu.textContent).toContain('Agregar responsable');
+    // Quien ya está en la tarea no se ofrece otra vez, ni «Sin responsable».
+    const items = [...menu.querySelectorAll('.seg-menu-item[data-i]')];
+    expect(items.some(b => b.textContent.includes('Gerente de Ingeniería Civil'))).toBe(false);
+    expect(items.some(b => b.textContent.includes('Sin responsable'))).toBe(false);
+    items.find(b => b.textContent.includes('Ana Ruiz Pérez')).click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables).toEqual([
+        // Con su cuenta: los avisos le llegan a ella aunque haya otra persona con el mismo nombre.
+        { responsable: 'Ana Ruiz Pérez', responsable_nombre: null, responsable_tel: null, responsable_num: null, responsable_nota: null, responsable_email: 'ana.ruiz@aifa.operaciones' },
+    ]);
+    expect(dr().querySelector('.seg-otros').textContent).toContain('Ana Ruiz Pérez');
+    // Recién agregada, se ofrece escribirle su nota.
+    const ta = document.querySelector('#seg-menu .seg-menu-nota');
+    expect(document.getElementById('seg-menu').textContent).toContain('Nota para Ana Ruiz Pérez');
+    ta.value = 'Tú consigues la cotización del asfalto.';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables[0].responsable_nota).toBe('Tú consigues la cotización del asfalto.');
+    expect(dr().querySelector('.seg-otro-nota').textContent).toContain('cotización del asfalto');
+    // La nota del principal se escribe en su propio campo.
+    const notaPrincipal = dr().querySelector('[data-campo="responsable_nota"]');
+    expect(notaPrincipal.closest('.seg-campo').textContent).toContain('Nota para Marta');
+    notaPrincipal.value = 'Tú firmas el oficio.';
+    notaPrincipal.dispatchEvent(new Event('input', { bubbles: true }));
+    notaPrincipal.dispatchEvent(new Event('change', { bubbles: true }));
+    notaPrincipal.dispatchEvent(new Event('blur'));
+    await esperar(50);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').responsable_nota).toBe('Tú firmas el oficio.');
+    // Repetido: se avisa y no se agrega.
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    expect([...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].some(b => b.textContent.includes('Ana Ruiz Pérez'))).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    // En la lista: el principal con «+1» y, al buscar o filtrar, también cuenta el otro.
+    expect(fila('a3').querySelector('.seg-avatar.is-mas').textContent).toBe('+1');
+    expect(window.SeguimientoCore.filtrar(db.seguimiento_tareas, { responsable: 'Ana Ruiz Pérez' }, hoyISO()).map(x => x.id)).toContain('a3');
+    expect(window.SeguimientoCore.filtrar(db.seguimiento_tareas, { texto: 'ana ruiz' }, hoyISO()).map(x => x.id)).toContain('a3');
+    // WhatsApp: primero a quién; a Ana (sin número) se le pide el número y se guarda en ella.
+    window.open.mockClear();
+    fila('a3').querySelector('[data-accion="whatsapp"]').click();
+    await esperar();
+    const quienes = [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')];
+    expect(document.getElementById('seg-menu').textContent).toContain('¿A quién le recuerdas?');
+    expect(quienes.map(b => b.textContent)).toEqual([expect.stringContaining('Gerente de Ingeniería Civil'), expect.stringContaining('Ana Ruiz Pérez')]);
+    quienes[1].click();
+    await esperar();
+    const tel = document.querySelector('#seg-menu .seg-menu-tel');
+    expect(document.getElementById('seg-menu').textContent).toContain('WhatsApp de Ana Ruiz Pérez');
+    tel.value = '55 8765 4321';
+    tel.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#seg-menu .seg-menu-item[data-i="0"]').click();
+    await esperar(3);
+    const url = window.open.mock.calls[0][0];
+    expect(url.startsWith('https://wa.me/525587654321?text=')).toBe(true);
+    const msj = decodeURIComponent(url.split('?text=')[1]);
+    expect(msj).toContain('Hola Ana,');
+    // Cada quien recibe su propia nota, no la del otro.
+    expect(msj).toContain('Nota para ti:* Tú consigues la cotización del asfalto.');
+    expect(msj).not.toContain('firmas el oficio');
+    const a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    expect(a3.corresponsables[0].responsable_tel).toBe('55 8765 4321');
+    expect(a3.responsable_tel || null).toBeNull();
+});
+
+test('quitar al principal deja como principal al siguiente; quitar a otro lo saca de la lista', async () => {
+    window.seguimientoModule.abrir('a3');
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    verDatos();
+    dr().querySelector('[data-dr="responsable"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item')].find(b => b.textContent.includes('Sin responsable')).click();
+    await esperar(3);
+    let a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    // Pasa a principal con su teléfono y su nota.
+    expect(a3).toMatchObject({ responsable: 'Ana Ruiz Pérez', responsable_tel: '55 8765 4321', responsable_nota: 'Tú consigues la cotización del asfalto.', corresponsables: [] });
+    // Se vuelve a agregar a Marta y luego se quita con su «×».
+    dr().querySelector('[data-dr="otro-agregar"]').click();
+    await esperar();
+    [...document.querySelectorAll('#seg-menu .seg-menu-item[data-i]')].find(b => b.textContent.includes('Gerente de Ingeniería Civil')).click();
+    await esperar(3);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));   // sin nota
+    a3 = db.seguimiento_tareas.find(x => x.id === 'a3');
+    expect(a3.corresponsables).toEqual([expect.objectContaining({ responsable: 'Gerente de Ingeniería Civil', responsable_nombre: 'Marta Díaz' })]);
+    dr().querySelector('[data-dr="otro-quitar"][data-i="0"]').click();
+    await esperar(3);
+    expect(db.seguimiento_tareas.find(x => x.id === 'a3').corresponsables).toEqual([]);
+    // La bitácora guarda sólo los nombres.
+    const cambio = db.seguimiento_actividad.filter(x => x.tarea_id === 'a3' && x.accion === 'cambio').pop();
+    expect(JSON.stringify(cambio)).toContain('Gerente de Ingeniería Civil');
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+});
+
+test('subtareas ágiles: Enter guarda, pegar una lista agrega una por renglón y nada escrito se pierde', async () => {
+    window.seguimientoModule.abrir('a2');
+    await esperar();
+    const ck = () => db.seguimiento_tareas.find(x => x.id === 'a2').checklist;
+    const antes = ck().length;
+    // Sin fechas: sólo el texto y Enter (o «Guardar»).
+    document.querySelector('#seg-ck [data-ck-accion="sin-fechas"]')?.click();
+    const input = () => document.getElementById('seg-ck-nuevo');
+    input().value = 'Pedir oficio';
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await esperar(3);
+    expect(ck()[antes]).toMatchObject({ texto: 'Pedir oficio', hecho: false });
+    expect(ck()[antes]).not.toHaveProperty('fecha');
+    expect(document.querySelector('#seg-drawer .seg-ck-estado').textContent).toContain('Guardado');
+    // Pegar una lista con viñetas: una subtarea por renglón.
+    const pegar = new Event('paste', { bubbles: true, cancelable: true });
+    pegar.clipboardData = { getData: () => '- Cotizar\n2. Comprar material\n\n• Instalar' };
+    input().dispatchEvent(pegar);
+    await esperar(3);
+    expect(pegar.defaultPrevented).toBe(true);
+    expect(ck().slice(antes + 1).map(i => i.texto)).toEqual(['Cotizar', 'Comprar material', 'Instalar']);
+    // Lo escrito sin guardar sobrevive a un repintado (p. ej., palomear otra)…
+    input().value = 'Pruebas y acta';
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    const caja = document.querySelector('#seg-ck [data-ck] input[data-ck-accion="marcar"]');
+    caja.checked = true;
+    caja.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar(3);
+    expect(input().value).toBe('Pruebas y acta');
+    expect(document.querySelector('#seg-ck .seg-ck-borrador').textContent).toContain('Falta guardarla');
+    // …y si se cierra el panel, se guarda en lugar de perderse.
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar(3);
+    expect(ck().map(i => i.texto)).toContain('Pruebas y acta');
+    // Cambiar el nombre de una subtarea se guarda al escribir, sin esperar a salir del campo.
+    window.seguimientoModule.abrir('a2');
+    await esperar();
+    abrirSubs();
+    await esperar();   // que el foco de «abrir» no se cruce con el de la prueba
+    const txt = document.querySelector('#seg-ck [data-ck] input[data-ck-accion="texto"]');
+    txt.focus();
+    txt.value = 'Pago de derechos (ya con referencia)';
+    txt.dispatchEvent(new Event('input', { bubbles: true }));
+    await esperar(50);
+    expect(ck()[0].texto).toBe('Pago de derechos (ya con referencia)');
+    expect(document.activeElement).toBe(txt);   // sin repintar: el cursor sigue ahí
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
+test('al crear, las subtareas escritas van con la tarea y cerrar avisa que se perderían', async () => {
+    document.getElementById('seg-btn-nueva').click();
+    await esperar();
+    const dr = () => document.getElementById('seg-drawer');
+    dr().querySelector('[data-dr="detalles"]').click();
+    await esperar();
+    const input = document.getElementById('seg-ck-nuevo');
+    input.value = 'Primer paso';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    // Sin nombre de la tarea, pero con una subtarea escrita: cerrar pregunta.
+    dr().querySelector('[data-dr="cerrar"]').click();
+    await esperar();
+    const aviso = document.getElementById('seg-confirm');
+    expect(aviso.hidden).toBe(false);
+    expect(aviso.textContent).toContain('1 subtarea');
+    aviso.querySelector('[data-cf="no"]').click();
+    await esperar();
+    const ti = document.getElementById('seg-dr-titulo');
+    ti.value = 'Tarea con pasos';
+    ti.dispatchEvent(new Event('input', { bubbles: true }));
+    dr().querySelector('[data-dr="q-sd"][data-v="SI"]').click();
+    dr().querySelector('[data-dr="crear"]').click();
+    await esperar(6);
+    const creada = db.seguimiento_tareas.find(x => x.titulo === 'Tarea con pasos');
+    expect(creada.checklist.map(i => i.texto)).toEqual(['Primer paso']);
+    dr().querySelector('[data-dr="cerrar"]').click();
     await esperar();
 });
 
@@ -603,7 +1095,7 @@ test('tablero y calendario se pintan con las mismas tareas', async () => {
     await esperar();
     const cols = [...document.querySelectorAll('#seg-body .seg-col-head .seg-pill')].map(p => p.textContent.trim());
     // Con la validación del Director instalada, «Por validar» va antes de Completada.
-    expect(cols).toEqual(['Pendiente', 'En proceso', 'En revisión', 'Detenida', 'Por validar', 'Completada']);
+    expect(cols).toEqual(['Pendiente', 'En proceso', 'En revisión', 'Detenida', 'Por validar', 'Incompleta', 'Completada']);
     expect(document.querySelector('#seg-body .seg-card[data-id="a1"]')).not.toBeNull();
     // Las tarjetas también se pueden palomear.
     expect(document.querySelector('#seg-body .seg-card[data-id="a1"] .seg-hecho[data-accion="completar"]')).not.toBeNull();
@@ -666,6 +1158,62 @@ test('al volver a tener acceso, reaparece', async () => {
     window.dispatchEvent(new CustomEvent('aifa:login'));
     await esperar();
     expect(document.getElementById('menu-seguimiento').style.display).toBe('');
+});
+
+test('si Seguimiento es su único módulo y no tiene acceso, se le dice por qué no ve nada (no una pantalla en blanco)', async () => {
+    const antes = window.getDefaultAllowedSection;
+    window.getDefaultAllowedSection = () => 'seguimiento';
+    rol = null;
+    seccion().classList.add('active');
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+    expect(seccion().textContent).toContain('no tiene acceso a Seguimiento');
+    expect(seccion().textContent).toContain('Seguimiento → Acceso');
+    window.getDefaultAllowedSection = antes;
+    rol = 'admin';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+});
+
+test('quien está en Acceso ve el módulo aunque la lista de módulos de Usuarios lo esconda', async () => {
+    const link = document.getElementById('menu-seguimiento');
+    link.classList.add('perm-hidden');
+    rol = 'editor';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+    expect(link.classList.contains('perm-hidden')).toBe(false);
+    // Y si los permisos de la plataforma se aplican después, se vuelve a mostrar.
+    link.classList.add('perm-hidden');
+    await esperar(2);
+    expect(link.classList.contains('perm-hidden')).toBe(false);
+    rol = 'admin';
+    window.dispatchEvent(new CustomEvent('aifa:login'));
+    await esperar();
+});
+
+test('Acceso avisa quién tiene el módulo marcado pero no está dado de alta, y lo deja listo con un clic', async () => {
+    const original = sb.rpc.getMockImplementation();
+    sb.rpc.mockImplementation(async nombre => (nombre === 'seguimiento_pendientes_acceso'
+        ? { data: [{ email: 'persona.prueba@aifa.operaciones', nombre: 'Persona Prueba' }], error: null }
+        : original(nombre)));
+    await entrar();
+    document.getElementById('seg-btn-acceso').click();
+    await esperar();
+    const barra = document.querySelector('#seg-acc-lista .seg-acc-bar.is-pend');
+    expect(barra.textContent).toContain('1 persona tiene Seguimiento marcado en Usuarios pero no está aquí');
+    barra.querySelector('[data-acc-pend]').click();
+    expect(document.getElementById('seg-acc-user').value).toBe('persona.prueba@aifa.operaciones');
+    expect(document.getElementById('seg-acc-nombre').value).toBe('Persona Prueba');
+    sb.rpc.mockImplementation(original);
+    document.querySelector('#seg-modal [data-m="cerrar"]')?.click();
+    seccion().classList.remove('active');
+});
+
+test('la plataforma deja entrar a Seguimiento sin la casilla de Usuarios: ahí manda Acceso (script.js)', () => {
+    const src = leer('script.js');
+    expect(src).toMatch(/if \(sectionKey === 'seguimiento'\) return true;/);
+    expect(src).toMatch(/from\('seguimiento_acceso'\)\.insert\(fila\)/);
+    expect(leer('index.html')).toContain('id="au-reg-seg"');
 });
 
 test('index.html sólo agrega el botón oculto y los archivos del módulo', () => {

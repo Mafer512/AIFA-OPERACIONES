@@ -71,6 +71,8 @@ function montar({ rpc, archivos = {}, movimientos = [] } = {}) {
         gc: (r, k) => (k === 'num' ? r.num_empleado : k === 'foto' ? r.foto_url : r[k]),
         val: v => (v == null ? '' : String(v)),
         confirm: () => true, alert: m => ctx.alerts.push(m),
+        // Los avisos con el diseño de la plataforma (js/aifa-dialogo.js): aquí se anotan igual.
+        colabConfirmar: async () => true, colabAviso: (titulo, m) => { ctx.alerts.push(m); return Promise.resolve(); },
         colabRequireEdit: () => true,
         renderFicha: r => ctx.fichas.push(r),
         colabCargarHistorial: n => ctx.historiales.push(n),
@@ -79,7 +81,7 @@ function montar({ rpc, archivos = {}, movimientos = [] } = {}) {
         row: fila, cache: [fila, otro],
     };
     const api = new Function('deps', `
-        const { document, sessionStorage, window, gc, val, confirm, alert, colabRequireEdit, renderFicha, colabCargarHistorial,
+        const { document, sessionStorage, window, gc, val, confirm, alert, colabConfirmar, colabAviso, colabRequireEdit, renderFicha, colabCargarHistorial,
                 colabCols, EMPLOYEE_DOCS_BUCKET, EMPLOYEE_DOCS_PREFIX, EMPLOYEE_COMENT_PREFIX } = deps;
         let colabCurrentRow = deps.row, colabCache = deps.cache, colabDirectoryUniverse = {}, _vacCurrentNumEmpl = null;
         ${CODIGO}

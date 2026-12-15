@@ -62,3 +62,17 @@ videos/FBO AIFA - Trim.mp4
 # Scripts y datos de diagnóstico locales (CSV del itinerario, SQL de respaldo
 # y verificación): se ejecutan a mano, no se suben.
 /diagnostico/
+
+# Pesados que la app no usa: hacían que Hostinger tardara >14 min en clonar
+# (siguen en el disco de quien los tenga; no se publican ni se versionan).
+backup.bundle
+*.bundle
+videos/_tmp_recordings/
+videos/app-demo-*.mp4
+videos/walkthrough-*.mp4
+videos/recording-log*.txt
+videos/test-ui-*.png
+images/Análisis_carga.jpg
+images/Carga aérea.jpg
+images/Analisis_pax.jpg
+excel/TUA y REPORTE GENERAL ABRIL 2026 (1).xlsx

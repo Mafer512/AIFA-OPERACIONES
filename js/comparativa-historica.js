@@ -169,6 +169,7 @@
             dataLoaded = true;
 
         } catch(error) {
+            if (error && error.sinSesion) return;   // antes de iniciar sesión: se reintenta al entrar
             console.error("Error cargando datos YOY:", error);
         }
     }

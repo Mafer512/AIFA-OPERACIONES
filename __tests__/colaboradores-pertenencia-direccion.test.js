@@ -82,6 +82,8 @@ function montar({ actualizaFalla = false, puedeEditar = true } = {}) {
         semClassify: () => ({ cls: '' }),
         colabFormatBirthDateDisplay: v => v,
         alert: jest.fn(),
+        // Los avisos con el diseño de la plataforma (js/aifa-dialogo.js) pasan por aquí.
+        colabAviso: (titulo, m) => { ctx.alert(m); return Promise.resolve(); },
         supabaseClient: {
             from: jest.fn(() => ({
                 update: payload => { updates.push(payload); return { eq }; },

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  *
  * Agenda de Comités (js/agenda.js): calendario sencillo, ficha de la sesión,
- * reagendar sólo para administradores, alta corta de sesión y ayuda.
+ * reagendar por el área (con motivo y sin chocar), alta corta de sesión y ayuda.
  */
 const fs = require('fs');
 const path = require('path');
@@ -162,21 +162,42 @@ test('un administrador reagenda una sesión: nueva fecha, motivo y constancia de
     expect(modal().textContent).toContain('Agenda del presidente');
 });
 
-test('un editor de área no puede reagendar: no ve el botón y se le dice a quién pedirlo', () => {
-    sessionStorage.setItem('user_role', 'editor');
+test('el área reagenda sola lo suyo: con motivo y sin chocar; lo de otra área sólo lo consulta', async () => {
+    sessionStorage.setItem('user_role', 'lector');
     sessionStorage.setItem('user_area', 'DO');
     try {
         window.agAbrirSesion('r1');
-        expect(modal().querySelector('[data-acc="reagendar"]')).toBeNull();
         expect(modal().querySelector('[data-acc="celebrada"]')).not.toBeNull();
-        expect(document.getElementById('ag2-solo-admin').textContent).toContain('administrador');
-        // De otra área sólo consulta.
+        modal().querySelector('[data-acc="reagendar"]').click();
+        const fecha = document.getElementById('ag2-rg-fecha');
+        const hora = document.getElementById('ag2-rg-hora');
+        // Encima de la sesión de DA (8 dic 11:30): no se guarda y se proponen horas libres.
+        fecha.value = '2026-12-08'; hora.value = '10:00';
+        fecha.dispatchEvent(new Event('change'));
+        const aviso = document.getElementById('ag2-rg-aviso');
+        expect(aviso.textContent).toContain('Choca con');
+        expect(aviso.querySelector('.ag2-libre')).not.toBeNull();
+        expect(document.getElementById('ag2-choque-motivo')).toBeNull();      // autorizar es de administradores
+        // Sin motivo no se reagenda.
+        fecha.value = '2026-12-11'; hora.value = '09:00';
+        fecha.dispatchEvent(new Event('change'));
+        const antes = cambios.length;
+        document.getElementById('ag2-rg-ok').click();
+        await esperar();
+        expect(cambios.length).toBe(antes);
+        // Con motivo, a una hora libre: sí.
+        document.getElementById('ag2-rg-motivo').value = 'Cambio de sede';
+        document.getElementById('ag2-rg-ok').click();
+        await esperar();
+        expect(cambios.find(c => c.tabla === 'agenda_reuniones' && c.datos && c.datos.fecha_sesion === '2026-12-11'))
+            .toEqual(expect.objectContaining({ datos: expect.objectContaining({ motivo_reprogramacion: 'Cambio de sede', hora_inicio: '09:00' }) }));
+        // De otra área sólo consulta, y ni llamándolo directo.
         window.agAbrirSesion('r2');
         expect(modal().querySelector('[data-acc="celebrada"]')).toBeNull();
-        // Ni llamándolo directo.
-        const antes = cambios.length;
-        window.agReagendar('r1');
-        expect(cambios.length).toBe(antes);
+        expect(modal().querySelector('[data-acc="reagendar"]')).toBeNull();
+        const n = cambios.length;
+        window.agReagendar('r2');
+        expect(cambios.length).toBe(n);
     } finally {
         sessionStorage.setItem('user_role', 'superadmin');
         sessionStorage.setItem('user_area', '');
@@ -348,15 +369,14 @@ test('en el detalle del comité cada sesión muestra su acta, acuerdos y observa
     document.getElementById('_ag-det-modal')?.remove();
 });
 
-test('quien sólo consulta ve y descarga el acta, pero no sube, ni agrega acuerdos, ni edita observaciones', async () => {
+test('el acta sólo la ven administradores y el área del comité; quien consulta no agrega acuerdos ni edita observaciones', async () => {
     sessionStorage.setItem('user_role', 'viewer');
     try {
         window.agAbrirSesion('r3', 'acta');
         await esperar();
         expect(document.getElementById('ag2-drop')).toBeNull();
-        expect(modal().querySelectorAll('.ag2-doc')).toHaveLength(1);
-        expect(modal().querySelector('[data-borrar]')).toBeNull();
-        expect(modal().querySelector('[title="Descargar"]')).not.toBeNull();
+        expect(modal().querySelectorAll('.ag2-doc')).toHaveLength(0);
+        expect(modal().textContent).toContain('sólo las ven los administradores');
         const antes = archivos.subidas.length;
         await window.eval('_agSubirActas')('r3', [pdf('otra.pdf')]);
         expect(archivos.subidas.length).toBe(antes);
@@ -368,6 +388,17 @@ test('quien sólo consulta ve y descarga el acta, pero no sube, ni agrega acuerd
         expect(modal().textContent).toContain('Asistieron 7 de 9');
     } finally {
         sessionStorage.setItem('user_role', 'superadmin');
+    }
+    // El área del comité sí lo ve.
+    sessionStorage.setItem('user_role', 'lector');
+    sessionStorage.setItem('user_area', 'DA');
+    try {
+        window.agAbrirSesion('r3', 'acta');
+        await esperar();
+        expect(modal().querySelectorAll('.ag2-doc')).toHaveLength(1);
+    } finally {
+        sessionStorage.setItem('user_role', 'superadmin');
+        sessionStorage.setItem('user_area', '');
     }
 });
 
@@ -533,4 +564,106 @@ test('las tarjetas de la pestaña Comités muestran el cargo del Director de Ope
     const tarjeta = script.slice(i, script.indexOf('window.agToggleHorarioFijo', i));
     expect(tarjeta).toContain('${agChipDO(c)}');
     expect(tarjeta).toContain("typeof agDesignacionDO === 'function' ? agDesignacionDO(c) : null");
+});
+
+describe('choques, responsables y planeación (db/agenda_areas_seguridad.sql)', () => {
+    test('una sesión dura lo que su comité: 10:00 choca con la de 11:30 si dura 2 h, no si dura 1 h', () => {
+        const ch = ev('_agChoquesCon');
+        expect(ch('2026-12-08', '10:00', 'c1', null).map(x => x.r.id)).toEqual(['r2']);
+        ev("_ag.comites.find(c => c.id === 'c1').duracion_min = 60");
+        expect(ch('2026-12-08', '10:00', 'c1', null)).toEqual([]);
+        ev("delete _ag.comites.find(c => c.id === 'c1').duracion_min; delete _ag.comites.find(c => c.id === 'c2').duracion_min");
+    });
+    test('cuenta los integrantes en común aunque traigan título o cargo distinto', () => {
+        ev("_ag.comites.find(c => c.id === 'c1').integrantes = 'Lic. Ana Prueba Uno — Presidenta|Luis Ejemplo — Vocal'");
+        ev("_ag.comites.find(c => c.id === 'c2').integrantes = 'Ana Prueba Uno - Secretaria|Otra Persona — Vocal'");
+        expect(ev("_agComunes(_agComite('c1'), _agComite('c2'))")).toBe(1);
+    });
+    test('las horas libres de un día evitan lo ocupado', () => {
+        const libres = ev("_agHorasLibres('2026-12-08', 'c1', null)");   // ocupado: 11:30 a 13:30
+        expect(libres).toContain('08:00');
+        expect(libres).toContain('09:30');
+        expect(libres).not.toContain('10:00');
+        expect(libres).not.toContain('12:00');
+        expect(libres).toContain('13:30');
+    });
+    test('el administrador puede autorizar un choque escribiendo por qué; sin motivo no', () => {
+        document.body.insertAdjacentHTML('beforeend', '<input id="ag2-choque-motivo">');
+        const rev = ev('_agRevisarHorario');
+        expect(rev('2026-12-08', '11:30', 'c1', 'x').ok).toBe(false);
+        document.getElementById('ag2-choque-motivo').value = 'Sesión extraordinaria';
+        expect(rev('2026-12-08', '11:30', 'c1', 'x')).toEqual({ ok: true, autorizado: 'Sesión extraordinaria' });
+        document.getElementById('ag2-choque-motivo').remove();
+    });
+    test('el mismo día de la semana y la misma semana del mes, un año después', () => {
+        const f = ev('_agMismaSemanaSiguienteAnio');
+        expect(f('2026-03-10')).toBe('2027-03-09');      // 2.º martes de marzo
+        expect(f('2026-12-29')).toBe('2027-12-28');      // 5.º martes no existe en 2027: el último
+    });
+    test('la base trae las áreas de cada quien y deja de usar el rol «editor» para todas', () => {
+        const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'agenda_areas_seguridad.sql'), 'utf8');
+        expect(sql).toMatch(/FUNCTION public\.agenda_puede_editar\(p_area text\)[\s\S]*?agenda_es_admin\(\) OR p_area = ANY \(public\.agenda_mis_areas\(\)\)/);
+        expect(sql).not.toMatch(/v_role IN \('admin', 'editor'/);
+        expect(sql).toMatch(/borra admin" ON public\.%I FOR DELETE TO authenticated USING \(\(SELECT public\.agenda_es_admin\(\)\)\)/);
+        expect(sql).toMatch(/RAISE EXCEPTION 'CHOQUE: Se encima con %'/);
+        expect(sql).toMatch(/agenda_actas_archivos_select" ON storage\.objects FOR SELECT TO authenticated\s+USING \(bucket_id = 'agenda-actas' AND public\.agenda_actas_puede_editar/);
+    });
+});
+
+describe('quién agenda y cómo lo sabe', () => {
+    afterEach(() => {
+        ev('_ag.misAreas = undefined');
+        sessionStorage.setItem('user_role', 'superadmin');
+        sessionStorage.setItem('user_area', '');
+        document.getElementById('ag-mi-acceso')?.remove();
+    });
+    const conTabs = () => { if (!document.getElementById('ag-main-tabs').parentNode) throw new Error('sin pestañas'); };
+
+    test('el responsable ve qué áreas agenda y puede ver sólo lo suyo', () => {
+        conTabs();
+        sessionStorage.setItem('user_role', 'lector');
+        ev("_ag.misAreas = ['DA']");
+        ev('_agPopulateAreaSelect(); _agShowAdminButtons()');
+        const box = document.getElementById('ag-mi-acceso');
+        expect(box.textContent).toContain('Agendas por DA');
+        expect(box.textContent).toContain('Administración');
+        const sel = document.getElementById('ag-area-select');
+        expect([...sel.options].some(o => o.value === '__mias')).toBe(true);
+        box.querySelector('button').click();
+        expect(sel.value).toBe('__mias');
+        expect(ev('_agSesionesVisibles()').every(r => r.area === 'DA')).toBe(true);
+        expect(ev('_agSesionesVisibles()').length).toBeGreaterThan(0);
+        expect(document.getElementById('ag-mi-acceso').querySelector('button').textContent).toContain('Ver todas');
+        document.getElementById('ag-mi-acceso').querySelector('button').click();
+        expect(sel.value).toBe('all');
+    });
+
+    test('a quien no tiene área se le dice que su acceso es de consulta y a quién pedirlo', () => {
+        sessionStorage.setItem('user_role', 'lector');
+        ev('_ag.misAreas = []');
+        ev('_agShowAdminButtons()');
+        expect(document.getElementById('ag-mi-acceso').textContent).toMatch(/de consulta[\s\S]*Responsables/);
+        expect(ev('_agCanEditAny()')).toBe(false);
+    });
+
+    test('al administrador no se le pone la franja', () => {
+        ev('_agShowAdminButtons()');
+        expect(document.getElementById('ag-mi-acceso')).toBeNull();
+    });
+
+    test('el área de organización del usuario ya no da permiso de agendar', () => {
+        const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'agenda_areas_seguridad.sql'), 'utf8');
+        const mis = sql.slice(sql.indexOf('FUNCTION public.agenda_mis_areas()'), sql.indexOf('FUNCTION public.agenda_puede_editar'));
+        expect(mis).not.toMatch(/permissions->>'area'/);
+        expect(sql).toMatch(/FUNCTION public\.agenda_sin_area\(\)/);
+    });
+});
+
+describe('alta de usuario: el área que agenda (script.js)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+    test('al marcar la Agenda se elige el área, y se guarda en agenda_responsables al crearlo', () => {
+        expect(src).toMatch(/au-reg-sec\[value="agenda"\]:checked/);
+        expect(src).toMatch(/from\('agenda_responsables'\)\s*\.insert\(agendaAreas\.map\(area => \(\{ user_id: userId, area \}\)\)\)/);
+        expect(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')).toContain('id="au-reg-agenda"');
+    });
 });

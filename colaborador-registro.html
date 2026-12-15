@@ -907,6 +907,11 @@
           el.innerHTML = '<img alt="preview" src="' + escapeHtml(dataUrl) + '">';
           return;
         }
+        // Los CV guardados ya no son públicos: sólo se avisa que hay uno (se ve desde Colaboradores).
+        if (/\/storage\/v1\/object\/(public|sign|authenticated)\/(employee-cvs|colab-cursos-pdfs)\//i.test(String(dataUrl))) {
+          el.innerHTML = '<span class="badge-lite">CV guardado</span>';
+          return;
+        }
         el.innerHTML = '<a class="badge-lite" href="' + escapeHtml(dataUrl) + '" target="_blank" rel="noopener">Abrir archivo</a>';
       }
 

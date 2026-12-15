@@ -313,6 +313,9 @@ function setupPwaInstallExperience() {
         const modalInstallBtn = document.getElementById('install-app-modal-install-btn');
         const sidebarLink = document.querySelector('[data-install-app-info]');
 
+        // Lo que Chrome ofreció antes de que cargara este archivo (index.html).
+        if (!deferredPwaInstallEvent && window.__aifaInstalar) deferredPwaInstallEvent = window.__aifaInstalar;
+
         const showInstallButton = () => {
             if (installBtn) installBtn.classList.remove('d-none');
         };
@@ -322,6 +325,9 @@ function setupPwaInstallExperience() {
 
         const attemptInstallPrompt = async () => {
             if (!deferredPwaInstallEvent) {
+                // Esta página es pesada y Chrome sólo ofrece instalar cuando termina de cargar: en
+                // Android se instala desde una página ligera, que además comprueba el resultado.
+                if (isAndroidDevice) { window.location.href = 'instalar.html'; return; }
                 updateInstallSupportAlert('manual');
                 showInstallInstructions();
                 return;
@@ -335,7 +341,7 @@ function setupPwaInstallExperience() {
                 if (choice && choice.outcome === 'accepted') {
                     updateInstallSupportAlert('installed');
                     hideInstallButton();
-                    showNotification('Instalacion iniciada. Busca Operaciones AIFA en tus apps.', 'success');
+                    showNotification('Instalando… En unos segundos aparece «AIFA Ops» en tus aplicaciones: ábrela desde ahí.', 'success');
                     if (installAppModalInstance && typeof installAppModalInstance.hide === 'function') {
                         installAppModalInstance.hide();
                     }
@@ -361,11 +367,7 @@ function setupPwaInstallExperience() {
             element.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (deferredPwaInstallEvent) {
-                    attemptInstallPrompt();
-                } else {
-                    showInstallInstructions();
-                }
+                attemptInstallPrompt();
             });
         };
 
@@ -395,7 +397,9 @@ function setupPwaInstallExperience() {
             updateInstallSupportAlert('installed');
         } else {
             showInstallButton();
-            if ('beforeinstallprompt' in window) {
+            if (deferredPwaInstallEvent) {
+                updateInstallSupportAlert('prompt-ready');
+            } else if ('beforeinstallprompt' in window || 'onbeforeinstallprompt' in window) {
                 updateInstallSupportAlert('pending');
             } else {
                 updateInstallSupportAlert('manual');
@@ -425,6 +429,8 @@ function setupPwaInstallExperience() {
 
         if (typeof window !== 'undefined') {
             window.showInstallInstructions = showInstallInstructions;
+            // Instala de verdad si Chrome lo permite; si no, muestra los pasos.
+            window.instalarApp = attemptInstallPrompt;
         }
         return swRegistrationPromise;
     } catch (err) {
@@ -1379,6 +1385,7 @@ async function syncStaticDataFromDB(targetYear = null, options = {}) {
 
         window.dispatchEvent(new CustomEvent('static-data-synced', { detail: { year: staticData.mensualYear } }));
     } catch (err) {
+        if (err && err.sinSesion) return;   // antes de iniciar sesión: se reintenta al entrar
         console.error('syncStaticDataFromDB error:', err);
     }
 }
@@ -2286,6 +2293,12 @@ function hideEmptySidebarGroups() {
 
 function isSectionAllowed(sectionKey) {
     if (!sectionKey) return true;
+    // El Calendario privado no depende de la lista de vistas: quién entra lo decide la
+    // base de datos (db/agenda_privada.sql), y a los demás no se les muestra nada.
+    if (sectionKey === 'agenda-privada') return true;
+    // Seguimiento igual: quién entra lo decide su propia lista (Seguimiento → Acceso) y la
+    // base; sin estar ahí, el módulo sólo le muestra «no tienes acceso».
+    if (sectionKey === 'seguimiento') return true;
     if (!Array.isArray(userSectionWhitelist) || !userSectionWhitelist.length) return true;
     return userSectionWhitelist.includes(permisoDeSeccion(sectionKey));
 }
@@ -2695,17 +2708,42 @@ function startPermissionsAutoRefresh() {
 (function _pwPasswordModule() {
     let _forcedOpen = false;
 
-    function genTempPassword() {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    // Contraseña temporal fácil de dictar y teclear: sólo mayúsculas y números
+    // que no se confunden entre sí (sin 0/O, 1/I/L, 2/Z, 5/S, 6/G, 8/B), en
+    // grupos de 4. Así no falla por leerla mal, ni lleva símbolos difíciles de
+    // escribir en el teléfono. Ej.: Aifa-K7MX-RT4P
+    const PW_CHARS = 'ACDEFHJKMNPQRTUVWXY34679';
+    function genTempPassword(grupos) {
+        const n = (grupos || 2) * 4;
+        const arr = new Uint32Array(n);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+        else for (let i = 0; i < n; i++) arr[i] = Math.floor(Math.random() * 1e9);
         let out = '';
-        const arr = new Uint32Array(10);
-        if (window.crypto && window.crypto.getRandomValues) {
-            window.crypto.getRandomValues(arr);
-        } else {
-            for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 1e9);
-        }
-        for (let i = 0; i < 10; i++) out += chars[arr[i] % chars.length];
+        for (let i = 0; i < n; i++) out += (i && i % 4 === 0 ? '-' : '') + PW_CHARS[arr[i] % PW_CHARS.length];
         return 'Aifa-' + out;
+    }
+    window.aifaClaveTemporal = genTempPassword;
+
+    // Errores de Supabase Auth al fijar contraseña, en español y con qué hacer.
+    function pwErrorAmigable(e) {
+        const t = String((e && (e.code || '')) + ' ' + ((e && e.message) || '')).toLowerCase();
+        if (/same_password|different from the old/.test(t)) return 'Debe ser distinta a la contraseña temporal. Escribe una nueva.';
+        if (/weak_password|should be at least|should contain|weak/.test(t)) return 'Esa contraseña es muy débil: usa al menos 8 caracteres, con letras y números.';
+        if (/reauthentication/.test(t)) return 'Por seguridad, cierra sesión y vuelve a entrar con la contraseña temporal.';
+        if (/rate limit|too many/.test(t)) return 'Demasiados intentos. Espera un minuto y vuelve a intentar.';
+        if (/failed to fetch|network|load failed/.test(t)) return 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+        return (e && e.message) || 'No se pudo guardar la contraseña.';
+    }
+    window.pwErrorAmigable = pwErrorAmigable;
+
+    // Fija la contraseña propia; si la sesión aún no estaba lista, la renueva y reintenta.
+    async function pwFijarPropia(nueva) {
+        let { error } = await window.supabaseClient.auth.updateUser({ password: nueva });
+        if (error && /session|jwt|not authenticated|auth session missing/i.test(error.message || '')) {
+            try { await window.supabaseClient.auth.refreshSession(); } catch (_) {}
+            ({ error } = await window.supabaseClient.auth.updateUser({ password: nueva }));
+        }
+        if (error) throw new Error(pwErrorAmigable(error));
     }
 
     function ensureUI() {
@@ -2727,7 +2765,7 @@ function startPermissionsAutoRefresh() {
                 <div class="mb-3">
                   <label class="form-label small fw-semibold">Nueva contraseña</label>
                   <input type="password" class="form-control" id="pw-new" autocomplete="new-password">
-                  <div class="form-text">Mínimo 6 caracteres.</div>
+                  <div class="form-text">Mínimo 8 caracteres, con letras y números.</div>
                 </div>
                 <div class="mb-2">
                   <label class="form-label small fw-semibold">Confirmar nueva contraseña</label>
@@ -2750,11 +2788,11 @@ function startPermissionsAutoRefresh() {
                 <h5 class="modal-title"><i class="fas fa-shield-alt me-2 text-warning"></i>Debes cambiar tu contraseña</h5>
               </div>
               <div class="modal-body">
-                <p class="small text-muted">Tu contraseña fue restablecida por un administrador. Define una nueva para continuar.</p>
+                <p class="small text-muted">Entraste con una contraseña temporal. Crea la tuya para continuar; debe ser distinta a la temporal.</p>
                 <div class="mb-3">
                   <label class="form-label small fw-semibold">Nueva contraseña</label>
                   <input type="password" class="form-control" id="pwf-new" autocomplete="new-password">
-                  <div class="form-text">Mínimo 6 caracteres.</div>
+                  <div class="form-text">Mínimo 8 caracteres, con letras y números.</div>
                 </div>
                 <div class="mb-2">
                   <label class="form-label small fw-semibold">Confirmar nueva contraseña</label>
@@ -2779,18 +2817,19 @@ function startPermissionsAutoRefresh() {
               </div>
               <div class="modal-body">
                 <p class="small text-muted mb-2">Usuario: <strong id="pw-reset-email"></strong></p>
-                <label class="form-label small fw-semibold">Contraseña temporal</label>
+                <label class="form-label small fw-semibold" for="pw-reset-temp">Contraseña temporal</label>
                 <div class="input-group">
-                  <input type="text" class="form-control" id="pw-reset-temp">
+                  <input type="text" class="form-control" id="pw-reset-temp" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="font-family:'Roboto Mono',Consolas,monospace;font-weight:600;letter-spacing:.04em">
                   <button class="btn btn-outline-secondary" type="button" id="pw-reset-gen" title="Generar otra"><i class="fas fa-dice"></i></button>
                   <button class="btn btn-outline-secondary" type="button" id="pw-reset-copy" title="Copiar"><i class="fas fa-copy"></i></button>
                 </div>
-                <div class="form-text">El usuario deberá cambiarla al iniciar sesión. Mínimo 6 caracteres.</div>
-                <div id="pw-reset-msg" class="small mt-2"></div>
+                <div class="form-text" id="pw-reset-ayuda">Sin letras que se confundan (0/O, 1/I…). Al entrar se le pedirá crear la suya.</div>
+                <div id="pw-reset-msg" class="small mt-2" role="status" aria-live="polite"></div>
               </div>
               <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="pw-reset-cancel">Cancelar</button>
                 <button type="button" class="btn btn-primary" id="pw-reset-save"><i class="fas fa-check me-1"></i>Restablecer</button>
+                <button type="button" class="btn btn-primary" id="pw-reset-pase" hidden><i class="fas fa-id-card me-1"></i>Enviarle su pase</button>
               </div>
             </div>
           </div>
@@ -2816,7 +2855,8 @@ function startPermissionsAutoRefresh() {
             const cur = document.getElementById('pw-current').value || '';
             const nw  = document.getElementById('pw-new').value || '';
             const nw2 = document.getElementById('pw-new2').value || '';
-            if (nw.length < 6)  { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>La nueva contraseña debe tener al menos 6 caracteres.', 'danger'); return; }
+            if (nw.length < 8)  { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>La nueva contraseña debe tener al menos 8 caracteres.', 'danger'); return; }
+            if (nw !== nw.trim()) { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios al inicio o al final.', 'danger'); return; }
             if (nw !== nw2)     { msg('pw-change-msg', '<i class="fas fa-exclamation-circle me-1"></i>Las contraseñas no coinciden.', 'danger'); return; }
             const email = sessionStorage.getItem(SESSION_USER) || '';
             const btn = document.getElementById('pw-change-save');
@@ -2826,8 +2866,7 @@ function startPermissionsAutoRefresh() {
                 // Verificar contraseña actual re-autenticando al mismo usuario.
                 const { error: authErr } = await window.supabaseClient.auth.signInWithPassword({ email, password: cur });
                 if (authErr) throw new Error('La contraseña actual es incorrecta.');
-                const { error } = await window.supabaseClient.auth.updateUser({ password: nw });
-                if (error) throw error;
+                await pwFijarPropia(nw);
                 msg('pw-change-msg', '<i class="fas fa-check-circle me-1"></i>Contraseña actualizada correctamente.', 'success');
                 setTimeout(() => { const m = bsModal('pw-change-modal'); if (m) m.hide(); }, 1200);
             } catch (e) {
@@ -2841,21 +2880,31 @@ function startPermissionsAutoRefresh() {
         document.getElementById('pwf-save').addEventListener('click', async () => {
             const nw  = document.getElementById('pwf-new').value || '';
             const nw2 = document.getElementById('pwf-new2').value || '';
-            if (nw.length < 6) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 6 caracteres.', 'danger'); return; }
+            if (nw.length < 8) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 8 caracteres.', 'danger'); return; }
+            if (nw !== nw.trim()) { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios al inicio o al final.', 'danger'); return; }
             if (nw !== nw2)    { msg('pw-forced-msg', '<i class="fas fa-exclamation-circle me-1"></i>Las contraseñas no coinciden.', 'danger'); return; }
             const btn = document.getElementById('pwf-save');
             btn.disabled = true;
             msg('pw-forced-msg', '<i class="fas fa-spinner fa-spin me-1"></i>Guardando…', 'muted');
             try {
-                const { error } = await window.supabaseClient.auth.updateUser({ password: nw });
-                if (error) throw error;
-                // Limpiar la bandera must_change_password del propio usuario.
-                try { await window.supabaseClient.rpc('clear_my_must_change_password'); } catch (_) {}
+                await pwFijarPropia(nw);
+                // Ya la cambió: que no se le vuelva a pedir en esta sesión aunque
+                // una lectura vieja de permisos todavía traiga la bandera.
+                try { sessionStorage.setItem('pw_cambiada', '1'); } catch (_) {}
+                // Limpiar la bandera must_change_password (supabase-js no lanza:
+                // devuelve { error }); se reintenta una vez.
+                for (let i = 0; i < 2; i++) {
+                    try {
+                        const r = await window.supabaseClient.rpc('clear_my_must_change_password');
+                        if (!r || !r.error) break;
+                        console.warn('[Contraseña] No se pudo limpiar must_change_password:', r.error);
+                    } catch (_) {}
+                }
                 msg('pw-forced-msg', '<i class="fas fa-check-circle me-1"></i>Contraseña actualizada. Continuando…', 'success');
                 _forcedOpen = false;
                 setTimeout(() => { const m = bsModal('pw-forced-modal'); if (m) m.hide(); }, 1000);
             } catch (e) {
-                msg('pw-forced-msg', '<i class="fas fa-times-circle me-1"></i>' + (e.message || 'No se pudo cambiar la contraseña.'), 'danger');
+                msg('pw-forced-msg', '<i class="fas fa-times-circle me-1"></i>' + (pwErrorAmigable(e) || 'No se pudo cambiar la contraseña.'), 'danger');
             } finally {
                 btn.disabled = false;
             }
@@ -2867,33 +2916,107 @@ function startPermissionsAutoRefresh() {
         });
 
         // ── Restablecer (admin) ────────────────────────────────────────
+        // Antes la temporal podía «fallar»: tras guardar, el dado seguía
+        // activo y cambiaba el texto del campo (y lo que se copiaba) sin
+        // guardarlo, así que se entregaba una contraseña distinta a la fijada.
+        // Ahora, una vez guardada, el campo queda fijo y lo que se copia o se
+        // comparte es exactamente lo que quedó en el servidor.
         document.getElementById('pw-reset-gen').addEventListener('click', () => {
+            if (_pwResetHecho) return;
             document.getElementById('pw-reset-temp').value = genTempPassword();
+            msg('pw-reset-msg', '');
+        });
+        document.getElementById('pw-reset-temp').addEventListener('input', () => {
+            if (!_pwResetHecho) msg('pw-reset-msg', '');
         });
         document.getElementById('pw-reset-copy').addEventListener('click', async () => {
-            const v = document.getElementById('pw-reset-temp').value || '';
-            try { await navigator.clipboard.writeText(v); msg('pw-reset-msg', '<i class="fas fa-check me-1"></i>Copiada al portapapeles.', 'success'); }
-            catch (_) { msg('pw-reset-msg', 'Cópiala manualmente.', 'muted'); }
+            const v = _pwResetHecho ? _pwResetHecho.password : (document.getElementById('pw-reset-temp').value || '').trim();
+            try {
+                await navigator.clipboard.writeText(v);
+                if (!_pwResetHecho) msg('pw-reset-msg', '<i class="fas fa-info-circle me-1"></i>Copiada. Aún no se guarda: pulsa <b>Restablecer</b>.', 'muted');
+                else {
+                    // Sin borrar los avisos: sólo el botón confirma que copió.
+                    const b = document.getElementById('pw-reset-copy');
+                    b.innerHTML = '<i class="fas fa-check text-success"></i>';
+                    b.title = 'Copiada: es la que quedó guardada';
+                    setTimeout(() => { b.innerHTML = '<i class="fas fa-copy"></i>'; b.title = 'Copiar'; }, 1500);
+                }
+            } catch (_) { msg('pw-reset-msg', 'Cópiala manualmente.', 'muted'); }
         });
         document.getElementById('pw-reset-save').addEventListener('click', async () => {
-            const userId = document.getElementById('pw-reset-save').dataset.userId || '';
-            const temp   = document.getElementById('pw-reset-temp').value || '';
-            if (temp.length < 6) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 6 caracteres.', 'danger'); return; }
+            if (_pwResetHecho) return;
             const btn = document.getElementById('pw-reset-save');
+            if (btn.disabled) return;
+            const userId = btn.dataset.userId || '';
+            const input  = document.getElementById('pw-reset-temp');
+            const temp   = (input.value || '').trim();
+            input.value = temp;
+            if (temp.length < 8) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Mínimo 8 caracteres. Usa el dado para generar una.', 'danger'); return; }
+            if (/\s/.test(temp)) { msg('pw-reset-msg', '<i class="fas fa-exclamation-circle me-1"></i>Sin espacios: se teclean mal al entrar.', 'danger'); return; }
             btn.disabled = true;
+            input.readOnly = true;
+            document.getElementById('pw-reset-gen').disabled = true;
             msg('pw-reset-msg', '<i class="fas fa-spinner fa-spin me-1"></i>Restableciendo…', 'muted');
             try {
                 const { data, error } = await window.supabaseClient
                     .rpc('admin_reset_user_password', { p_user_id: userId, p_new_password: temp });
                 if (error) throw error;
                 if (data && data.ok === false) throw new Error(data.error || 'Error desconocido');
-                msg('pw-reset-msg', `<i class="fas fa-check-circle me-1"></i>Contraseña temporal fijada: <code>${temp}</code>. El usuario deberá cambiarla al iniciar sesión.`, 'success');
+                pwResetListo(temp, data || {});
             } catch (e) {
-                msg('pw-reset-msg', '<i class="fas fa-times-circle me-1"></i>' + (e.message || 'No se pudo restablecer.'), 'danger');
+                input.readOnly = false;
+                document.getElementById('pw-reset-gen').disabled = false;
+                msg('pw-reset-msg', '<i class="fas fa-times-circle me-1"></i>' + _pwEsc(e.message || 'No se pudo restablecer.') + ' <b>No se cambió la contraseña.</b>', 'danger');
             } finally {
                 btn.disabled = false;
             }
         });
+        document.getElementById('pw-reset-pase').addEventListener('click', pwAbrirPaseReset);
+    }
+
+    let _pwResetHecho = null;     // { password, nombre, usuario } de la última temporal guardada
+    const _pwEsc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    function pwAbrirPaseReset() {
+        if (!_pwResetHecho || !window.TarjetaAcceso) return;
+        const mo = bsModal('pw-reset-modal'); if (mo) mo.hide();
+        window.TarjetaAcceso.abrir({
+            nombre: _pwResetHecho.nombre, usuario: _pwResetHecho.usuario, password: _pwResetHecho.password,
+            forzarCambio: true, motivo: 'restablecida'
+        });
+    }
+
+    // La temporal quedó guardada: campo fijo, avisos de lo que impediría
+    // entrar (revisados en el servidor con db/admin_password_management.sql)
+    // y el pase listo para enviarse.
+    function pwResetListo(temp, r) {
+        const btn = document.getElementById('pw-reset-save');
+        const correo = btn.dataset.email || '';
+        _pwResetHecho = {
+            password: temp,
+            nombre: btn.dataset.nombre || '',
+            usuario: /@aifa\.operaciones$/i.test(correo) ? correo.split('@')[0] : correo,
+        };
+        window._pwUltimoPase = { ..._pwResetHecho, forzarCambio: true, motivo: 'restablecida' };
+        btn.hidden = true;
+        const cancel = document.getElementById('pw-reset-cancel');
+        if (cancel) cancel.textContent = 'Cerrar';
+        const pase = document.getElementById('pw-reset-pase');
+        if (pase) pase.hidden = !window.TarjetaAcceso || !_pwResetHecho.usuario;
+        document.getElementById('pw-reset-ayuda').textContent = 'Guardada. Para fijar otra, cierra y vuelve a abrir Contraseña.';
+
+        const avisos = [];
+        if (r.verificada === false) avisos.push('El servidor no pudo comprobar la contraseña guardada. Vuelve a intentarlo.');
+        if (r.bloqueada) avisos.push('La cuenta está <b>bloqueada</b> en el inicio de sesión: no podrá entrar hasta que se desbloquee.');
+        if (r.acceso_operaciones === false) avisos.push('Esta cuenta <b>no tiene acceso activo a AIFA Operaciones</b>: aunque la contraseña sea correcta, no podrá entrar. Revisa que no esté dada de baja y sus <b>Vistas</b>.');
+        if (r.correo_confirmado === true) avisos.push('Su cuenta no estaba confirmada y ya quedó confirmada.');
+        const comprobada = r.verificada === true ? ' Comprobada en el servidor.' : '';
+        const ok = `<div><i class="fas fa-check-circle me-1"></i>Contraseña temporal fijada: <code>${_pwEsc(temp)}</code>.${comprobada} Al entrar se le pedirá crear la suya.</div>`;
+        const graves = r.verificada === false || r.bloqueada || r.acceso_operaciones === false;
+        msg('pw-reset-msg', ok + avisos.map(a => `<div class="mt-1 ${/no tiene|bloqueada|no pudo/.test(a) ? 'text-danger' : 'text-muted'}"><i class="fas fa-triangle-exclamation me-1"></i>${a}</div>`).join(''), 'success');
+        // Sin nada que lo impida, el pase se abre solo para enviárselo.
+        const este = _pwResetHecho;
+        if (!graves && window.TarjetaAcceso && _pwResetHecho.usuario) setTimeout(() => { if (_pwResetHecho === este) pwAbrirPaseReset(); }, 650);
     }
 
     window.pwOpenChangeOwn = function () {
@@ -2904,6 +3027,7 @@ function startPermissionsAutoRefresh() {
     };
 
     window.pwOpenForcedChange = function () {
+        try { if (sessionStorage.getItem('pw_cambiada') === '1') return; } catch (_) {}
         ensureUI();
         if (_forcedOpen) return;
         _forcedOpen = true;
@@ -2912,11 +3036,23 @@ function startPermissionsAutoRefresh() {
         const m = bsModal('pw-forced-modal'); if (m) m.show();
     };
 
-    window.auResetPassword = function (userId, email) {
+    window.auResetPassword = function (userId, email, nombre) {
         ensureUI();
+        _pwResetHecho = null;
         document.getElementById('pw-reset-email').textContent = email || '—';
-        document.getElementById('pw-reset-temp').value = genTempPassword();
-        document.getElementById('pw-reset-save').dataset.userId = userId;
+        const input = document.getElementById('pw-reset-temp');
+        input.value = genTempPassword();
+        input.readOnly = false;
+        document.getElementById('pw-reset-gen').disabled = false;
+        const save = document.getElementById('pw-reset-save');
+        save.hidden = false;
+        save.disabled = false;
+        save.dataset.userId = userId;
+        save.dataset.email = email || '';
+        save.dataset.nombre = nombre || '';
+        document.getElementById('pw-reset-pase').hidden = true;
+        document.getElementById('pw-reset-cancel').textContent = 'Cancelar';
+        document.getElementById('pw-reset-ayuda').textContent = 'Sin letras que se confundan (0/O, 1/I…). Al entrar se le pedirá crear la suya.';
         msg('pw-reset-msg', '');
         const m = bsModal('pw-reset-modal'); if (m) m.show();
     };
@@ -3850,6 +3986,7 @@ const SESSION_REFRESH_TOKEN = 'aifa.session.refresh_token';
 const SESSION_USER = 'currentUser';
 let supabaseAuthBridgeBound = false;
 const OPERACIONES_ACCESS_ERROR = 'Tu usuario no tiene acceso asignado al aplicativo AIFA Operaciones.';
+const OPERACIONES_ACCESS_RED = 'Tu contraseña es correcta, pero no se pudo revisar tu acceso. Revisa tu conexión e inténtalo de nuevo.';
 const GLOBAL_APPLICATION_ROLES = ['superuser', 'superadmin'];
 const AUTH_RESTORE_TIMEOUT_MS = 10000;
 const LAST_SECTION_STORAGE_KEY = 'aifa.navigation.last_section';
@@ -3967,7 +4104,7 @@ document.addEventListener('shown.bs.tab', event => rememberActiveTab(event.targe
 /** Autorización de AIFA: nunca usar user_roles para roles normales de Operaciones. */
 async function getOperacionesAccess(user) {
     if (!user?.id || !window.supabaseClient) return { allowed: false, error: new Error(OPERACIONES_ACCESS_ERROR) };
-    const { data, error } = await window.supabaseClient
+    const consultar = () => window.supabaseClient
         .from('usuarios_aplicaciones')
         .select('rol, permisos, estado, aplicaciones!inner(clave)')
         .eq('usuario_id', user.id)
@@ -3975,7 +4112,14 @@ async function getOperacionesAccess(user) {
         .eq('estado', 'ACTIVO')
         .limit(1)
         .maybeSingle();
-    if (error) return { allowed: false, error };
+    let { data, error } = await consultar();
+    // Justo después de iniciar sesión la primera consulta puede fallar por
+    // red; un segundo intento evita rechazar a quien sí tiene acceso.
+    if (error) {
+        await new Promise(r => setTimeout(r, 600));
+        ({ data, error } = await consultar());
+    }
+    if (error) return { allowed: false, error, consultaFallida: true };
     if (data) return { allowed: true, role: data.rol || 'viewer', permissions: data.permisos || {} };
 
     // La excepción global se valida después de no encontrar una asignación normal.
@@ -3987,7 +4131,7 @@ async function getOperacionesAccess(user) {
     return { allowed: false, error: new Error(OPERACIONES_ACCESS_ERROR) };
 }
 
-async function rejectOperacionesAccess() {
+async function rejectOperacionesAccess(mensaje) {
     // Responder visualmente antes de cualquier llamada remota. Si signOut se
     // queda esperando red, el usuario no debe quedar frente a una página vacía.
     try { sessionStorage.clear(); } catch (_) {}
@@ -3996,7 +4140,7 @@ async function rejectOperacionesAccess() {
     hideAuthBootScreen();
     try { hideGlobalLoader(); } catch (_) { }
     const msg = document.getElementById('login-error') || document.getElementById('login-msg');
-    if (msg) { msg.textContent = OPERACIONES_ACCESS_ERROR; msg.classList.remove('d-none'); msg.classList.add('text-danger'); }
+    if (msg) { msg.textContent = mensaje || OPERACIONES_ACCESS_ERROR; msg.classList.remove('d-none'); msg.classList.add('text-danger'); }
     try { window.supabaseClient?.auth?.signOut()?.catch(() => { }); } catch (_) {}
 }
 
@@ -4039,7 +4183,7 @@ async function ensureRoleInSessionStorage(userId) {
         if (sessionStorage.getItem('user_role')) return;
         if (!window.supabaseClient || !userId) return;
         const access = await getOperacionesAccess({ id: userId });
-        if (!access.allowed) { await rejectOperacionesAccess(); return; }
+        if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return; }
         const roleData = { role: access.role, permissions: access.permissions };
 
         // Verificar si el usuario fue dado de baja
@@ -4129,7 +4273,7 @@ async function restoreSessionFromSupabase() {
             }
         } catch (_) { }
         const access = await getOperacionesAccess(session.user);
-        if (!access.allowed) { await rejectOperacionesAccess(); return false; }
+        if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return false; }
         await ensureRoleInSessionStorage(session.user?.id);
         return true;
     } catch (_) {
@@ -4452,8 +4596,15 @@ async function handleLogin(e) {
             showGlobalLoader('Contactando servidor (esto puede tardar unos segundos)...');
         }, 3000);
 
-        const { data, error } = await Promise.race([loginPromise, timeoutPromise]);
+        let { data, error } = await Promise.race([loginPromise, timeoutPromise]);
         clearTimeout(slowTimer);
+
+        // Al copiar la contraseña de un mensaje suele colarse un espacio al
+        // inicio o al final (o el teclado del teléfono lo agrega). Si con
+        // espacios no entra, se intenta una vez sin ellos.
+        if (error && /invalid login credentials/i.test(error.message || '') && password !== password.trim()) {
+            ({ data, error } = await window.supabaseClient.auth.signInWithPassword({ email: emailOrUsername, password: password.trim() }));
+        }
 
         if (error) throw error;
 
@@ -4471,7 +4622,8 @@ async function handleLogin(e) {
 
         const operacionesAccess = await getOperacionesAccess(data.user);
         if (!operacionesAccess.allowed) {
-            await rejectOperacionesAccess();
+            // Si lo que falló fue la consulta (red), no decir que no tiene acceso.
+            await rejectOperacionesAccess(operacionesAccess.consultaFallida ? OPERACIONES_ACCESS_RED : undefined);
             return;
         }
 
@@ -10032,6 +10184,7 @@ function renderOperacionesTotales() {
             if (state.autoPosition && state.parent) {
                 state.parent.style.position = state.parentOriginalPosition;
             }
+            if (state.io) { try { state.io.disconnect(); } catch (_) { } }
             delete chart.$traveler;
         }
         function ensureTravelerState(chart, opts) {
@@ -10075,10 +10228,35 @@ function renderOperacionesTotales() {
                     start: null,
                     stop: null
                 };
+                /* Sólo se anima la gráfica que se ve. Antes el avioncito seguía
+                   dibujándose cuadro por cuadro aunque la sección estuviera oculta
+                   (por ejemplo, mientras se trabaja en Colaboradores), y le
+                   quitaba tiempo a todo lo demás: el zoom del organigrama se
+                   sentía trabado por esto. */
+                state.visible = true;
+                state.paused = false;
+                if (typeof IntersectionObserver === 'function') {
+                    state.visible = false;
+                    state.io = new IntersectionObserver((entries) => {
+                        const e = entries[entries.length - 1];
+                        state.visible = !!(e && e.isIntersecting);
+                        if (state.visible && state.running && state.paused) {
+                            state.paused = false;
+                            state.raf = requestAnimationFrame(state.loop);
+                        }
+                    });
+                    state.io.observe(canvas);
+                }
                 state.loop = function loop(ts) {
                     if (!state.running) return;
                     if (!chart.canvas || !chart.canvas.isConnected) {
                         state.stop();
+                        return;
+                    }
+                    if (!state.visible) {
+                        // En pausa: se reanuda sola cuando la gráfica vuelve a verse.
+                        state.paused = true;
+                        state.raf = 0;
                         return;
                     }
                     resizeTravelerOverlay(chart, state);
@@ -11218,7 +11396,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), 'Pasajeros acumulados', ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11304,7 +11482,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), 'Operaciones acumuladas', ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), 'Pasajeros acumulados', ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11359,7 +11537,7 @@ function updateOpsSummary() {
             }
             if (showGen) {
                 cards.push(
-                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), suffixOps, ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/Aviones%20FBO.png'),
+                    makeCard('fas fa-paper-plane', 'General', fmtInt(generalOps), suffixOps, ['ops-summary-pill--general', 'ops-summary-pill--metric-ops'], 'images/aviones-fbo.jpg'),
                     makeCard('fas fa-user-check', 'General', fmtInt(generalPax), suffixPax, ['ops-summary-pill--general', 'ops-summary-pill--metric-passengers'], 'images/Pasajero%20FBO.jpg')
                 );
             }
@@ -11404,7 +11582,7 @@ const NDW_CARD_DEFS = [
     { cat: 'comercial', metric: 'pasajeros', titulo: 'Pasajeros comerciales', label: 'Comercial', sub: 'Pasajeros semana', icon: 'fas fa-user-friends', img: 'images/Pax.jpeg', accent: '#3b82f6', bgPos: 'center center' },
     { cat: 'carga', metric: 'operaciones', titulo: 'Operaciones carga', label: 'Carga', sub: 'Operaciones semana', icon: 'fas fa-box-open', img: 'images/Aeronaves%20carga.jpg', accent: '#f59e0b', bgPos: 'center center' },
     { cat: 'carga', metric: 'toneladas', titulo: 'Toneladas de carga', label: 'Carga', sub: 'Toneladas semana', icon: 'fas fa-weight-hanging', img: 'images/Carga%20a%C3%A9rea.jpg', accent: '#f59e0b', bgPos: 'center center' },
-    { cat: 'general', metric: 'operaciones', titulo: 'Operaciones aviación general', label: 'General', sub: 'Operaciones semana', icon: 'fas fa-paper-plane', img: 'images/Aviones%20FBO.png', accent: '#22c55e', bgPos: 'center 72%' },
+    { cat: 'general', metric: 'operaciones', titulo: 'Operaciones aviación general', label: 'General', sub: 'Operaciones semana', icon: 'fas fa-paper-plane', img: 'images/aviones-fbo.jpg', accent: '#22c55e', bgPos: 'center 72%' },
     { cat: 'general', metric: 'pasajeros', titulo: 'Pasajeros aviación general', label: 'General', sub: 'Pasajeros semana', icon: 'fas fa-user-check', img: 'images/Pasajero%20FBO.jpg', accent: '#22c55e', bgPos: 'center center' }
 ];
 
@@ -12795,7 +12973,7 @@ function setupLightboxListeners() {
             const container = btn.closest('.pdf-container');
             const frame = container && container.querySelector('iframe');
             if (frame) {
-                content.innerHTML = `<iframe src="${frame.src}" width="100%" height="100%" class="border-0"></iframe>`;
+                content.innerHTML = `<iframe ${window.AifaPdf ? AifaPdf.atributos(frame.src, true) : `src="${frame.src}"`} width="100%" height="100%" class="border-0"></iframe>`;
                 lb.classList.remove('hidden');
                 return;
             }
@@ -12803,7 +12981,7 @@ function setupLightboxListeners() {
             const viewer = container && container.querySelector('.pdf-singlepage-viewer[data-src]');
             const url = viewer && viewer.getAttribute('data-src');
             if (url) {
-                content.innerHTML = `<iframe src="${url}" width="100%" height="100%" class="border-0"></iframe>`;
+                content.innerHTML = `<iframe ${window.AifaPdf ? AifaPdf.atributos(url, true) : `src="${url}"`} width="100%" height="100%" class="border-0"></iframe>`;
                 lb.classList.remove('hidden');
             }
         });
@@ -13257,7 +13435,7 @@ function showMainApp() {
             const access = await withAuthRestoreTimeout(
                 getOperacionesAccess(sessionData?.session?.user)
             );
-            if (!access.allowed) { await rejectOperacionesAccess(); return; }
+            if (!access.allowed) { await rejectOperacionesAccess(access.consultaFallida ? OPERACIONES_ACCESS_RED : undefined); return; }
             sessionStorage.setItem('user_role', access.role || 'viewer');
             if (access.permissions && Array.isArray(access.permissions.allowed_sections)) {
                 sessionStorage.setItem('user_allowed_sections', JSON.stringify(access.permissions.allowed_sections));
@@ -35918,6 +36096,7 @@ async function _conciSaveBulkEdits() {
         const val = {};
         orden.forEach((k, i) => { val[k] = i <= orden.indexOf(nivel) ? v(k) : ''; });
         _auAreaPintar(p, val);
+        _auCargoPintarSug(p);
         if (p === 'au-reg') auRegResumen();
     };
 
@@ -35975,6 +36154,63 @@ async function _conciSaveBulkEdits() {
         if (a.gerId) out.gerencia_id = a.gerId;
         if (a.clave) out.area = a.clave;
         if (a.ruta) out.area_ruta = a.ruta;
+        return out;
+    }
+
+    // ── Cargo en la empresa (permissions.cargo) ─────────────────────────
+    // Lo usa Seguimiento: al asignar responsable se ve el cargo de cada
+    // persona y la tarea queda asignada al cargo.
+    const AU_CARGO_MAX = 120;
+    const _auCargoLimpio = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, AU_CARGO_MAX);
+    // Cargo que corresponde al área elegida: «Gerencia de X» → «Gerente de X».
+    function _auCargoSugerencias(area) {
+        const r = area?.ruta || {};
+        const reglas = [
+            [r.coordinacion, /^coordinaci[oó]n\s+/i, 'Coordinador(a) '],
+            [r.gerencia, /^gerencia\s+/i, 'Gerente '],
+            [r.subdireccion, /^subdirecci[oó]n\s+/i, 'Subdirector(a) '],
+            [r.direccion || (area?.dirId ? area.nombre : ''), /^direcci[oó]n\s+/i, 'Director(a) '],
+        ];
+        const out = [];
+        reglas.forEach(([n, re, pref]) => {
+            const t = String(n || '').trim();
+            if (t && re.test(t)) { const c = _auCargoLimpio(pref + t.replace(re, '')); if (!out.includes(c)) out.push(c); }
+        });
+        return out.slice(0, 3);
+    }
+    // Pinta las sugerencias debajo del campo de cargo del formulario «p».
+    function _auCargoPintarSug(p) {
+        const box = document.getElementById(`${p}-cargo-sug`);
+        if (!box) return;
+        const actual = _auCargoLimpio(document.getElementById(`${p}-cargo`)?.value);
+        const sug = _auCargoSugerencias(_auAreaLeer(p)).filter(c => c !== actual);
+        box.innerHTML = sug.length
+            ? '<span class="au2-cargo-sug-t"><i class="fas fa-wand-magic-sparkles"></i>Según su área:</span>' +
+              sug.map(c => `<button type="button" class="au2-chip au2-cargo-chip" data-p="${p}" data-cargo="${_auEsc(c)}" onclick="auCargoUsar(this)">${_auEsc(c)}</button>`).join('')
+            : '';
+    }
+    window.auCargoEscrito = function (p) { _auCargoPintarSug(p); };
+    window.auCargoUsar = function (btn) {
+        const p = btn?.dataset?.p;
+        const el = p && document.getElementById(`${p}-cargo`);
+        if (!el) return;
+        el.value = btn.dataset.cargo || '';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        _auCargoPintarSug(p);
+        el.focus();
+    };
+    // Lista para autocompletar con los cargos que ya existen.
+    function _auCargosLista() {
+        let dl = document.getElementById('au-cargos-lista');
+        if (!dl) { dl = document.createElement('datalist'); dl.id = 'au-cargos-lista'; document.body.appendChild(dl); }
+        const cargos = [...new Set(_auRows.map(u => _auCargoLimpio(u.permissions?.cargo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        dl.innerHTML = cargos.map(c => `<option value="${_auEsc(c)}"></option>`).join('');
+    }
+    // Guarda (o quita) el cargo en permissions.
+    function _auConCargo(perms, cargo) {
+        const out = { ...(perms || {}) };
+        const c = _auCargoLimpio(cargo);
+        if (c) out.cargo = c; else delete out.cargo;
         return out;
     }
 
@@ -36252,7 +36488,8 @@ async function _conciSaveBulkEdits() {
         { key: 'colaboradores',        label: 'Colaboradores',           icon: 'id-badge',          group: 'Personal' },
         { key: 'coord-auditoria',      label: 'Coord. Auditoría',        icon: 'clipboard-check',   group: 'Personal' },
         { key: 'muebles-bienes',       label: 'Muebles y Bienes',        icon: 'boxes-stacked',     group: 'Personal' },
-        { key: 'agenda',               label: 'Agenda de Comités',       icon: 'calendar-check',    group: 'Personal' },
+        { key: 'agenda',               label: 'Agenda de Comités',       icon: 'calendar-check',    group: 'Dirección' },
+        { key: 'seguimiento',          label: 'Seguimiento',             icon: 'list-check',        group: 'Dirección' },
         { key: 'biblioteca',           label: 'Biblioteca',              icon: 'book',              group: 'Personal' },
         { key: 'historia',             label: 'Historia',                icon: 'history',           group: 'Personal' },
         { key: 'miscelanea',           label: 'Miscelánea',             icon: 'toolbox',           group: 'Personal' },
@@ -36271,7 +36508,19 @@ async function _conciSaveBulkEdits() {
             desc: 'Coord. Auditoría · GPyC · Archivo',
             icon: 'sitemap',
             color: '#1e40af',
-            sections: ['colaboradores', 'coord-auditoria', 'muebles-bienes', 'agenda']
+            sections: ['colaboradores', 'coord-auditoria', 'muebles-bienes']
+        },
+        {
+            // Dirección (en el menú: Operación → Dirección, abajo de GPyC).
+            key: 'DIR',
+            label: 'Dirección',
+            short: 'Dirección',
+            desc: 'Agenda de Comités · Seguimiento',
+            icon: 'user-tie',
+            color: '#0f766e',
+            sections: ['agenda', 'seguimiento'],
+            // Seguimiento además tiene su propia lista (qué tareas ve cada quien).
+            nota: 'Seguimiento: además da de alta a la persona en Seguimiento → Acceso; ahí se elige su rol y qué tareas ve.'
         },
         {
             key: 'UTIL',
@@ -36369,6 +36618,7 @@ async function _conciSaveBulkEdits() {
     window.auRenderRows = function () {
         const container = document.getElementById('au-tbody');
         if (!container) return;
+        _auCargosLista();
         const q = (document.getElementById('au-search')?.value || '').toLowerCase();
         const accessFilter = document.getElementById('au-access-filter')?.value || 'all';
         let rows = _auFilter === 'baja'   ? _auRows.filter(u => u.permissions?.estado === 'INACTIVO') :
@@ -36445,6 +36695,7 @@ async function _conciSaveBulkEdits() {
                                 ${onlineBadge}
                                 ${isInactivo ? '<span class="badge bg-danger">BAJA</span>' : ''}
                             </div>
+                            ${perms.cargo ? `<div class="au2-cargo-linea"><i class="fas fa-id-badge"></i>${_auEsc(perms.cargo)}</div>` : ''}
                             <div class="text-muted small">${_auComoEntra(u)
                                 ? `Entra como <code class="au2-entra">${_auEsc(_auComoEntra(u))}</code>`
                                 : '—'}</div>
@@ -36468,8 +36719,8 @@ async function _conciSaveBulkEdits() {
                             </select>
                             <!-- Área -->
                             <button class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" style="font-size:.75rem"
-                                onclick="auToggleAreaEdit('${u.user_id}','${shortId}')" title="Editar área">
-                                <i class="fas fa-sitemap me-1"></i>Área
+                                onclick="auToggleAreaEdit('${u.user_id}','${shortId}')" title="Editar área y cargo">
+                                <i class="fas fa-sitemap me-1"></i>Área y cargo
                             </button>
                             <!-- Vistas -->
                             <button class="btn btn-sm btn-outline-info rounded-pill px-2 py-0" style="font-size:.75rem"
@@ -36484,7 +36735,7 @@ async function _conciSaveBulkEdits() {
                             }
                             <!-- Restablecer contraseña -->
                             <button class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" style="font-size:.75rem"
-                                onclick="auResetPassword('${u.user_id}','${safeEmail}')" title="Restablecer contraseña">
+                                onclick="auResetPassword('${u.user_id}','${safeEmail}',${_auEsc(JSON.stringify(displayName))})" title="Restablecer contraseña">
                                 <i class="fas fa-key me-1"></i>Contraseña
                             </button>
                             <!-- Eliminar -->
@@ -36557,6 +36808,7 @@ async function _conciSaveBulkEdits() {
                             <span class="badge rounded-pill" style="background:${sd.color}26;color:${sd.color};font-weight:600;font-size:.62rem">${sd.sections.length} mód.</span>
                             ${auGroupLevelSelect('auv-grplvl-'+shortId, sd.key, grpCommonLevel, `auSetGroupLevel('${shortId}','${sd.key}',this.value)`)}
                         </div>
+                        ${sd.nota ? `<div class="px-2 pt-2 small text-muted" style="font-size:.7rem"><i class="fas fa-circle-info me-1" style="color:${sd.color}"></i>${_auEsc(sd.nota)}</div>` : ''}
                         <div class="row g-1 px-2 py-2 m-0">
                             ${sd.sections.map(sec => {
                                 const ck = checkedSet.has(sec);
@@ -36813,14 +37065,24 @@ async function _conciSaveBulkEdits() {
         const campo = (k, ph) => `<div class="au2-area-campo"><select id="${px}-${k}" class="form-select form-select-sm" aria-label="${ph}"
                 onchange="auAreaCambio('${px}','${k}')"></select></div>`;
         panel.innerHTML = `<div class="au2-area-inline">
-            <div class="au2-area-inline-t"><i class="fas fa-sitemap"></i>¿Dónde trabaja?</div>
+            <div class="au2-area-inline-t"><i class="fas fa-sitemap"></i>¿Dónde trabaja y qué cargo tiene?</div>
             <div class="au2-area-grid">${campo('dir', 'Dirección')}${campo('sub', 'Subdirección')}${campo('ger', 'Gerencia')}${campo('coord', 'Coordinación')}</div>
+            <div class="au2-cargo">
+                <label class="au2-lbl" for="${px}-cargo"><i class="fas fa-id-badge me-1"></i>Cargo</label>
+                <input type="text" class="form-control form-control-sm" id="${px}-cargo" maxlength="${AU_CARGO_MAX}" list="au-cargos-lista"
+                    autocomplete="off" placeholder="Ej. Gerente de Planeación y Control" value="${_auEsc(u?.permissions?.cargo || '')}"
+                    oninput="auCargoEscrito('${px}')">
+                <div class="au2-cargo-sug" id="${px}-cargo-sug"></div>
+                <div class="au2-hint"><i class="fas fa-circle-info"></i>Así aparece en Seguimiento al asignarle tareas.</div>
+            </div>
             <div class="d-flex gap-2 justify-content-end mt-2">
                 <button class="au2-btn" onclick="auToggleAreaEdit('${userId}','${shortId}')">Cancelar</button>
-                <button class="au2-btn is-pri" onclick="auSaveArea('${userId}','${shortId}')"><i class="fas fa-save"></i>Guardar área</button>
+                <button class="au2-btn is-pri" onclick="auSaveArea('${userId}','${shortId}')"><i class="fas fa-save"></i>Guardar</button>
             </div>
         </div>`;
+        _auCargosLista();
         _auAreaPintar(px, _auAreaValores(u?.permissions));
+        _auCargoPintarSug(px);
     };
 
     window.auSaveArea = async function (userId, shortId) {
@@ -36831,7 +37093,8 @@ async function _conciSaveBulkEdits() {
             const { data: ur } = await window.supabaseClient
                 .from('user_roles').select('permissions').eq('user_id', userId).single();
             // ids de «areas», ruta del catálogo y la clave (la Agenda lee permissions.area).
-            const perms = _auAreaPermisos(ur?.permissions, area);
+            const cargo = _auCargoLimpio(document.getElementById(`au-area-${shortId}-cargo`)?.value);
+            const perms = _auConCargo(_auAreaPermisos(ur?.permissions, area), cargo);
             const areaClave = perms.area || null;
             const { data: res, error } = await window.supabaseClient
                 .rpc('admin_update_user_permissions', { p_user_id: userId, p_permissions: perms });
@@ -36842,7 +37105,9 @@ async function _conciSaveBulkEdits() {
             if (u) u.permissions = perms;
             const panel = document.getElementById(`au-panel-${shortId}`);
             if (panel) { panel.style.display = 'none'; panel.dataset.mode = ''; }
-            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Área asignada${area.dirId ? `: <strong>${_auEsc(area.nombre)}</strong>` : ''}.</span>`;
+            window.dispatchEvent(new CustomEvent('aifa:cargos-cambiaron'));
+            const partes = [area.dirId ? `<strong>${_auEsc(area.nombre)}</strong>` : '', cargo ? `cargo <strong>${_auEsc(cargo)}</strong>` : ''].filter(Boolean);
+            if (st) st.innerHTML = `<span class="text-success"><i class="fas fa-check-circle me-1"></i>Guardado${partes.length ? ': ' + partes.join(' · ') : ''}.</span>`;
             auRenderRows();
         } catch (e) {
             if (st) st.textContent = '❌ ' + e.message;
@@ -37051,6 +37316,7 @@ async function _conciSaveBulkEdits() {
                         </label>
                         ${auGroupLevelSelect('au-reg-grplvl', sd.key, '', `auRegSetGroupLevel('${sd.key}',this.value)`)}
                     </div>
+                    ${sd.nota ? `<div class="px-2 pt-2 small text-muted" style="font-size:.7rem"><i class="fas fa-circle-info me-1" style="color:${sd.color}"></i>${_auEsc(sd.nota)}</div>` : ''}
                     <div class="row g-1 px-2 py-2 m-0">
                         ${sd.sections.map(sec => `<div class="col-12 col-md-6">
                             <div class="au2-mod">
@@ -37112,7 +37378,95 @@ async function _conciSaveBulkEdits() {
         if (!AU_ROLES_TOTALES.includes(rol) && modo === 'all' && !document.getElementById('au-reg-full-ok')?.checked) faltan.push('confirmar el acceso a todos los módulos');
         return { rol, modo, marcados, todos, total, area, faltan, nombre: val('au-reg-fullname'), usuario: val('au-reg-username') };
     }
+    /* ── Agenda de Comités: ¿por qué área agenda? ─────────────────────
+       Al marcar el módulo de la Agenda se elige aquí mismo su área (o
+       áreas); se guarda en agenda_responsables al crear el usuario. Así no
+       queda con la Agenda «de sólo consulta» por olvidar el segundo paso. */
+    const _auAgendaSel = new Set();
+    function _auAgendaAreas() {
+        try { if (typeof AG_AREA !== 'undefined' && AG_AREA) return Object.keys(AG_AREA).map(k => [k, AG_AREA[k].name]); } catch (_) {}
+        return [['DG', 'Dirección General'], ['DO', 'Dirección de Operación'], ['DPE', 'Planeación Estratégica'], ['DCS', 'Comercial y Servicios'],
+            ['DA', 'Administración'], ['DJ', 'Dirección Jurídica'], ['GSO', 'Gerencia Seg. Operacional'], ['GC', 'Gerencia de Calidad'], ['UT', 'Unidad de Transparencia']];
+    }
+    function _auAgendaVisible() {
+        const rol = document.getElementById('au-reg-role')?.value || 'lector';
+        if (AU_ROLES_TOTALES.includes(rol)) return false;
+        const modo = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
+        return modo !== 'manual' || Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="agenda"]:checked'));
+    }
+    window._auAgendaToggle = function (k) {
+        if (_auAgendaSel.has(k)) _auAgendaSel.delete(k); else _auAgendaSel.add(k);
+        _auAgendaPintar();
+    };
+    function _auAgendaPintar() {
+        const box = document.getElementById('au-reg-agenda');
+        if (!box) return;
+        const ver = _auAgendaVisible();
+        box.hidden = !ver;
+        if (!ver) return;
+        box.innerHTML = `<div class="au2-agenda-tit"><i class="fas fa-calendar-check"></i><b>Agenda de Comités:</b> ¿agenda los comités de algún área?
+            <span class="small text-muted">Si no eliges ninguna, sólo la consulta.</span></div>
+            <div class="au2-agenda-areas">${_auAgendaAreas().map(([k, n]) => `<button type="button" class="au2-agenda-area${_auAgendaSel.has(k) ? ' is-on' : ''}"
+                aria-pressed="${_auAgendaSel.has(k)}" title="${_auEsc(n)}" onclick="_auAgendaToggle('${k}')">${_auEsc(k)}</button>`).join('')}</div>
+            ${_auAgendaSel.size ? `<div class="small mt-1">Agendará, reagendará y cancelará lo de <b>${[..._auAgendaSel].map(_auEsc).join(', ')}</b>; verá la agenda de todas las áreas.</div>` : ''}`;
+    }
+
+    /* ── Seguimiento: su rol, su área y si valida ──────────────────────
+       Lo que cada quien ve adentro lo decide Seguimiento → Acceso. Al marcar
+       el módulo se elige aquí mismo y se guarda al crear el usuario. Sólo un
+       administrador de Seguimiento puede dar ese acceso (la base lo exige):
+       a los demás se les dice a quién pedírselo. */
+    let _auSegAdmin = null;       // null = no se ha preguntado
+    const _auSeg = { dar: true, rol: 'editor', area: '', valida: false, tocado: false };
+    function _auSegVisible() {
+        const rol = document.getElementById('au-reg-role')?.value || 'lector';
+        const modo = document.querySelector('input[name="au-reg-vmode"]:checked')?.value || 'manual';
+        return AU_ROLES_TOTALES.includes(rol) || modo !== 'manual'
+            || Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="seguimiento"]:checked'));
+    }
+    function _auSegOpcionesArea() {
+        const C = window.SeguimientoCore;
+        const subs = (C && Array.isArray(C.SUBDIRECCIONES)) ? C.SUBDIRECCIONES : [];
+        const op = (v, t) => `<option value="${_auEsc(v)}"${v === _auSeg.area ? ' selected' : ''}>${_auEsc(t)}</option>`;
+        return op('', 'Toda la Dirección') + subs.map(sd => `<optgroup label="${_auEsc(sd.nombre)}">${op(sd.clave + '|', (sd.corto || sd.nombre) + ' · toda la subdirección')}${(sd.gerencias || []).map(g => op(sd.clave + '|' + g, g)).join('')}</optgroup>`).join('');
+    }
+    window._auSegCambio = function (campo, valor) {
+        _auSeg[campo] = valor;
+        _auSeg.tocado = true;
+        if (campo === 'rol' && valor !== 'editor') _auSeg.valida = false;
+        _auSegPintar();
+    };
+    async function _auSegPintar() {
+        const box = document.getElementById('au-reg-seg');
+        if (!box) return;
+        const ver = _auSegVisible();
+        box.hidden = !ver;
+        if (!ver) return;
+        // Con todos los módulos (o administrador) no se da Seguimiento por omisión: es de la Dirección.
+        const manual = Boolean(document.querySelector('#au-reg-views-grid .au-reg-sec[value="seguimiento"]:checked'));
+        if (!_auSeg.tocado) _auSeg.dar = manual;
+        if (_auSegAdmin === null) {
+            _auSegAdmin = false;
+            try { const { data } = await window.supabaseClient.rpc('seguimiento_mi_rol'); _auSegAdmin = data === 'admin'; } catch (_) { _auSegAdmin = false; }
+        }
+        if (!_auSegAdmin) {
+            box.innerHTML = `<div class="au2-agenda-tit"><i class="fas fa-list-check"></i><b>Seguimiento:</b> lo que verá adentro lo da un <b>administrador de Seguimiento</b> en Seguimiento → Acceso.
+                <span class="small text-muted">Ahí le aparecerá como pendiente en cuanto lo crees.</span></div>`;
+            return;
+        }
+        box.innerHTML = `<label class="au2-agenda-tit" style="cursor:pointer"><input type="checkbox" ${_auSeg.dar ? 'checked' : ''} onchange="_auSegCambio('dar', this.checked)">
+                <i class="fas fa-list-check"></i><b>Darle acceso a Seguimiento</b> <span class="small text-muted">sin esto, entra y no ve tareas</span></label>
+            ${_auSeg.dar ? `<div class="au2-seg-campos">
+                <label>Rol<select class="form-select form-select-sm" onchange="_auSegCambio('rol', this.value)">
+                    ${[['editor', 'Editor · crea y edita'], ['lector', 'Lector · consulta y comenta'], ['admin', 'Admin · ve todo y administra el acceso']].map(([v, t]) => `<option value="${v}"${v === _auSeg.rol ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+                <label>Área que ve<select class="form-select form-select-sm" onchange="_auSegCambio('area', this.value)"${_auSeg.rol === 'admin' ? ' disabled' : ''}>${_auSegOpcionesArea()}</select></label>
+                <label class="au2-seg-valida"><input type="checkbox" ${_auSeg.valida ? 'checked' : ''}${_auSeg.rol === 'editor' ? '' : ' disabled'} onchange="_auSegCambio('valida', this.checked)"> Valida las tareas entregadas de su área</label>
+            </div>` : ''}`;
+    }
+
     window.auRegResumen = function () {
+        _auAgendaPintar();
+        _auSegPintar();
         const box = document.getElementById('au-reg-resumen');
         const e = _auRegEstado();
         const conteo = document.getElementById('au-reg-conteo');
@@ -37136,7 +37490,9 @@ async function _conciSaveBulkEdits() {
     };
 
     window.auRegLimpiar = function () {
-        ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        _auAgendaSel.clear();
+        Object.assign(_auSeg, { dar: true, rol: 'editor', area: '', valida: false, tocado: false });
+        ['au-reg-username', 'au-reg-password', 'au-reg-fullname', 'au-reg-email', 'au-reg-cargo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         window.auRegUsuarioTocado = false;
         auRegMostrarLogin();
         const pw = document.getElementById('au-reg-password'); if (pw) pw.type = 'password';
@@ -37144,6 +37500,7 @@ async function _conciSaveBulkEdits() {
         const hint = document.getElementById('au-pwd-hint'); if (hint) { hint.classList.add('d-none'); hint.textContent = ''; }
         const forzar = document.getElementById('au-reg-forzar'); if (forzar) forzar.checked = true;
         _auAreaPintar('au-reg', { dir: '', sub: '', ger: '', coord: '' });
+        _auCargoPintarSug('au-reg');
         const manual = document.getElementById('au-reg-vmode-manual'); if (manual) manual.checked = true;
         auRegViewsSelectAll(false);
         document.querySelectorAll('#au-reg-views-grid .au-reg-lvl, #au-reg-views-grid .au-reg-grplvl').forEach(s => { s.value = ''; });
@@ -37264,11 +37621,16 @@ async function _conciSaveBulkEdits() {
 
     // ── Generar contraseña aleatoria ──────────────────────────────────────
     window.auGenPassword = function () {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!%&*';
-        const array = new Uint8Array(14);
-        crypto.getRandomValues(array);
-        let pwd = '';
-        for (let i = 0; i < 14; i++) pwd += chars[array[i] % chars.length];
+        // Temporal fácil de dictar y teclear (ver genTempPassword): mayúsculas y
+        // números que no se confunden, en grupos de 4. Ej.: Aifa-K7MX-RT4P-9HCW
+        let pwd = typeof window.aifaClaveTemporal === 'function' ? window.aifaClaveTemporal(3) : '';
+        if (!pwd) {
+            const chars = 'ACDEFHJKMNPQRTUVWXY34679';
+            const array = new Uint8Array(12);
+            crypto.getRandomValues(array);
+            pwd = 'Aifa-';
+            for (let i = 0; i < 12; i++) pwd += (i && i % 4 === 0 ? '-' : '') + chars[array[i] % chars.length];
+        }
         const el  = document.getElementById('au-reg-password');
         const eye = document.getElementById('au-pwd-eye');
         const hint = document.getElementById('au-pwd-hint');
@@ -37297,6 +37659,7 @@ async function _conciSaveBulkEdits() {
         const emailInput = document.getElementById('au-reg-email')?.value.trim() || '';
         const role       = document.getElementById('au-reg-role')?.value || 'lector';
         const areaSel    = _auAreaLeer('au-reg');
+        const cargoReg   = _auCargoLimpio(document.getElementById('au-reg-cargo')?.value);
         const dirId      = areaSel.dirId;
         const subdirId   = areaSel.subId;
         const esAdmin    = AU_ROLES_TOTALES.includes(role);
@@ -37328,6 +37691,7 @@ async function _conciSaveBulkEdits() {
         if (!fullName) { _falla('Escribe su <b>nombre completo</b>.'); document.getElementById('au-reg-fullname')?.focus(); return; }
         if (!username) { _falla('Falta el <b>usuario</b> con el que va a entrar.'); document.getElementById('au-reg-username')?.focus(); return; }
         if (password.length < 8) { _falla('La contraseña debe tener al menos <b>8 caracteres</b>. Usa <b>Generar</b> para una segura.'); document.getElementById('au-reg-password')?.focus(); return; }
+        if (password !== password.trim()) { _falla('La contraseña no debe empezar ni terminar con <b>espacio</b>: al entrar no se nota y falla.'); document.getElementById('au-reg-password')?.focus(); return; }
         const repetido = _auUsuarioExiste(username);
         if (repetido) { _falla(`Ya existe el usuario <b>${_auEsc(username)}</b>${repetido.permissions?.estado === 'INACTIVO' ? ' y está dado de baja: búscalo en la lista y <b>Reactívalo</b>' : ''}.`); return; }
         if (viewMode === 'manual' && selectedSecs.length === 0) { _falla('Marca <b>al menos un módulo</b> en el paso 4 (o usa un atajo).'); return; }
@@ -37398,7 +37762,7 @@ async function _conciSaveBulkEdits() {
                 .from('user_roles').select('permissions').eq('user_id', userId).maybeSingle();
             const extra = { app_access: appAccess };
             // Área: ids de «areas», ruta del catálogo y clave (la Agenda lee permissions.area).
-            const conArea = _auAreaPermisos({}, areaSel);
+            const conArea = _auConCargo(_auAreaPermisos({}, areaSel), cargoReg);
             // Al entrar por primera vez se le pide su propia contraseña.
             if (forzarCambio) extra.must_change_password = true;
             await window.supabaseClient.from('user_roles').update({
@@ -37407,24 +37771,56 @@ async function _conciSaveBulkEdits() {
             // El inicio de sesión lee OPERACIONES primero: copiar ahí área y aplicaciones.
             let avisoSync = '';
             try { await auSincronizarOperaciones(userId); } catch (se) { avisoSync = se.message; }
+            // Seguimiento: su rol, su área y si valida (sólo si quien lo crea administra Seguimiento).
+            let segTxt = '';
+            if (_auSegVisible() && _auSegAdmin && _auSeg.dar) {
+                const [sd, ...ger] = String(_auSeg.area || '').split('|');
+                const fila = { email: authEmail.toLowerCase(), nombre: fullName || username, rol: _auSeg.rol,
+                    agregado_por: sessionStorage.getItem('user_fullname') || sessionStorage.getItem('currentUser') || null };
+                if (_auSeg.rol !== 'admin' && sd) { fila.subdireccion = sd; fila.gerencia = ger.join('|').trim() || null; }
+                if (_auSeg.rol === 'editor' && _auSeg.valida) fila.puede_validar = true;
+                let { error: se2 } = await window.supabaseClient.from('seguimiento_acceso').insert(fila);
+                if (se2 && /column|PGRST204|42703/i.test((se2.message || '') + se2.code)) {
+                    delete fila.subdireccion; delete fila.gerencia; delete fila.puede_validar;
+                    ({ error: se2 } = await window.supabaseClient.from('seguimiento_acceso').insert(fila));
+                }
+                if (se2) avisoSync = (avisoSync ? avisoSync + ' · ' : '') + 'No se le dio acceso a Seguimiento (dáselo en Seguimiento → Acceso): ' + se2.message;
+                else segTxt = ' · Seguimiento como ' + _auSeg.rol;
+            }
+            // Agenda de Comités: las áreas que agenda.
+            const agendaAreas = _auAgendaVisible() ? [..._auAgendaSel] : [];
+            if (agendaAreas.length) {
+                const { error: ae } = await window.supabaseClient.from('agenda_responsables')
+                    .insert(agendaAreas.map(area => ({ user_id: userId, area })));
+                if (ae) avisoSync = (avisoSync ? avisoSync + ' · ' : '') + 'No se guardó su área en la Agenda (asígnala en Agenda → Responsables): ' + ae.message;
+            }
 
             const modsTxt = esAdmin || viewMode !== 'manual' ? 'todos los módulos'
                 : `${selectedSecs.length} ${selectedSecs.length === 1 ? 'módulo' : 'módulos'}`;
-            window._auUltimasCred = { nombre: fullName, usuario: username, password };
+            if (cargoReg) window.dispatchEvent(new CustomEvent('aifa:cargos-cambiaron'));
+            window._auUltimasCred = {
+                nombre: fullName, usuario: username, password,
+                rol: AU_ROLE_LABELS[role] || role, cargo: cargoReg,
+                modulos: esAdmin || viewMode !== 'manual' ? 'todos' : selectedSecs.map(auSectionLabel),
+                area: areaSel.nombre || '', correo: emailInput, forzarCambio, motivo: 'alta'
+            };
             if (msgEl) msgEl.innerHTML = `<div class="au2-listo" id="au-reg-listo">
                 <span class="au2-listo-ico"><i class="fas fa-check"></i></span>
                 <div class="flex-grow-1">
                     <b>${_auEsc(fullName)} ya tiene acceso</b>
-                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}</div>
+                    <div class="small text-muted">${_auEsc(AU_ROLE_LABELS[role] || role)} · ${modsTxt}${agendaAreas.length ? ' · agenda los comités de ' + agendaAreas.map(_auEsc).join(', ') : ''}${_auEsc(segTxt)}</div>
                     <div class="au2-cred"><span>Usuario <code>${_auEsc(username)}</code></span><span>Contraseña <code>${_auEsc(password)}</code></span>
+                        <button type="button" class="au2-btn is-pri" onclick="auAbrirPase()"><i class="fas fa-id-card"></i>Ver y enviar su pase</button>
                         <button type="button" class="au2-btn" onclick="auCopiarCredenciales(this)"><i class="far fa-copy"></i>Copiar datos</button></div>
-                    <div class="small">Entrégaselos en persona o por correo institucional, no en grupos de chat.${forzarCambio ? ' Al entrar se le pedirá crear su propia contraseña.' : ''}</div>
+                    <div class="small">Mándale su pase directo a la persona (WhatsApp, correo, Teams…), no a grupos.${forzarCambio ? ' Al entrar se le pedirá crear su propia contraseña.' : ''}</div>
                     ${avisoSync ? `<div class="small text-danger mt-1"><i class="fas fa-triangle-exclamation me-1"></i>${_auEsc(avisoSync)}</div>` : ''}
                 </div>
                 <button type="button" class="au2-btn" onclick="document.getElementById('au-reg-msg').innerHTML='';document.getElementById('au-reg-fullname')?.focus()"><i class="fas fa-user-plus"></i>Dar de alta a otro</button>
             </div>`;
             auRegLimpiar();
             setTimeout(() => adminUsersLoad(), 900);
+            // El pase de acceso se abre solo, listo para enviarlo.
+            window.auAbrirPase();
         } catch (e) {
             const yaExiste = /already registered|already been registered|ya existe/i.test(e.message || '');
             if (msgEl) msgEl.innerHTML = `<div class="au2-alerta is-danger"><i class="fas fa-circle-xmark"></i><div>${yaExiste
@@ -37433,6 +37829,14 @@ async function _conciSaveBulkEdits() {
         } finally {
             if (btnCrear) btnCrear.disabled = false;
         }
+    };
+
+    // Pase de acceso (js/tarjeta-acceso.js) con los datos del último usuario creado.
+    window.auAbrirPase = function () {
+        const c = window._auUltimasCred;
+        if (!c || !window.TarjetaAcceso || typeof window.TarjetaAcceso.abrir !== 'function') return false;
+        window.TarjetaAcceso.abrir(c);
+        return true;
     };
 
     window.auCopiarCredenciales = async function (btn) {

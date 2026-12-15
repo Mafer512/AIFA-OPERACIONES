@@ -61,7 +61,10 @@
                 // medirla para que el mapa quede justo debajo.
                 document.body.classList.add('mapa-abierto');
                 var agBar = document.getElementById('ag-today-bar');
-                var topPx = agBar ? (agBar.getBoundingClientRect().bottom) : 160;
+                // En computadora la barra se disuelve en el panel del inicio (display: contents)
+                // y no tiene medidas propias: se mide el panel.
+                var caja = agBar && !agBar.getBoundingClientRect().height && agBar.closest('.ag-inicio') ? agBar.closest('.ag-inicio') : agBar;
+                var topPx = caja ? (caja.getBoundingClientRect().bottom) : 160;
                 section.style.top = topPx + 'px';
 
                 _mapaActiveSectionEl  = document.querySelector('.content-section.active');
@@ -80,6 +83,9 @@
                     _mapaAddedNavdeckActive = true;
                     _mapaLog('navdeck-active enabled for map view');
                 }
+                // Con el módulo abierto el encabezado se compacta y del panel sólo queda
+                // Comités: se vuelve a medir para que no quede un hueco arriba del mapa.
+                if (caja) section.style.top = caja.getBoundingClientRect().bottom + 'px';
             }
         } catch (e) {
             _mapaErr('toggle threw', e);

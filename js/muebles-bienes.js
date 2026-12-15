@@ -389,7 +389,7 @@
         if(!job){
             job=(async()=>{
                 if(!window.pdfjsLib?.getDocument)throw new Error('PDF.js no está disponible.');
-                const url=await signedUrl(doc),pdf=await window.pdfjsLib.getDocument({url}).promise;
+                const url=await signedUrl(doc),pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise;
                 try{
                     if(!pdf?.numPages)throw new Error('El PDF no contiene páginas legibles.');
                     const page=await pdf.getPage(1),base=page.getViewport({scale:1}),visual=thumbnailVisuals(bienId).find(el=>el.dataset.mbThumbnailDoc===doc.id),quality=Math.min(2,Math.max(1.5,window.devicePixelRatio||1)),targetWidth=Math.max(1,Math.round((visual?.clientWidth||560)*quality)),targetHeight=Math.max(1,Math.round((visual?.clientHeight||112)*quality)),cropLeft=base.width*THUMBNAIL_CROP.left,cropTop=base.height*THUMBNAIL_CROP.top,cropWidth=base.width*THUMBNAIL_CROP.width,cropHeight=base.height*THUMBNAIL_CROP.height,scale=Math.max(.1,Math.max(targetWidth/cropWidth,targetHeight/cropHeight)),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),context=canvas.getContext('2d'),offsetX=(targetWidth-cropWidth*scale)/2-cropLeft*scale,offsetY=(targetHeight-cropHeight*scale)/2-cropTop*scale;
@@ -552,7 +552,7 @@
         if(!window.pdfjsLib?.getDocument)throw new Error('No se puede validar el contenido del PDF porque PDF.js no está disponible.');
         let task=null,pdf=null;
         try{
-            task=window.pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true});
+            task=window.pdfjsLib.getDocument({ isEvalSupported: false, data:new Uint8Array(await file.arrayBuffer()),stopAtErrors:true});
             pdf=await task.promise;
             if(!pdf?.numPages)throw new Error('El documento no contiene páginas.');
             const page=await pdf.getPage(1),viewport=page?.getViewport?.({scale:1});
@@ -567,7 +567,7 @@
     }
     async function validateSelectedFile(input) { const file=input?.files?.[0],err=$('mb-doc-error'); if(!file){err?.classList.add('d-none');return false;} try{validateFile(file);await validateReadablePdf(file);err?.classList.add('d-none');$('mb-upload-label').textContent=`PDF listo: ${file.name}`;return true;}catch(e){if(input)input.value='';if(err){err.textContent=e.message;err.classList.remove('d-none');}return false;} }
     function resolveDuplicate(choice, close=true) { const resolver=state.duplicateResolver; if(!resolver)return;state.duplicateResolver=null;if(close)bootstrap.Modal.getInstance($('mb-duplicate-modal'))?.hide();resolver(choice); }
-    function duplicateDecision(duplicate, exactHash){ $('mb-duplicate-info').innerHTML=`<b>${esc(duplicate.nombre_original||'Documento')}</b><br>${Math.round((duplicate.tamano_bytes||0)/1024)} KB${exactHash?' · coincidencia exacta por contenido':' · coincidencia por nombre y tamano'}`;return new Promise(resolve=>{state.duplicateResolver=resolve;bootstrap.Modal.getOrCreateInstance($('mb-duplicate-modal')).show();}); }
+    function duplicateDecision(duplicate, exactHash){ $('mb-duplicate-info').innerHTML=`<b>${esc(duplicate.nombre_original||'Documento')}</b><br>${Math.round((duplicate.tamano_bytes||0)/1024)} KB${exactHash?' · coincidencia exacta por contenido<br>Se ligará el archivo que ya está guardado; no se sube otra copia.':' · coincidencia por nombre y tamano'}`;const versionButton=$('mb-duplicate-version');if(versionButton)versionButton.textContent=exactHash?'Ligar a este bien':'Guardar como nueva versión';return new Promise(resolve=>{state.duplicateResolver=resolve;bootstrap.Modal.getOrCreateInstance($('mb-duplicate-modal')).show();}); }
     function setQuickCardState(bienId,status='idle'){
         clearTimeout(state.quickTimers.get(bienId));state.quickTimers.delete(bienId);
         if(status==='success')state.quickSuccess.add(bienId);else state.quickSuccess.delete(bienId);
@@ -665,11 +665,11 @@
             const url=await signedUrl(doc),created=doc.created_at?new Date(doc.created_at).toLocaleString('es-MX'):'Sin fecha',openAction=`mueblesBienesModule.openViewer(event,'${doc.id}','${bienId}')`;
             let preview='<div class="mb-preview-frame d-flex align-items-center justify-content-center"><span class="spinner-border text-primary"></span></div>';
             if(window.pdfjsLib){
-                const pdf=await window.pdfjsLib.getDocument({url}).promise,page=await pdf.getPage(1),base=page.getViewport({scale:1}),scale=Math.min(1.4,400/base.width),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+                const pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise,page=await pdf.getPage(1),base=page.getViewport({scale:1}),scale=Math.min(1.4,400/base.width),viewport=page.getViewport({scale}),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
                 canvas.width=viewport.width;canvas.height=viewport.height;await page.render({canvasContext:ctx,viewport}).promise;
                 preview=`<button type="button" class="mb-preview-frame mb-preview-open mb-doc-clickable text-center overflow-hidden border-0 p-0 w-100" aria-label="Abrir ${esc(doc.nombre_original)}" onclick="${openAction}"><img class="h-100 mw-100" alt="Primera página de ${esc(doc.nombre_original)}" src="${canvas.toDataURL('image/jpeg',.82)}"></button>`;
             }else{
-                preview=`<button type="button" class="mb-preview-frame mb-preview-open mb-doc-clickable border-0 p-0 w-100" aria-label="Abrir ${esc(doc.nombre_original)}" onclick="${openAction}"><iframe class="w-100 h-100 border-0" loading="lazy" src="${esc(url)}#page=1&zoom=page-width&toolbar=0" title="Primera página de ${esc(doc.nombre_original)}"></iframe></button>`;
+                preview=`<button type="button" class="mb-preview-frame mb-preview-open mb-doc-clickable border-0 p-0 w-100" aria-label="Abrir ${esc(doc.nombre_original)}" onclick="${openAction}"><iframe class="w-100 h-100 border-0" loading="lazy" ${window.AifaPdf?AifaPdf.atributos(url+'#page=1&zoom=page-width&toolbar=0',true):`src="${esc(url)}#page=1&zoom=page-width&toolbar=0"`} title="Primera página de ${esc(doc.nombre_original)}"></iframe></button>`;
             }
             if(state.previewBienId!==bienId||state.previewIndex!==index)return;
             $('mb-preview-body').innerHTML=`${preview}<h6 class="mt-3 mb-1 text-break"><button type="button" class="mb-doc-name mb-doc-clickable text-break" onclick="${openAction}">${esc(doc.nombre_original)}</button></h6><div class="small text-muted"><b>${esc(doc.tipo_documento||'Documento')}</b> · ${esc(created)}</div><div class="small text-muted mb-3">Cargado por: ${esc(doc.uploader_email||doc.created_by||'Sin información')}</div><div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-sm btn-primary mb-doc-clickable" onclick="${openAction}"><i class="fas fa-eye me-1"></i>Ver PDF completo</button><button type="button" class="btn btn-sm btn-outline-primary mb-doc-clickable" onclick="mueblesBienesModule.openPDF(event,'${doc.id}','${bienId}')"><i class="fas fa-external-link-alt me-1"></i>Otra pestaña</button></div>`;
@@ -681,7 +681,7 @@
     function closePreview(){cancelPreviewClose();state.previewRequest++;$('mb-doc-preview')?.classList.add('d-none');const frame=$('mb-preview-body')?.querySelector('iframe');if(frame)frame.src='about:blank';state.previewBienId=null;}
     async function loadViewerPdf(url){
         if(!window.pdfjsLib?.getDocument)throw new Error('El visor PDF no está disponible en este momento.');
-        const pdf=await window.pdfjsLib.getDocument({url}).promise;
+        const pdf=await window.pdfjsLib.getDocument({ isEvalSupported: false, url}).promise;
         if(!pdf?.numPages){try{await pdf?.destroy?.();}catch(error){reportPdfCleanup('el PDF ilegible',error);}throw new Error('El archivo no contiene páginas PDF legibles.');}
         return pdf;
     }
@@ -905,7 +905,7 @@
     }
     async function uploadDocumentSafe(options={}) {
         const quick=options.quick===true,bienId=options.bienId||state.editingId,input=quick?$('mb-quick-doc-file'):$('mb-doc-file'),file=options.file||input?.files?.[0],type=(options.type||$('mb-doc-type')?.value||'Documento').trim(),err=$('mb-doc-error'),bien=state.all.find(r=>r.id===bienId),replaceId=quick?null:state.replacingDocId;
-        let sb=null,uploadedPath=null,created=null,linked=false,committed=false,succeeded=false,visualStarted=false;
+        let sb=null,uploadedPath=null,created=null,linked=false,reused=false,committed=false,succeeded=false,visualStarted=false;
         try {
             if(!canEdit())throw new Error('No tienes permiso de edición para cargar documentos.');
             if(state.uploading)throw new Error('Ya hay una carga en curso.');
@@ -922,13 +922,26 @@
             const currentDocs=state.docs.get(bienId)||[];
             const selectedPrevious=currentDocs.find(d=>d.id===replaceId);
             const previous=choice==='replace'?(selectedPrevious||currentDocs.find(d=>d.tipo_documento===type)||null):null;
-            const storagePath=`${bienId}/${crypto.randomUUID()}-${safePath(file.name)}`;const up=await sb.storage.from(BUCKET).upload(storagePath,file,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploadedPath=storagePath;
-            setUploadState(true,`Verificando ${file.name} en el almacenamiento…`);await verifyStoredPdf(sb,storagePath,{name:file.name,size:file.size,hash});
-            const userResult=await sb.auth.getUser();if(userResult.error)throw userResult.error;const user=userResult.data?.user,version=Math.max(0,...currentDocs.filter(d=>d.tipo_documento===type).map(d=>Number(d.version)||1))+1;
-            const createdResult=await sb.from('muebles_bienes_documentos_archivos').insert({tipo_documento:type,nombre_original:file.name,storage_path:storagePath,mime_type:'application/pdf',tamano_bytes:file.size,sha256:hash,version,uploader_email:user?.email||null}).select().single();
-            if(createdResult.error)throw createdResult.error;created=createdResult.data;
+            // Mismo contenido (SHA-256) ya guardado: se liga ese archivo en vez de
+            // subir otra copia. Un resguardo que ampara varios bienes vive una sola
+            // vez en Storage; removeDocumentLink ya cuenta referencias antes de borrar.
+            const sameFile=exact.data?.[0]&&exact.data[0].sha256===hash?exact.data[0]:null;
+            const userResult=await sb.auth.getUser();if(userResult.error)throw userResult.error;const user=userResult.data?.user;
+            let version;
+            if(sameFile){
+                const already=await sb.from('muebles_bienes_documentos').select('bien_id',{count:'exact',head:true}).eq('bien_id',bienId).eq('documento_id',sameFile.id);if(already.error)throw already.error;
+                if((already.count||0)>0){setUploadState(false);if(!quick){bootstrap.Modal.getInstance($('mb-doc-modal'))?.hide();}toast(`Ese PDF ya está ligado a ${referenciaBien(bien)}; no se subió otra copia.`,'info');return;}
+                setUploadState(true,`Ligando ${file.name} (ya guardado) a ${bien.familia}…`);
+                created=sameFile;reused=true;version=Number(sameFile.version)||1;
+            }else{
+                const storagePath=`${bienId}/${crypto.randomUUID()}-${safePath(file.name)}`;const up=await sb.storage.from(BUCKET).upload(storagePath,file,{contentType:'application/pdf',upsert:false});if(up.error)throw up.error;uploadedPath=storagePath;
+                setUploadState(true,`Verificando ${file.name} en el almacenamiento…`);await verifyStoredPdf(sb,storagePath,{name:file.name,size:file.size,hash});
+                version=Math.max(0,...currentDocs.filter(d=>d.tipo_documento===type).map(d=>Number(d.version)||1))+1;
+                const createdResult=await sb.from('muebles_bienes_documentos_archivos').insert({tipo_documento:type,nombre_original:file.name,storage_path:storagePath,mime_type:'application/pdf',tamano_bytes:file.size,sha256:hash,version,uploader_email:user?.email||null}).select().single();
+                if(createdResult.error)throw createdResult.error;created=createdResult.data;
+            }
             const link=await sb.from('muebles_bienes_documentos').insert({bien_id:bienId,documento_id:created.id});if(link.error)throw link.error;linked=true;
-            await insertDocumentHistory(sb,user,previous?'REEMPLAZAR_DOCUMENTO':'AGREGAR_DOCUMENTO',bienId,{bien:referenciaBien(bien),documento:file.name,archivo:file.name,tipo:type,version,anterior:previous?.nombre_original||null,nuevo:file.name});
+            await insertDocumentHistory(sb,user,previous?'REEMPLAZAR_DOCUMENTO':'AGREGAR_DOCUMENTO',bienId,{bien:referenciaBien(bien),documento:file.name,archivo:file.name,tipo:reused?(created.tipo_documento||type):type,version,anterior:previous?.nombre_original||null,nuevo:file.name,reutilizado:reused});
             committed=true;
 
             let previousRemoved=false,cleanupWarning=null;
@@ -950,7 +963,10 @@
         } catch(e) {
             let message=uploadErrorMessage(e);
             if(!committed&&sb){
-                try{await rollbackNewDocument(sb,created,uploadedPath,bienId,linked);}
+                try{
+                    if(reused){if(linked){const unlink=await sb.from('muebles_bienes_documentos').delete().eq('bien_id',bienId).eq('documento_id',created.id);if(unlink.error)throw unlink.error;}}
+                    else await rollbackNewDocument(sb,created,uploadedPath,bienId,linked);
+                }
                 catch(cleanupError){console.error('[muebles-bienes] recuperación de carga fallida',cleanupError);message+=` No se pudo limpiar por completo la carga nueva: ${cleanupError.message}`;}
             }
             setUploadState(false);

@@ -86,6 +86,9 @@ function fakeSupabase(db) {
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 const pdf = (nombre, tam) => {
     const f = new File(['%PDF-1.4 ' + nombre], nombre, { type: 'application/pdf' });
     if (tam) Object.defineProperty(f, 'size', { value: tam });
@@ -182,7 +185,7 @@ describe('en la página', () => {
         expect(cuerpo()).toBe(antes);                 // no se volvió a pintar todo el panel
         expect(cuerpo().scrollTop).toBe(640);
         const nueva = [...document.querySelectorAll('#seg-ck .seg-ck-item')].pop();
-        expect(nueva.querySelector('input[data-ck-accion="texto"]').value).toBe('Paso tres');
+        expect(nueva.querySelector('.seg-ck-r-txt').textContent).toBe('Paso tres');
         expect(nueva.classList.contains('is-nueva')).toBe(true);
         expect(document.activeElement.id).toBe('seg-ck-nuevo');   // listo para la siguiente
         expect(db.seguimiento_tareas.find(t => t.id === 't1').checklist.map(i => i.texto)).toEqual(['Paso uno', 'Paso dos', 'Paso tres']);

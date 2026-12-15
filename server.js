@@ -14,10 +14,12 @@ const {
   watermarkDocument,
   sanitizeDocumentName
 } = require('./lib/watermark-service');
+const { esPublico } = require('./lib/archivos-publicos');
 
 const fsp = fs.promises;
 
 const app = express();
+app.disable('x-powered-by');   // no anunciar con qué está hecho el servidor
 const PORT = process.env.PORT || 3000;
 const ROOT = path.join(__dirname);
 const DEV = process.env.NODE_ENV !== 'production';
@@ -410,19 +412,40 @@ app.use((req, res, next) => {
   if (!sendRenderedIndex(res)) return next();
 });
 
-// Serve all static files from the repository root
-app.use(express.static(ROOT, {
-  index: 'index.html',
+// Sólo se entregan los archivos de la página (lib/archivos-publicos.js). Antes se
+// servía la carpeta completa: código del servidor, pruebas, scripts y exportaciones.
+const estaticos = express.static(ROOT, {
+  index: false,
+  dotfiles: 'ignore',
+  redirect: false,
   etag: true,
   lastModified: true,
   maxAge: DEV ? 0 : '30d',
   immutable: !DEV,
   setHeaders(res, filePath) {
-    if (filePath.endsWith('.html')) {
+    // sw.js (el que muestra los avisos en el teléfono) no lleva ?v=: con 30 días de
+    // caché, la red del hosting entrega el viejo y los teléfonos no se actualizan.
+    // Igual la app de Android (descargas/): siempre se baja la última versión.
+    if (filePath.endsWith('.html') || path.basename(filePath) === 'sw.js' || /[\\/]descargas[\\/]/.test(filePath)) {
       res.setHeader('Cache-Control', 'no-cache');
     }
+    // Íconos de la app: la red del hosting los convierte a WebP y ya no coinciden con
+    // lo que declara el manifiesto (PNG), que es con lo que Android arma la app.
+    if (/[\\/]images[\\/]icons[\\/]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=86400, no-transform');
+    }
   }
-}));
+});
+app.get(['/calidad', '/calidad/'], (req, res) => res.redirect(302, '/calidad/index.html'));
+app.use((req, res, next) => (esPublico(req.path) ? estaticos(req, res, next) : next()));
+
+// Un archivo que no existe o no es público responde 404. Antes devolvía la página
+// completa (3.5 MB) con «200», como si fuera la imagen o el PDF que se pidió.
+app.use((req, res, next) => {
+  if (!/\.[a-z0-9]{1,12}$/i.test(req.path)) return next();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(404).type('text/plain').send('No encontrado');
+});
 
 // Fallback for SPA routes: use a generic middleware (avoids path-to-regexp issues on Express 5)
 app.use((req, res) => {

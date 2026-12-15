@@ -43,15 +43,15 @@
 
     // ── Paleta de colores por tipo de vehículo ────────────────
     const TYPE_COLOR = {
-        'Camioneta':      { bg: '#1a3a6e', text: '#ffffff', icon: 'fa-truck-pickup' },
-        'Camioneta Van':  { bg: '#0d6efd', text: '#ffffff', icon: 'fa-van-shuttle' },
-        'Automóvil':      { bg: '#198754', text: '#ffffff', icon: 'fa-car' },
-        'Motocicleta':    { bg: '#fd7e14', text: '#ffffff', icon: 'fa-motorcycle' },
-        'Camión':         { bg: '#6f42c1', text: '#ffffff', icon: 'fa-truck' },
-        'Autobús':        { bg: '#0a6640', text: '#ffffff', icon: 'fa-bus' },
-        'Ambulancia':     { bg: '#dc3545', text: '#ffffff', icon: 'fa-ambulance' },
-        'Montacargas':    { bg: '#e67e22', text: '#ffffff', icon: 'fa-forklift' },
-        'default':        { bg: '#495057', text: '#ffffff', icon: 'fa-car' }
+        'Camioneta':      { bg: '#12304f', text: '#ffffff', icon: 'fa-truck-pickup' },
+        'Camioneta Van':  { bg: '#1f5f99', text: '#ffffff', icon: 'fa-van-shuttle' },
+        'Automóvil':      { bg: '#0f766e', text: '#ffffff', icon: 'fa-car' },
+        'Motocicleta':    { bg: '#b9501a', text: '#ffffff', icon: 'fa-motorcycle' },
+        'Camión':         { bg: '#5d7086', text: '#ffffff', icon: 'fa-truck' },
+        'Autobús':        { bg: '#2b7a4b', text: '#ffffff', icon: 'fa-bus' },
+        'Ambulancia':     { bg: '#b91c1c', text: '#ffffff', icon: 'fa-truck-medical' },
+        'Montacargas':    { bg: '#a86f12', text: '#ffffff', icon: 'fa-dolly' },
+        'default':        { bg: '#475569', text: '#ffffff', icon: 'fa-car' }
     };
 
     const FUEL_BADGE = {
@@ -87,22 +87,39 @@
         return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
     }
 
+    /** Pastilla suave: «ok» verde, «ojo» ámbar, «mal» rojo, «nada» gris. */
+    function pill(tono, icon, txt, title) {
+        return `<span class="veh-pill is-${tono}"${title ? ` title="${escapeHtml(title)}"` : ''}>${icon ? `<i class="fas ${icon}"></i>` : ''}${txt}</span>`;
+    }
+
+    /** «Vencida hace 3 d», «Vence hoy», «Vence en 17 d». */
+    function plazoTxt(dias) {
+        if (dias < 0) return dias === -1 ? 'Venció ayer' : `Vencida hace ${-dias} d`;
+        if (dias === 0) return 'Vence hoy';
+        if (dias === 1) return 'Vence mañana';
+        return `Vence en ${dias} d`;
+    }
+
+    function proximoTxt(dias) {
+        if (dias < 0) return `Próximo: atrasado ${-dias} d`;
+        if (dias === 0) return 'Próximo: hoy';
+        if (dias === 1) return 'Próximo: mañana';
+        return `Próximo en ${dias} d`;
+    }
+
     function insuranceBadge(vigencia) {
         const days = daysUntil(vigencia);
-        if (days === null)  return '<span class="badge bg-secondary"><i class="fas fa-question me-1"></i>Sin datos</span>';
-        if (days < 0)       return '<span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i>Vencida</span>';
-        if (days <= 30)     return `<span class="badge bg-danger"><i class="fas fa-exclamation-triangle me-1"></i>Vence en ${days}d</span>`;
-        if (days <= 90)     return `<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Vence en ${days}d</span>`;
-        return `<span class="badge bg-success"><i class="fas fa-shield-alt me-1"></i>Vigente · ${formatDate(vigencia)}</span>`;
+        if (days === null)  return pill('nada', 'fa-circle-question', 'Sin datos', 'Sin vigencia de póliza capturada');
+        const t = `Vigencia: ${formatDate(vigencia)}`;
+        if (days < 0)       return pill('mal', 'fa-circle-xmark', plazoTxt(days), t);
+        if (days <= 30)     return pill('mal', 'fa-triangle-exclamation', plazoTxt(days), t);
+        if (days <= 90)     return pill('ojo', 'fa-clock', plazoTxt(days), t);
+        return pill('ok', 'fa-shield-halved', `Vigente · ${fechaCorta(vigencia)}`, t);
     }
 
     function statusBadge(estado) {
-        const map = {
-            'Activo':        'bg-success',
-            'Mantenimiento': 'bg-warning text-dark',
-            'Baja':          'bg-danger'
-        };
-        return `<span class="badge ${map[estado] || 'bg-secondary'}">${estado || '—'}</span>`;
+        const map = { 'Activo': 'ok', 'Mantenimiento': 'ojo', 'Baja': 'mal' };
+        return `<span class="veh-estado is-${map[estado] || 'nada'}">${escapeHtml(estado || '—')}</span>`;
     }
 
     // ── KPIs ──────────────────────────────────────────────────
@@ -120,6 +137,11 @@
         set('veh-kpi-activos',     activos);
         set('veh-kpi-mantenimiento', mant);
         set('veh-kpi-vigencia',    porVencer);
+        set('veh-kpi-verif',       data.filter(v => v.estado !== 'Baja').filter(v => {
+            const e = estadoVerificacion(principalDe(v.id, 'verificacion'));
+            return !e || e.vencida || e.porVencer;
+        }).length);
+        pintarVencimientos();
     }
 
     // ── Render: tarjeta de vehículo (grid) ───────────────────
@@ -214,20 +236,17 @@
     // ── Render: fila de tabla (list view) ────────────────────
     function rowHTML(v) {
         const fullName = [v.marca, v.submarca].filter(Boolean).join(' ');
+        const tc = TYPE_COLOR[v.tipo_vehiculo] || TYPE_COLOR['default'];
+        const fc = FUEL_BADGE[v.combustible] || FUEL_BADGE['default'];
         return `
-        <tr style="cursor:pointer;" onclick="window.vehiculosModule.openDetail('${v.id}')">
-          <td>
-            <span class="badge rounded-pill fw-bold px-2 py-1" style="background:#E8770A;color:#fff;font-size:.75rem;">
-              ${v.codigo_aifa}
-            </span>
+        <tr class="veh-fila" onclick="window.vehiculosModule.openDetail('${v.id}')">
+          <td class="veh-fija">
+            <div class="veh-v">
+              <span class="veh-v-ic" style="--t:${tc.bg}"><i class="fas ${tc.icon}"></i></span>
+              <div class="min-w-0"><b><span class="veh-cod">${escapeHtml(v.codigo_aifa)}</span>${escapeHtml(fullName)}</b><small>${escapeHtml(v.tipo_vehiculo || '')}${v.anio_modelo ? ' · ' + v.anio_modelo : ''}${v.combustible ? ` · <span class="veh-comb"><i class="fas ${fc.icon}"></i>${escapeHtml(v.combustible)}</span>` : ''}</small></div>
+            </div>
           </td>
-          <td>
-            <div class="fw-semibold">${fullName}</div>
-            <div class="text-muted small">${v.tipo_vehiculo}</div>
-          </td>
-          <td>${v.anio_modelo || '—'}</td>
-          <td><code class="small">${v.placas || '—'}</code></td>
-          <td>${v.combustible || '—'}</td>
+          <td>${v.placas ? `<span class="veh-placa">${escapeHtml(v.placas)}</span>` : '<span class="veh-nada">—</span>'}</td>
           <td>${statusBadge(v.estado)}</td>
           <td id="veh-cell-responsable_nombre-${v.id}" onclick="event.stopPropagation()">${editableCellHTML(v, 'responsable_nombre')}</td>
           <td id="veh-cell-numero_resguardo-${v.id}" onclick="event.stopPropagation()">${editableCellHTML(v, 'numero_resguardo')}</td>
@@ -235,11 +254,10 @@
           <td id="veh-cell-mant_realizado-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'mant_realizado')}</td>
           <td id="veh-cell-verificacion-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'verificacion')}</td>
           <td id="veh-cell-neumaticos-${v.id}" onclick="event.stopPropagation()">${docCellHTML(v, 'neumaticos')}</td>
-          <td>
-            <button class="btn btn-sm btn-outline-primary rounded-pill"
-                    onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')"
-                    title="Ver ficha">
-              <i class="fas fa-eye"></i>
+          <td class="text-end">
+            <button type="button" class="veh-ver" onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')"
+                    title="Ver ficha" aria-label="Ver la ficha de ${escapeHtml(v.codigo_aifa)}">
+              <i class="fas fa-chevron-right"></i>
             </button>
           </td>
         </tr>`;
@@ -247,17 +265,23 @@
 
     // ── Celdas editables in-line: Responsable / Resguardo / Vigencia de póliza ──
     const EDITABLE_FIELDS = {
-        responsable_nombre: { label: 'Responsable',          placeholder: 'Nombre del responsable' },
-        numero_resguardo:   { label: 'Número de resguardo',  placeholder: 'No. de resguardo' },
+        responsable_nombre: { label: 'Responsable',          placeholder: 'Nombre del responsable',
+                              render: v => v.responsable_nombre ? `<span class="veh-resp" title="${escapeHtml(v.responsable_nombre)}"><span class="veh-ini">${escapeHtml(iniciales(v.responsable_nombre))}</span><span>${escapeHtml(v.responsable_nombre)}</span></span>` : '<span class="veh-nada">Sin asignar</span>' },
+        numero_resguardo:   { label: 'Número de resguardo',  placeholder: 'No. de resguardo',
+                              render: v => v.numero_resguardo ? `<span class="veh-mono">${escapeHtml(v.numero_resguardo)}</span>` : '<span class="veh-nada">—</span>' },
         vigencia_seguro:    { label: 'Vigencia de póliza',   type: 'date', render: v => insuranceBadge(v.vigencia_seguro) }
     };
+
+    function iniciales(nombre) {
+        return String(nombre || '').replace(/^(ing|lic|arq|dr|dra|mtro|mtra|c)\.?\s+/i, '').trim().split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase() || '?';
+    }
 
     function editableCellHTML(v, field) {
         const cfg = EDITABLE_FIELDS[field];
         const raw = v[field];
         const val = cfg.render ? cfg.render(v) : (raw ? escapeHtml(raw) : '<span class="text-muted">—</span>');
         const pdfBtn = (field === 'numero_resguardo' && v.resguardo_pdf_path)
-            ? `<button type="button" class="btn btn-sm btn-link p-0 text-danger" style="font-size:.8rem;"
+            ? `<button type="button" class="veh-ico is-pdf"
                        onclick="window.vehiculosModule.viewResguardoPdf('${v.id}')"
                        onmouseenter="window.vehiculosModule.showResguardoPreview(event,'${v.id}')"
                        onmouseleave="window.vehiculosModule.hideResguardoPreview()"
@@ -266,12 +290,12 @@
                </button>`
             : '';
         return `
-          <span class="d-inline-flex align-items-center gap-1">
-            <span class="small">${val}</span>
+          <span class="veh-celda">
+            <span>${val}</span>
             ${pdfBtn}
-            <button type="button" class="btn btn-sm btn-link p-0 text-muted" style="font-size:.72rem;"
-                    onclick="window.vehiculosModule.editCell('${v.id}','${field}')" title="Editar ${cfg.label.toLowerCase()}">
-              <i class="fas fa-pencil-alt"></i>
+            <button type="button" class="veh-ico veh-lapiz"
+                    onclick="window.vehiculosModule.editCell('${v.id}','${field}')" title="Editar ${cfg.label.toLowerCase()}" aria-label="Editar ${cfg.label.toLowerCase()}">
+              <i class="fas fa-pen"></i>
             </button>
           </span>`;
     }
@@ -493,18 +517,19 @@
         const f = corta ? fechaCorta(doc.fecha) : formatDate(doc.fecha);
         if (tipo === 'verificacion') {
             const e = estadoVerificacion(doc);
-            const cls = e.vencida ? 'bg-danger' : e.porVencer ? 'bg-warning text-dark' : 'bg-success';
-            const txt = e.vencida ? 'Vencida' : e.porVencer ? `Vence en ${e.dias}d` : 'Vigente';
-            return `<span class="badge ${cls}" title="Verificada el ${formatDate(doc.fecha)} · vigente hasta ${formatDate(e.vence)} (semestral)">${f} · ${txt}</span>`;
+            const tono = e.vencida ? 'mal' : e.porVencer ? 'ojo' : 'ok';
+            const txt = `${f} · ${e.vencida ? 'Vencida' : e.porVencer ? plazoTxt(e.dias) : 'Vigente'}`;
+            return pill(tono, e.vencida ? 'fa-circle-xmark' : e.porVencer ? 'fa-clock' : 'fa-circle-check', txt,
+                `Verificada el ${formatDate(doc.fecha)} · vigente hasta ${formatDate(e.vence)} (semestral)`);
         }
-        return `<span class="fw-semibold" title="${formatDate(doc.fecha)}">${f}</span>`;
+        return `<span class="veh-fecha" title="${formatDate(doc.fecha)}">${f}</span>`;
     }
 
     function pdfBtnHTML(doc) {
         if (!doc?.pdf_path) return '';
         const fn = doc.origen === 'mant' ? 'viewMantPdf' : 'viewDocPdf';
-        return `<button type="button" class="btn btn-sm btn-link p-0 text-danger" style="font-size:.82rem;"
-                        onclick="window.vehiculosModule.${fn}('${doc.id}')" title="Ver PDF: ${escapeHtml(doc.pdf_nombre || 'documento.pdf')}">
+        return `<button type="button" class="veh-ico is-pdf"
+                        onclick="window.vehiculosModule.${fn}('${doc.id}')" title="Ver PDF: ${escapeHtml(doc.pdf_nombre || 'documento.pdf')}" aria-label="Ver el PDF">
                   <i class="fas fa-file-pdf"></i></button>`;
     }
 
@@ -522,20 +547,28 @@
         const doc = principalDe(v.id, tipo);
         if (!doc) {
             return `
-              <span class="veh-doc-cell d-inline-flex align-items-center gap-1">
-                <span class="text-muted">—</span>
-                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-link p-0 text-primary" style="font-size:.82rem;"
-                        onclick="${agregarRubro(v.id, tipo)}" title="Agregar ${cfg.corto.toLowerCase()}"><i class="fas fa-plus-circle"></i></button>` : ''}
+              <span class="veh-doc-cell is-vacia">
+                <span class="veh-nada">Sin registro</span>
+                ${state.isAdmin ? `<button type="button" class="veh-ico veh-mas"
+                        onclick="${agregarRubro(v.id, tipo)}" title="Agregar ${cfg.corto.toLowerCase()}" aria-label="Agregar ${cfg.corto.toLowerCase()}"><i class="fas fa-plus"></i></button>` : ''}
               </span>`;
         }
+        // Mantenimiento: si el último trae «próximo», eso es lo que importa ver.
+        const prox = tipo === 'mant_realizado' && doc.proximo_mantenimiento ? daysUntil(String(doc.proximo_mantenimiento).slice(0, 10)) : null;
+        const proxHTML = prox === null ? '' : `<span class="veh-sub">${prox <= 30
+            ? pill(prox < 0 ? 'mal' : 'ojo', 'fa-wrench', proximoTxt(prox), `Próximo mantenimiento: ${formatDate(String(doc.proximo_mantenimiento).slice(0, 10))}`)
+            : `Próximo: ${fechaCorta(doc.proximo_mantenimiento)}`}</span>`;
         return `
-          <span class="veh-doc-cell d-inline-flex align-items-center gap-1 flex-wrap">
-            ${fechaDocHTML(doc, tipo, true)}
-            ${pdfBtnHTML(doc)}
-            <button type="button" class="btn btn-sm btn-light border rounded-pill py-0 px-1" style="font-size:.66rem;"
-                    onclick="${abrirRubro(v.id, tipo)}" title="Ver historial (${lista.length})${state.isAdmin ? ' y agregar' : ''}">
-              <i class="fas fa-folder-open me-1"></i>${lista.length}
-            </button>
+          <span class="veh-doc-cell">
+            <span class="veh-doc-l">
+              ${fechaDocHTML(doc, tipo, true)}
+              ${pdfBtnHTML(doc)}
+              <button type="button" class="veh-hist"
+                      onclick="${abrirRubro(v.id, tipo)}" title="Ver historial (${lista.length})${state.isAdmin ? ' y agregar' : ''}">
+                <i class="fas fa-clock-rotate-left"></i>${lista.length}
+              </button>
+            </span>
+            ${proxHTML}
           </span>`;
     }
 
@@ -558,6 +591,7 @@
         const cell = document.getElementById(`veh-cell-${tipo}-${vehId}`);
         const v = state.all.find(x => x.id === vehId);
         if (cell && v) cell.innerHTML = docCellHTML(v, tipo);
+        updateKPIs(state.all);
         if (state.view === 'grid') render();
         refreshDetailDocs(vehId);
     }
@@ -565,12 +599,115 @@
     function ensureDocsStyles() {
         if (document.getElementById('veh-docs-styles')) return;
         document.head.insertAdjacentHTML('beforeend', `<style id="veh-docs-styles">
-          #veh-list-wrapper table{font-size:.82rem}
-          #veh-list-wrapper thead th{white-space:normal;vertical-align:bottom;font-size:.76rem;line-height:1.15;padding:.55rem .45rem}
-          #veh-list-wrapper tbody td{padding:.45rem .45rem}
-          #veh-list-wrapper .veh-doc-cell{min-width:92px;font-size:.78rem}
-          #veh-list-wrapper .veh-doc-cell .badge{font-size:.68rem;font-weight:600}
-          #veh-list-wrapper th.veh-th-doc{min-width:100px;background:#12305f!important}
+          /* ── Tabla ── */
+          #veh-list-wrapper .card{border:1px solid #e3e9f1!important;box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.12)!important}
+          #veh-list-wrapper .table-responsive{overflow-x:auto;overflow-y:hidden}
+          #veh-list-wrapper .card{overflow:visible!important}
+          .veh-tabla{font-size:.84rem;color:#1e293b;border-collapse:separate;border-spacing:0}
+          table.veh-tabla.table{overflow:visible;border-radius:0}
+          /* style.css le pone 40 px de alto a todo botón: aquí cada uno trae su medida. */
+          .veh-tabla button,.veh-venc button,.veh-nudge button,#veh-avisos-body .veh-av-est button{min-height:0}
+          /* style.css pinta todo «.table thead th» casi blanco: aquí con más peso. */
+          table.veh-tabla.table > thead > tr > th{background:#12304f;color:#fff;font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+            white-space:nowrap;padding:.8rem .6rem;border-bottom:2px solid #b7791f}
+          table.veh-tabla.table > thead > tr > th.veh-th-doc{background:#1b4670;color:#e6eef8}
+          table.veh-tabla.table > thead > tr > th.veh-fija{background:#0b1b33}
+          /* Encabezado que se queda arriba al bajar por la página (lo pone fijarEncabezado). */
+          .veh-thead-flota{position:fixed;top:0;z-index:1020;overflow:hidden;box-shadow:0 6px 14px -8px rgba(11,27,51,.55);border-radius:0 0 10px 10px;pointer-events:none}
+          .veh-thead-flota table{margin:0;table-layout:fixed}
+          .veh-thead-flota th.veh-fija{position:relative;z-index:2}
+          .veh-tabla tbody td{padding:.7rem .6rem;border-bottom:1px solid #eef2f7;background:#fff;vertical-align:middle}
+          .veh-tabla tbody tr.veh-fila{cursor:pointer;transition:background .12s}
+          .veh-tabla tbody tr.veh-fila:hover td{background:#f5f9fd}
+          .veh-tabla tbody tr:last-child td{border-bottom:0}
+          .veh-cod{display:inline-block;font:700 .74rem/1 ui-monospace,'Roboto Mono',Consolas,monospace;color:#12304f;background:#e8eff7;border:1px solid #d3e0ee;border-radius:7px;padding:.35rem .5rem;white-space:nowrap}
+          .veh-v{display:flex;align-items:center;gap:.6rem;min-width:170px}
+          .veh-v-ic{flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--t);background:color-mix(in srgb,var(--t) 12%,#fff);font-size:.9rem}
+          .veh-v b{display:flex;align-items:center;gap:.45rem;font-weight:700;color:#0f172a;line-height:1.2;white-space:nowrap}
+          .veh-v .veh-cod{padding:.22rem .4rem;font-size:.68rem}
+          /* El vehículo se queda a la vista al recorrer la tabla a los lados. */
+          .veh-tabla .veh-fija{position:sticky;left:0;z-index:1;box-shadow:1px 0 0 #eef2f7,6px 0 12px -10px rgba(15,23,42,.35)}
+          .veh-tabla thead th.veh-fija{z-index:3;box-shadow:6px 0 12px -10px rgba(0,0,0,.6)}
+          .veh-v small{display:block;color:#64748b;font-size:.74rem}
+          .veh-placa{display:inline-block;font:700 .74rem/1 ui-monospace,'Roboto Mono',Consolas,monospace;letter-spacing:.06em;color:#0f172a;background:#fff;border:1.5px solid #cbd5e1;border-radius:5px;padding:.3rem .45rem;box-shadow:inset 0 -2px 0 #e2e8f0;white-space:nowrap}
+          .veh-comb{display:inline-flex;align-items:center;gap:.25rem;white-space:nowrap}
+          .veh-comb i{color:#94a3b8;font-size:.68rem}
+          .veh-v small{white-space:nowrap}
+          .veh-estado{display:inline-flex;align-items:center;gap:.4rem;font-size:.76rem;font-weight:700;padding:.25rem .6rem;border-radius:999px;white-space:nowrap}
+          .veh-estado::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+          .veh-estado.is-ok{color:#15803d;background:#ecf8f0}.veh-estado.is-ojo{color:#b45309;background:#fdf5e6}
+          .veh-estado.is-mal{color:#b91c1c;background:#fdeeee}.veh-estado.is-nada{color:#64748b;background:#f1f5f9}
+          .veh-pill{display:inline-flex;align-items:center;gap:.35rem;font-size:.72rem;font-weight:700;line-height:1;padding:.32rem .55rem;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+          .veh-pill i{font-size:.7rem}
+          .veh-pill.is-ok{color:#15803d;background:#ecf8f0;border-color:#cdebd7}.veh-pill.is-ojo{color:#a15c07;background:#fdf5e6;border-color:#f3dfb4}
+          .veh-pill.is-mal{color:#b91c1c;background:#fdeeee;border-color:#f6cccc}.veh-pill.is-nada{color:#64748b;background:#f1f5f9;border-color:#e2e8f0}
+          .veh-nada{color:#94a3b8;font-size:.78rem}
+          .veh-mono{font:600 .76rem ui-monospace,'Roboto Mono',Consolas,monospace;color:#334155}
+          .veh-resp{display:inline-flex;align-items:center;gap:.45rem;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .veh-resp > span + *{overflow:hidden;text-overflow:ellipsis}
+          .veh-mono{white-space:nowrap}
+          .veh-celda{white-space:nowrap}
+          .veh-ini{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#e8eff7;color:#12304f;font-size:.64rem;font-weight:800}
+          .veh-celda{display:inline-flex;align-items:center;gap:.3rem}
+          .veh-ico{border:0;background:transparent;color:#94a3b8;width:24px;height:24px;border-radius:6px;display:inline-grid;place-items:center;padding:0;font-size:.74rem;flex:none}
+          .veh-ico:hover{background:#eef3f9;color:#12304f}
+          .veh-ico.is-pdf{color:#c2410c}.veh-ico.is-pdf:hover{background:#fdf0e8;color:#9a3412}
+          .veh-lapiz{opacity:0;transition:opacity .12s}
+          tr.veh-fila:hover .veh-lapiz,.veh-lapiz:focus-visible{opacity:1}
+          @media (hover:none){.veh-lapiz{opacity:.7}}
+          .veh-mas{color:#1f5f99;border:1px dashed #b9cde3}
+          .veh-doc-cell{display:inline-flex;flex-direction:column;align-items:flex-start;gap:.25rem;min-width:118px}
+          .veh-doc-cell.is-vacia{flex-direction:row;align-items:center;gap:.4rem}
+          .veh-doc-l{display:inline-flex;align-items:center;gap:.25rem}
+          .veh-fecha{font-weight:700;color:#0f172a;font-variant-numeric:tabular-nums}
+          .veh-hist{border:1px solid #e2e8f0;background:#fff;color:#475569;border-radius:999px;font-size:.66rem;font-weight:700;padding:.15rem .45rem;display:inline-flex;align-items:center;gap:.25rem;line-height:1.3}
+          .veh-hist:hover{border-color:#1f5f99;color:#1f5f99}
+          .veh-sub{font-size:.7rem;color:#64748b}
+          .veh-ver{border:1px solid #e2e8f0;background:#fff;color:#1f5f99;width:32px;height:32px;border-radius:9px;display:inline-grid;place-items:center}
+          tr.veh-fila:hover .veh-ver{background:#12304f;border-color:#12304f;color:#fff}
+          /* ── Encabezado, indicadores y barra ── */
+          .veh-hero h1{letter-spacing:-.01em}
+          .veh-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem}
+          .veh-kpi{display:flex;align-items:center;gap:.75rem;background:#fff;border:1px solid #e3e9f1;border-radius:14px;padding:.85rem 1rem;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+          .veh-kpi-ic{flex:none;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:var(--k);background:color-mix(in srgb,var(--k) 11%,#fff);font-size:1rem}
+          .veh-kpi b{display:block;font-size:1.45rem;font-weight:800;line-height:1;color:#0f172a;font-variant-numeric:tabular-nums}
+          .veh-kpi small{display:block;font-size:.74rem;color:#64748b;font-weight:600;margin-top:.2rem}
+          @media (max-width:991px){.veh-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+          @media (max-width:575px){.veh-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+          .veh-toolbar{border:1px solid #e3e9f1!important}
+          .veh-btn-avisos{border:1px solid #cbd5e1;background:#fff;color:#12304f;font-weight:700}
+          .veh-btn-avisos:hover{border-color:#12304f;background:#f5f9fd;color:#12304f}
+          .veh-btn-avisos.is-on{border-color:#cdebd7;background:#ecf8f0;color:#15803d}
+          .veh-btn-avisos.is-falta{border-color:#f3dfb4;background:#fdf5e6;color:#a15c07}
+          /* ── Próximos vencimientos ── */
+          .veh-venc{background:#fff;border:1px solid #e3e9f1;border-radius:14px;padding:.8rem 1rem .9rem;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+          .veh-venc-cab{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.6rem}
+          .veh-venc-cab h6{margin:0;font-size:.86rem;font-weight:800;color:#0f172a}
+          .veh-venc-cab small{color:#64748b;font-size:.74rem}
+          .veh-venc-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:.5rem}
+          .veh-venc-it{display:flex;align-items:center;gap:.6rem;text-align:left;border:1px solid #e9eef5;border-left:3px solid var(--c);background:#fbfcfe;border-radius:10px;padding:.5rem .65rem;width:100%}
+          .veh-venc-it:hover{background:#f5f9fd;border-color:#d5e1ee;border-left-color:var(--c)}
+          .veh-venc-it > i{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 11%,#fff);font-size:.8rem}
+          .veh-venc-it b{display:block;font-size:.8rem;color:#0f172a;line-height:1.2}
+          .veh-venc-it small{display:block;font-size:.72rem;color:#64748b}
+          .veh-venc-it .veh-pill{margin-left:auto}
+          .veh-venc-mas{border:0;background:none;color:#1f5f99;font-size:.76rem;font-weight:700;padding:.3rem 0 0}
+          /* ── Aviso para activar las notificaciones ── */
+          .veh-nudge{position:fixed;left:18px;bottom:18px;z-index:10990;width:min(380px,calc(100vw - 36px));background:#fff;border:1px solid #e3e9f1;border-radius:16px;
+            box-shadow:0 24px 60px -18px rgba(11,27,51,.45);padding:1rem 1rem .9rem;display:flex;gap:.8rem;animation:vehNudge .35s ease}
+          .veh-nudge-ic{flex:none;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#0b1b33,#12304f 55%,#0f766e);font-size:1.05rem;position:relative}
+          .veh-nudge-ic i.fa-bell{position:absolute;right:-5px;top:-5px;width:20px;height:20px;border-radius:50%;background:#b45309;border:2px solid #fff;font-size:.55rem;display:grid;place-items:center}
+          .veh-nudge b{display:block;font-size:.9rem;color:#0f172a}
+          .veh-nudge p{margin:.2rem 0 .65rem;font-size:.78rem;color:#475569;line-height:1.35}
+          .veh-nudge .veh-nudge-bot{display:flex;gap:.4rem;flex-wrap:wrap}
+          .veh-nudge button{border-radius:999px;font-size:.78rem;font-weight:700;padding:.38rem .85rem;border:1px solid #cbd5e1;background:#fff;color:#334155}
+          .veh-nudge button.is-pri{background:linear-gradient(135deg,#12304f,#1f5f99);border-color:transparent;color:#fff}
+          @keyframes vehNudge{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+          .veh-av-est{display:flex;align-items:center;gap:.6rem;padding:.6rem .75rem;border-radius:10px;background:#f6f8fb;border:1px solid #e9eef5;font-size:.82rem;margin-bottom:.5rem}
+          .veh-av-est i{width:18px;text-align:center}
+          .veh-av-est.is-ok i{color:#15803d}.veh-av-est.is-ojo i{color:#b45309}.veh-av-est.is-mal i{color:#b91c1c}
+          .veh-av-reglas{font-size:.8rem;color:#475569;margin:0 0 .75rem;padding-left:1.1rem}
+          .veh-av-reglas li{margin-bottom:.2rem}
           #veh-docs-modal{z-index:1060}
           #veh-pdf-modal{z-index:1070}
           .modal-backdrop.show ~ .modal-backdrop.show{z-index:1057}
@@ -1068,7 +1205,7 @@
         const el = document.getElementById('veh-pdf-modal');
         const modal = bootstrap.Modal.getOrCreateInstance(el);
         if (el.classList.contains('show')) return Promise.resolve();
-        const shown = new Promise(resolve => el.addEventListener('shown.bs.modal', () => requestAnimationFrame(resolve), { once: true }));
+        const shown = new Promise(resolve => el.addEventListener('shown.bs.modal', () => alSiguienteCuadro(resolve), { once: true }));
         modal.show();
         return shown;
     }
@@ -1100,7 +1237,7 @@
             if (error) throw error;
             if (!window.pdfjsLib?.getDocument) throw new Error('El visor PDF no está disponible en este momento.');
 
-            pdf = await window.pdfjsLib.getDocument({ url: data.signedUrl }).promise;
+            pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, url: data.signedUrl }).promise;
             if (request !== state.viewerRequest) { pdf.destroy?.(); return; }
             if (!pdf?.numPages) throw new Error('El archivo no contiene páginas PDF legibles.');
 
@@ -1195,7 +1332,7 @@
             document.getElementById('veh-pdf-loading')?.classList.add('d-none');
             updateViewerStatus();
             const stage = document.getElementById('veh-pdf-stage');
-            requestAnimationFrame(() => stage.scrollTo({ top: 0, left: Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2), behavior: 'auto' }));
+            alSiguienteCuadro(() => stage.scrollTo({ top: 0, left: Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2), behavior: 'auto' }));
         } catch (err) {
             if (err?.name === 'RenderingCancelledException' || request !== state.viewerRenderRequest) return;
             state.viewerRenderTask = null;
@@ -1311,7 +1448,7 @@
                 .createSignedUrl(v.resguardo_pdf_path, 120);
             if (error) throw error;
 
-            const pdf   = await window.pdfjsLib.getDocument({ url: data.signedUrl }).promise;
+            const pdf   = await window.pdfjsLib.getDocument({ isEvalSupported: false, url: data.signedUrl }).promise;
             const page  = await pdf.getPage(1);
             const base  = page.getViewport({ scale: 1 });
             const scale = 200 / base.width;
@@ -1417,9 +1554,77 @@
             if (gridWr) gridWr.classList.add('d-none');
             if (listWr) listWr.classList.remove('d-none');
             if (table) table.innerHTML = data.map(rowHTML).join('');
+            fijarEncabezado();
+            alSiguienteCuadro(() => moverEncabezado(true));
         }
 
         updateKPIs(state.all);
+    }
+
+    // ── Encabezado flotante: al bajar por la página, los títulos se quedan arriba ──
+    // (la tabla se recorre a los lados dentro de su caja, así que un «sticky» normal
+    // sólo funcionaría dentro de ella; esta copia sigue al de verdad).
+    const alSiguienteCuadro = fn => (window.requestAnimationFrame ? window.requestAnimationFrame(fn) : setTimeout(fn, 16));
+    let _flota = null;
+    function flotaDe() {
+        if (_flota && document.body.contains(_flota)) return _flota;
+        _flota = document.createElement('div');
+        _flota.id = 'veh-thead-flota';
+        _flota.className = 'veh-thead-flota';
+        _flota.setAttribute('aria-hidden', 'true');
+        _flota.hidden = true;
+        _flota.innerHTML = '<table class="table veh-tabla"><thead></thead></table>';
+        document.body.appendChild(_flota);
+        return _flota;
+    }
+    function moverEncabezado(reconstruir) {
+        const tabla = document.querySelector('#veh-list-wrapper .veh-tabla');
+        const caja = tabla && tabla.parentElement;
+        const thead = tabla && tabla.tHead;
+        const fl = flotaDe();
+        const lista = document.getElementById('veh-list-wrapper');
+        if (!thead || !lista || lista.classList.contains('d-none') || !tabla.offsetParent) { fl.hidden = true; return; }
+        const rT = thead.getBoundingClientRect();
+        const rTab = tabla.getBoundingClientRect();
+        const mostrar = rT.top < 0 && rTab.bottom > rT.height + 60 && rTab.width > 0;
+        if (!mostrar) { fl.hidden = true; return; }
+        const rCaja = caja.getBoundingClientRect();
+        if (reconstruir || fl.dataset.ancho !== String(Math.round(rTab.width)) || !fl.querySelector('th')) {
+            const copia = fl.querySelector('table');
+            copia.querySelector('thead').innerHTML = thead.innerHTML;
+            const orig = thead.querySelectorAll('th');
+            copia.querySelectorAll('th').forEach((th, i) => {
+                const w = orig[i] ? orig[i].getBoundingClientRect().width : 0;
+                th.style.width = th.style.minWidth = th.style.maxWidth = w + 'px';
+            });
+            copia.style.width = rTab.width + 'px';
+            fl.dataset.ancho = String(Math.round(rTab.width));
+        }
+        fl.style.left = rCaja.left + 'px';
+        fl.style.width = rCaja.width + 'px';
+        fl.hidden = false;
+        // Igual que la tabla de verdad: mismo corrimiento a los lados y la columna del vehículo en su lugar.
+        fl.querySelector('table').style.transform = `translateX(${rTab.left - rCaja.left}px)`;
+        const fija = fl.querySelector('th.veh-fija');
+        const origFija = thead.querySelector('th.veh-fija');
+        if (fija && origFija) {
+            fija.style.left = '0px';
+            fija.style.left = (origFija.getBoundingClientRect().left - fija.getBoundingClientRect().left) + 'px';
+        }
+    }
+    let _encabezadoListo = false;
+    function fijarEncabezado() {
+        if (_encabezadoListo) return;
+        _encabezadoListo = true;
+        let pendiente = false;
+        const pedir = () => { if (pendiente) return; pendiente = true; alSiguienteCuadro(() => { pendiente = false; moverEncabezado(false); }); };
+        document.addEventListener('scroll', pedir, true);       // la página o cualquier caja (también la de la tabla, a los lados)
+        // Al cambiar de sección (el menú cambia la clase «active»), que no se quede encima de otro módulo.
+        const sec = document.getElementById('coord-auditoria-section');
+        if (sec && window.MutationObserver) new MutationObserver(pedir).observe(sec, { attributes: true, attributeFilter: ['class', 'style'] });
+        const lista = document.getElementById('veh-list-wrapper');
+        if (lista && window.MutationObserver) new MutationObserver(pedir).observe(lista, { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', () => alSiguienteCuadro(() => moverEncabezado(true)));
     }
 
     // ── Filtrado ──────────────────────────────────────────────
@@ -2086,8 +2291,288 @@
         }
     }
 
+
+    // ── Próximos vencimientos (lo mismo que avisa la base: db/vehiculos_avisos.sql) ──
+    const RUBROS_VENCE = {
+        poliza:        { txt: 'Póliza de seguro',       icon: 'fa-shield-halved' },
+        verificacion:  { txt: 'Verificación vehicular', icon: 'fa-clipboard-check' },
+        mantenimiento: { txt: 'Próximo mantenimiento',  icon: 'fa-screwdriver-wrench' }
+    };
+    const VENCE_DIAS = 30;          // lo que entra en la lista: vencido o dentro de 30 días
+
+    function vencimientos() {
+        const out = [];
+        state.all.filter(v => v.estado !== 'Baja').forEach(v => {
+            const nombre = [v.marca, v.submarca].filter(Boolean).join(' ');
+            const add = (rubro, fecha) => {
+                if (!fecha) return;
+                const f = String(fecha).slice(0, 10);
+                out.push({ vehId: v.id, codigo: v.codigo_aifa, nombre, rubro, fecha: f, dias: daysUntil(f) });
+            };
+            add('poliza', v.vigencia_seguro);
+            const verif = principalDe(v.id, 'verificacion');
+            if (verif) add('verificacion', sumarMeses(verif.fecha, VERIF_MESES));
+            const mant = state.mants.filter(m => m.vehiculo_id === v.id).sort(porFechaDesc)[0];
+            if (mant && mant.proximo_mantenimiento) add('mantenimiento', mant.proximo_mantenimiento);
+        });
+        return out.sort((a, b) => a.dias - b.dias || String(a.codigo).localeCompare(String(b.codigo)));
+    }
+
+    function pintarVencimientos() {
+        const box = document.getElementById('veh-venc');
+        if (!box) return;
+        const lista = vencimientos().filter(x => x.dias <= VENCE_DIAS);
+        if (!state.loaded || !lista.length) { box.hidden = true; box.innerHTML = ''; return; }
+        const vencidos = lista.filter(x => x.dias < 0).length;
+        const ver = state.vencTodos ? lista : lista.slice(0, 6);
+        const item = x => {
+            const r = RUBROS_VENCE[x.rubro];
+            const tono = x.dias < 0 ? 'mal' : x.dias <= 7 ? 'mal' : 'ojo';
+            const color = x.dias < 0 ? '#b91c1c' : x.dias <= 7 ? '#c2410c' : '#b45309';
+            return `<button type="button" class="veh-venc-it" style="--c:${color}" onclick="window.vehiculosModule.openDetail('${x.vehId}')"
+                      title="${escapeHtml(r.txt)} · ${formatDate(x.fecha)}">
+                <i class="fas ${r.icon}"></i>
+                <span class="min-w-0"><b>${escapeHtml(x.codigo)} · ${escapeHtml(r.txt)}</b><small>${escapeHtml(x.nombre)} · ${fechaCorta(x.fecha)}</small></span>
+                ${pill(tono, '', plazoTxt(x.dias))}
+              </button>`;
+        };
+        box.innerHTML = `
+          <div class="veh-venc-cab">
+            <h6><i class="fas fa-calendar-day me-1" style="color:#b45309"></i>Próximos vencimientos</h6>
+            <small>${lista.length} en los próximos ${VENCE_DIAS} días${vencidos ? ` · <b style="color:#b91c1c">${vencidos} ya vencido${vencidos === 1 ? '' : 's'}</b>` : ''}</small>
+          </div>
+          <div class="veh-venc-lista">${ver.map(item).join('')}</div>
+          ${lista.length > 6 ? `<button type="button" class="veh-venc-mas" onclick="window.vehiculosModule.verTodosVencimientos()">${state.vencTodos ? 'Ver menos' : `Ver los ${lista.length}`}</button>` : ''}`;
+        box.hidden = false;
+    }
+
+    function verTodosVencimientos() {
+        state.vencTodos = !state.vencTodos;
+        pintarVencimientos();
+    }
+
+    // ── Avisos de vencimientos al teléfono o la computadora ──
+    // Quién los recibe y cuándo lo decide la base (db/vehiculos_avisos.sql); aquí se
+    // activan en este equipo (js/notifications.js, AifaPush) y se elige si se quieren.
+    const POSPUESTO = 'veh-avisos-pospuesto';
+    const avisos = { mio: null, equipo: null };
+
+    async function leerAvisos() {
+        try {
+            const c = await window.ensureSupabaseClient();
+            const { data, error } = await c.rpc('vehiculos_avisos_mi_estado');
+            avisos.mio = error ? null : data;
+        } catch (_) { avisos.mio = null; }
+        try { avisos.equipo = window.AifaPush ? await window.AifaPush.estado() : 'sin_soporte'; } catch (_) { avisos.equipo = 'sin_soporte'; }
+        return avisos;
+    }
+
+    async function pintarBotonAvisos() {
+        const b = document.getElementById('veh-avisos-btn');
+        if (!b) return;
+        await leerAvisos();
+        const m = avisos.mio;
+        b.hidden = !m || !m.acceso;
+        if (b.hidden) return;
+        const listo = m.activo && avisos.equipo === 'activo';
+        b.classList.toggle('is-on', listo);
+        b.classList.toggle('is-falta', Boolean(m.activo) && !listo);
+        b.querySelector('span').textContent = listo ? 'Avisos activados' : m.activo ? 'Activar en este equipo' : 'Activar avisos';
+        b.querySelector('i').className = 'fas ' + (listo ? 'fa-bell' : 'fa-bell-slash') + ' me-1';
+    }
+
+    const MOTIVO_EQUIPO = {
+        bloqueado: 'Este navegador tiene bloqueadas las notificaciones de la página. Permítelas en el candado de la barra de direcciones (Notificaciones → Permitir) y vuelve a intentarlo.',
+        ios_instalar: 'En iPhone primero agrega la plataforma a tu pantalla de inicio (Compartir → Agregar a inicio) y ábrela desde ahí.',
+        sin_soporte: 'Este navegador no puede recibir notificaciones. Usa Chrome o Edge, o la app AIFA Ops en Android.',
+        local: 'Las notificaciones sólo funcionan en la página publicada.',
+        sin_permiso: 'No se dio permiso para las notificaciones. Vuelve a intentarlo y elige «Permitir».'
+    };
+
+    function estadoEquipoHTML() {
+        const e = avisos.equipo;
+        if (e === 'activo') return '<div class="veh-av-est is-ok"><i class="fas fa-circle-check"></i><span><b>Este equipo ya recibe avisos.</b></span></div>';
+        if (e === 'inactivo') return '<div class="veh-av-est is-ojo"><i class="fas fa-mobile-screen"></i><span>Este equipo todavía <b>no</b> recibe avisos.</span></div>';
+        return `<div class="veh-av-est is-mal"><i class="fas fa-circle-exclamation"></i><span>${escapeHtml(MOTIVO_EQUIPO[e] || 'Este equipo no puede recibir avisos.')}</span></div>`;
+    }
+
+    function ensureAvisosModal() {
+        if (document.getElementById('veh-avisos-modal')) return;
+        document.body.insertAdjacentHTML('beforeend', `
+          <div class="modal fade" id="veh-avisos-modal" tabindex="-1" aria-labelledby="veh-avisos-title">
+            <div class="modal-dialog modal-dialog-centered">
+              <div class="modal-content rounded-4 border-0 overflow-hidden">
+                <div class="modal-header text-white border-0" style="background:linear-gradient(120deg,#0b1b33,#12304f 55%,#0f766e);">
+                  <h6 id="veh-avisos-title" class="modal-title mb-0"><i class="fas fa-bell me-2"></i>Avisos de vencimientos</h6>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body" id="veh-avisos-body"></div>
+              </div>
+            </div>
+          </div>`);
+    }
+
+    function pintarAvisosModal(msg) {
+        const body = document.getElementById('veh-avisos-body');
+        if (!body) return;
+        const m = avisos.mio || {};
+        const prox = vencimientos().filter(x => x.dias <= VENCE_DIAS).length;
+        body.innerHTML = `
+          <p class="small text-muted mb-2">Te llega <b>un solo aviso al día</b>, a las 8:00, con todo lo que toca, a tu teléfono o computadora:</p>
+          <ul class="veh-av-reglas">
+            <li><i class="fas fa-shield-halved me-1 text-secondary"></i>Póliza de seguro, <i class="fas fa-clipboard-check mx-1 text-secondary"></i>verificación vehicular y <i class="fas fa-screwdriver-wrench mx-1 text-secondary"></i>próximo mantenimiento.</li>
+            <li>30, 15, 7, 3 y 1 día antes, y el mismo día.</li>
+            <li>Si ya venció, cada semana hasta que se capture el nuevo.</li>
+          </ul>
+          <div class="veh-av-est ${m.activo ? 'is-ok' : 'is-ojo'}"><i class="fas ${m.activo ? 'fa-bell' : 'fa-bell-slash'}"></i>
+            <span>${m.activo ? '<b>Tus avisos están activados.</b>' : 'Tus avisos están <b>desactivados</b>.'}${prox ? ` Hoy hay ${prox} vencimiento${prox === 1 ? '' : 's'} en los próximos ${VENCE_DIAS} días.` : ''}</span></div>
+          ${estadoEquipoHTML()}
+          ${msg ? `<div class="alert alert-${msg.tipo} py-2 small mb-2">${msg.html}</div>` : ''}
+          <div class="d-flex flex-wrap gap-2 justify-content-end mt-3">
+            ${m.activo ? `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="window.vehiculosModule.elegirAvisos(false)">Ya no quiero avisos</button>` : ''}
+            ${m.activo && avisos.equipo === 'activo' ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="window.vehiculosModule.probarAvisos()"><i class="fas fa-paper-plane me-1"></i>Mandarme una prueba</button>` : ''}
+            ${!m.activo || avisos.equipo !== 'activo' ? `<button type="button" class="btn btn-sm rounded-pill text-white px-3" style="background:linear-gradient(135deg,#12304f,#1f5f99)" onclick="window.vehiculosModule.activarAvisos()"><i class="fas fa-bell me-1"></i>${m.activo ? 'Activar en este equipo' : 'Activar avisos'}</button>` : ''}
+          </div>`;
+    }
+
+    async function abrirAvisos(msg) {
+        ensureDocsStyles();
+        ensureAvisosModal();
+        await leerAvisos();
+        if (!avisos.mio) {
+            showToast('Falta correr db/vehiculos_avisos.sql en Supabase para los avisos.', 'danger');
+            return;
+        }
+        pintarAvisosModal(msg);
+        const el = document.getElementById('veh-avisos-modal');
+        if (window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(el).show();
+    }
+
+    async function guardarEleccion(activo) {
+        const c = await window.ensureSupabaseClient();
+        const { error } = await c.rpc('vehiculos_avisos_elegir', { p_activo: activo });
+        if (error) throw error;
+    }
+
+    /** Las dos cosas: que la persona quiere avisos y que este equipo los reciba. */
+    async function activarAvisos() {
+        try {
+            await guardarEleccion(true);
+            let r = { ok: true };
+            if (window.AifaPush && (await window.AifaPush.estado()) !== 'activo') r = await window.AifaPush.activar();
+            try { localStorage.removeItem(POSPUESTO); } catch (_) {}
+            quitarNudge();
+            await leerAvisos();
+            pintarBotonAvisos();
+            const msg = r && r.ok ? { tipo: 'success', html: '<b>¡Listo!</b> Te avisaremos aquí cuando se acerque un vencimiento.' }
+                : { tipo: 'warning', html: escapeHtml((r && (MOTIVO_EQUIPO[r.motivo] || r.error)) || 'No se pudo activar en este equipo.') + ' Tus avisos quedaron activados para tus otros equipos.' };
+            if (document.getElementById('veh-avisos-modal')?.classList.contains('show')) pintarAvisosModal(msg);
+            else abrirAvisos(msg);
+            return r;
+        } catch (err) {
+            showToast('No se pudieron activar los avisos: ' + (err.message || err), 'danger');
+            return { ok: false };
+        }
+    }
+
+    async function elegirAvisos(activo) {
+        try {
+            await guardarEleccion(activo);
+            await leerAvisos();
+            pintarBotonAvisos();
+            pintarAvisosModal(activo ? null : { tipo: 'secondary', html: 'Ya no te llegarán avisos de vencimientos de vehículos. Puedes volver a activarlos cuando quieras.' });
+        } catch (err) {
+            showToast('No se pudo guardar: ' + (err.message || err), 'danger');
+        }
+    }
+
+    async function probarAvisos() {
+        try {
+            const c = await window.ensureSupabaseClient();
+            const { error } = await c.rpc('vehiculos_avisos_probar');
+            if (error) throw error;
+            const r = window.AifaPush ? await window.AifaPush.despachar() : { ok: true };
+            pintarAvisosModal(r && r.ok === false
+                ? { tipo: 'warning', html: escapeHtml(r.error || 'No se pudo mandar.') }
+                : { tipo: 'success', html: 'Te mandamos un aviso de prueba con lo que vence pronto. Debe llegarte en unos segundos.' });
+        } catch (err) {
+            pintarAvisosModal({ tipo: 'danger', html: escapeHtml('No se pudo mandar la prueba: ' + (err.message || err)) });
+        }
+    }
+
+    // Al entrar a la plataforma: a quien tiene el módulo y aún no recibe los avisos en este
+    // equipo, se le invita a activarlos (si dice «Ahora no», se le vuelve a ofrecer en 3 días).
+    function quitarNudge() {
+        const n = document.getElementById('veh-nudge');
+        if (n) n.remove();
+    }
+
+    async function ofrecerAvisos() {
+        try {
+            const app = document.getElementById('main-app');
+            if (!sessionStorage.getItem('user_role') || !app || app.classList.contains('hidden')) return;
+            if (document.getElementById('veh-nudge')) return;
+            const t = Number(localStorage.getItem(POSPUESTO) || 0);
+            if (t && Date.now() - t < 3 * 24 * 3600 * 1000) return;
+            await leerAvisos();
+            const m = avisos.mio;
+            if (!m || !m.acceso || !m.activo || avisos.equipo !== 'inactivo') return;
+            ensureDocsStyles();
+            document.body.insertAdjacentHTML('beforeend', `
+              <div class="veh-nudge" id="veh-nudge" role="dialog" aria-labelledby="veh-nudge-t">
+                <span class="veh-nudge-ic"><i class="fas fa-car-side"></i><i class="fas fa-bell"></i></span>
+                <div>
+                  <b id="veh-nudge-t">Activa los avisos de vehículos</b>
+                  <p>Te avisamos aquí antes de que venza una póliza, la verificación o el próximo mantenimiento de los vehículos.</p>
+                  <div class="veh-nudge-bot">
+                    <button type="button" class="is-pri" onclick="window.vehiculosModule.activarAvisos()"><i class="fas fa-bell me-1"></i>Activar</button>
+                    <button type="button" onclick="window.vehiculosModule.posponerAvisos()">Ahora no</button>
+                  </div>
+                </div>
+              </div>`);
+        } catch (_) { /* nunca estorba */ }
+    }
+
+    function posponerAvisos() {
+        try { localStorage.setItem(POSPUESTO, String(Date.now())); } catch (_) {}
+        quitarNudge();
+    }
+
+    // Desde un aviso: ?veh_aviso=1#coord-auditoria, o la app ya abierta (sw.js).
+    function irAVehiculos() {
+        const link = document.querySelector('.menu-item[data-section="coord-auditoria"]');
+        if (typeof window.showSection === 'function') window.showSection('coord-auditoria', link);
+        else if (link) link.click();
+        setTimeout(() => document.getElementById('veh-venc')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 900);
+    }
+    (function desdeAviso() {
+        let viene = false;
+        try {
+            const u = new URL(location.href);
+            viene = u.searchParams.has('veh_aviso');
+            if (viene) { u.searchParams.delete('veh_aviso'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+        } catch (_) {}
+        const cuandoEntre = fn => {
+            const lista = () => !!sessionStorage.getItem('user_role') && !document.getElementById('main-app')?.classList.contains('hidden');
+            if (lista()) { setTimeout(fn, 500); return; }
+            window.addEventListener('aifa:login', () => setTimeout(fn, 1200), { once: true });
+        };
+        if (viene) cuandoEntre(irAVehiculos);
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', ev => {
+                if ((ev.data || {}).tipo === 'aifa-abrir-vehiculos') cuandoEntre(irAVehiculos);
+            });
+        }
+        window.addEventListener('aifa:login', () => setTimeout(ofrecerAvisos, 6000));
+        window.addEventListener('aifa:push-cambio', () => { pintarBotonAvisos(); });
+        if (document.readyState === 'complete') setTimeout(ofrecerAvisos, 6000);
+        else window.addEventListener('load', () => setTimeout(ofrecerAvisos, 6000));
+    })();
+
     // ── Inicialización del módulo (llamada al entrar a sección)
     function init() {
+        ensureDocsStyles();
+        pintarBotonAvisos();
         // Bind filtros (solo primera vez, usando flag en el DOM)
         const search = document.getElementById('veh-search');
         if (search && !search.dataset.bound) {
@@ -2138,7 +2623,14 @@
         setView,
         applyFilters,
         placeholderHTML,
-        handlePhotoChange
+        handlePhotoChange,
+        abrirAvisos,
+        activarAvisos,
+        elegirAvisos,
+        probarAvisos,
+        posponerAvisos,
+        verTodosVencimientos,
+        vencimientos
     };
 
     // Funciones globales para onclick en HTML

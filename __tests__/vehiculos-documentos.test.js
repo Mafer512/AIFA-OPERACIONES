@@ -104,7 +104,7 @@ describe('en la tabla', () => {
   test('las tres columnas van después de Póliza', () => {
     const html = leer('index.html');
     const cab = html.slice(html.indexOf('<th scope="col">Póliza</th>'), html.indexOf('<tbody id="veh-table-body">'));
-    ['Mant. realizados', 'Verificación vehicular', 'Cambio de neumáticos'].forEach((t) => expect(cab).toContain(t));
+    ['Mantenimiento', 'Verificación', 'Neumáticos'].forEach((t) => expect(cab).toContain(t));
     expect(cab).not.toContain('programados');
   });
 
@@ -141,9 +141,9 @@ describe('en la tabla', () => {
 
   test('quien sólo consulta ve los datos pero no puede agregar', async () => {
     const p = await abierta({ rol: 'viewer' });
-    expect(p.celda('verificacion').querySelector('.fa-plus-circle')).toBeNull();
+    expect(p.celda('verificacion').querySelector('.veh-mas')).toBeNull();
     const a = await abierta({ rol: 'admin' });
-    expect(a.celda('verificacion').querySelector('.fa-plus-circle')).not.toBeNull();
+    expect(a.celda('verificacion').querySelector('.veh-mas')).not.toBeNull();
   });
 });
 
@@ -203,14 +203,14 @@ describe('verificación vehicular con PDF', () => {
     await p.m.deleteDoc('d0');
     expect(p.log.deletes[0]).toEqual(['vehiculo_documentos', [['id', 'd0']]]);
     expect(p.log.borrados[0]).toEqual(['documentos/x/verificacion/2-b.pdf']);
-    expect(p.celda('verificacion').textContent).toContain('—');
+    expect(p.celda('verificacion').textContent).toContain('Sin registro');
   });
 });
 
 describe('mantenimiento realizado con PDF', () => {
   test('el ➕ de la columna abre el registro de mantenimiento, que ahora adjunta el PDF', async () => {
     const p = await abierta();
-    const mas = p.celda('mant_realizado').querySelector('.fa-plus-circle').closest('button');
+    const mas = p.celda('mant_realizado').querySelector('.veh-mas').closest('button');
     expect(mas.getAttribute('onclick')).toContain(`openMantModal('${VEH}')`);
     p.m.openMantModal(VEH);
     expect(p.modales).toContain('veh-mant-modal');

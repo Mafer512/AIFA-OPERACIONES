@@ -938,7 +938,7 @@
         return new Promise((resolve, reject) => {
           reader.onload = async function(e) {
             try {
-              const pdf = await window.pdfjsLib.getDocument(new Uint8Array(e.target.result)).promise;
+              const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(e.target.result) }).promise;
               let fullText = '';
               for (let i = 1; i <= pdf.numPages; i++) {
                 const page = await pdf.getPage(i);
@@ -965,7 +965,7 @@
         try {
           await ensurePdfJsFromCDN();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument(new Uint8Array(ab)).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           const page = await pdf.getPage(1);
           const containerWidth = (prevCanvas && prevCanvas.parentElement) ? prevCanvas.parentElement.clientWidth : 1000;
           // Usar rotación embebida y verificar orientación dominante por texto para neutralizar 180°
@@ -1072,7 +1072,7 @@
         if (!window.Tesseract) throw new Error('Tesseract no disponible');
         pdfStatus.textContent = 'Renderizando páginas para OCR...';
         const ab = await file.arrayBuffer();
-        const pdf = await window.pdfjsLib.getDocument(new Uint8Array(ab)).promise;
+        const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
         const pages = Math.min(maxPages, pdf.numPages);
         const jobs = [];
         let completed = 0;
@@ -2919,7 +2919,7 @@
         try {
           await ensurePdfJsLite();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           const maxPages = Math.min(pdf.numPages, Math.max(1, pages||1));
           const strongLabelRx = /PILOTO\s+AL(?:\s+(?:N[O0º°]\.??|N[ÚU]M(?:ERO)?\.??))?\s+MANDO/i;
           const wordPilot = /\bPILOTO\b/i;
@@ -6504,7 +6504,7 @@ Z,Others,Not specific,Special internal purposes`;
         try {
           await ensurePdfJsLite();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           let text='';
           const pages = Math.min(pdf.numPages, 5);
           for (let i=1;i<=pages;i++){
@@ -6522,7 +6522,7 @@ Z,Others,Not specific,Special internal purposes`;
           if (!file) return '';
           await ensurePdfJsLite();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           const smart = window._mfExtractFolioDigitsSmart || function(txt){ const digits = (txt||'').toString().replace(/\D/g,''); return digits.length >= 3 ? digits.slice(-Math.min(6, digits.length)) : ''; };
           let best = '';
           let bestScore = -Infinity;
@@ -6590,7 +6590,7 @@ Z,Others,Not specific,Special internal purposes`;
         try {
           await ensurePdfJsLite();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           const pages = Math.min(pdf.numPages, Math.max(1, maxPages||1));
           for (let p=1;p<=pages;p++){
             const page = await pdf.getPage(p);
@@ -6876,7 +6876,7 @@ Z,Others,Not specific,Special internal purposes`;
         try {
           await ensurePdfJsLite();
           const ab = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+          const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
           const pages = Math.min(maxPages||2, pdf.numPages);
           const jobs = [];
           let completed = 0;
@@ -6924,7 +6924,7 @@ Z,Others,Not specific,Special internal purposes`;
             try {
               await ensurePdfJsLite();
               const ab = await file.arrayBuffer();
-              const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(ab) }).promise;
+              const pdf = await window.pdfjsLib.getDocument({ isEvalSupported: false, data: new Uint8Array(ab) }).promise;
               const page = await pdf.getPage(1);
               const containerWidth = (canvas && canvas.parentElement) ? canvas.parentElement.clientWidth : 1000;
               const detect = (await (typeof _detectPageDominantRotation==='function' ? _detectPageDominantRotation(page) : Promise.resolve(0))) || 0;

@@ -113,6 +113,9 @@ function fakeSupabase(db, opciones) {
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 const tarea = o => Object.assign({ folio: 1, tipo: 'orden', estatus: 'pendiente', prioridad: 'normal', aviso_dias: 7, recurrencia: 'ninguna',
     checklist: [], evidencias: [], etiquetas: [], subdireccion: 'SSO', entregada_en: null, entregada_por: null, validada_en: null, validada_por: null }, o);
 
@@ -147,13 +150,38 @@ describe('un editor entrega; el Director valida', () => {
     const fila = id => document.querySelector('#seg-body .seg-row[data-id="' + id + '"]');
     const toasts = () => document.getElementById('seg-toasts').textContent;
 
-    test('al palomear la entrega: queda «Por validar», con su nombre', async () => {
+    test('al palomear se abre «Entregar para validación»; cancelar no entrega', async () => {
         fila('e1').querySelector('[data-accion="completar"]').click();
+        await esperar();
+        const caja = document.querySelector('#seg-modal .seg-ent-box');
+        expect(caja).not.toBeNull();
+        expect(caja.textContent).toContain('Inspección de pista');
+        expect(caja.querySelector('#seg-ent-nota')).not.toBeNull();
+        expect(caja.querySelector('[data-ent="archivo"]').textContent).toContain('Tomar foto o elegir archivo');
+        caja.querySelector('[data-ent="cancelar"]').click();
+        await esperar();
+        expect(document.getElementById('seg-modal').hidden).toBe(true);
+        expect(db.seguimiento_tareas.find(x => x.id === 'e1').estatus).toBe('pendiente');
+    });
+
+    test('al entregar: queda «Por validar», con su nombre y lo que se hizo; se ve cómo le llega el aviso a quien valida', async () => {
+        fila('e1').querySelector('[data-accion="completar"]').click();
+        await esperar();
+        const nota = document.getElementById('seg-ent-nota');
+        nota.value = 'Se levantó el acta con el proveedor.';
+        nota.dispatchEvent(new Event('input', { bubbles: true }));
+        await esperar(15);
+        const prev = document.querySelector('#seg-ent-prev').textContent;
+        expect(prev).toContain('lista para validar');
+        expect(prev).toContain('De acuerdo con la tarea «Inspección de pista», Luis García informa que ya se le dio cumplimiento.');
+        expect(prev).toContain('Se levantó el acta con el proveedor.');
+        document.querySelector('#seg-modal [data-ent="entregar"]').click();
         await esperar();
         const t = db.seguimiento_tareas.find(x => x.id === 'e1');
         expect(t.estatus).toBe('por_validar');
         expect(t.entregada_por).toBe('Luis García');
-        expect(toasts()).toContain('Queda «Por validar» hasta que el Director la revise');
+        expect(t.entrega_nota).toBe('Se levantó el acta con el proveedor.');
+        expect(toasts()).toContain('Queda «Por validar» hasta que quien valida la revise; ya se le avisó.');
         expect(fila('e1').querySelector('.seg-hecho').classList.contains('is-validar')).toBe(true);
         expect(fila('e1').classList.contains('is-por_validar')).toBe(true);
         // Ya no aparece como vencida ni la cuenta así el aviso de arriba.
@@ -175,6 +203,7 @@ describe('un editor entrega; el Director valida', () => {
         const barra = document.querySelector('#seg-drawer .seg-barra-hecho');
         expect(barra.classList.contains('is-validar')).toBe(true);
         expect(barra.textContent).toContain('espera la validación del Director');
+        expect(barra.querySelector('.seg-entrega-nota').textContent).toContain('Se levantó el acta');
         expect(barra.querySelector('[data-dr="validar"]')).toBeNull();
         barra.querySelector('[data-dr="retirar"]').click();
         await esperar(2);
@@ -184,6 +213,7 @@ describe('un editor entrega; el Director valida', () => {
     });
 
     test('en cada subtarea anota cómo se hizo', async () => {
+        abrirSubs();
         const item = () => document.querySelector('#seg-ck [data-ck="s1"]');
         item().querySelector('[data-ck-accion="obs-abrir"]').click();
         await esperar(2);
@@ -243,6 +273,17 @@ describe('un editor entrega; el Director valida', () => {
         await esperar(2);
     });
 
+    test('un editor sin «Valida» no puede eliminar: sólo cancelar', async () => {
+        window.seguimientoModule.abrir('e1');
+        await esperar(4);
+        document.querySelector('#seg-drawer [data-dr="mas"]').click();
+        const ops = [...document.querySelectorAll('#seg-menu .seg-menu-item')].map(b => b.textContent);
+        expect(ops.some(t => t.includes('Eliminar'))).toBe(false);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        document.querySelector('#seg-drawer [data-dr="cerrar"]')?.click();
+        await esperar();
+    });
+
     test('lo que el Director ya validó no lo puede reabrir', async () => {
         // Las validadas están entre las cerradas.
         document.getElementById('seg-btn-cerradas').click();
@@ -256,5 +297,36 @@ describe('un editor entrega; el Director valida', () => {
         expect(barra.textContent).toContain('Hecha y validada');
         expect(barra.textContent).toContain('La validó Gonzalo Sandoval');
         expect(barra.querySelector('[data-dr="completar"]')).toBeNull();
+        document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+        await esperar();
+    });
+
+    test('al entregar se adjunta la evidencia (foto o PDF) y queda marcada «De la entrega»', async () => {
+        expect(db.seguimiento_tareas.find(x => x.id === 'e1').estatus).toBe('en_proceso');
+        fila('e1').querySelector('[data-accion="completar"]').click();
+        await esperar();
+        const entrada = document.getElementById('seg-ent-file');
+        expect(entrada.getAttribute('accept')).toBe('image/*,application/pdf');
+        const pdf = new File(['%PDF-1.4'], 'Acta de entrega.pdf', { type: 'application/pdf' });
+        const exe = new File(['MZ'], 'virus.exe', { type: 'application/octet-stream' });
+        Object.defineProperty(entrada, 'files', { value: [pdf, exe], configurable: true });
+        entrada.dispatchEvent(new Event('change', { bubbles: true }));
+        await esperar(2);
+        const lista = document.getElementById('seg-ent-arch').textContent;
+        expect(lista).toContain('Acta de entrega.pdf');
+        expect(lista).not.toContain('virus.exe');
+        expect(toasts()).toContain('virus.exe: sólo fotos o PDF.');
+        document.querySelector('#seg-modal [data-ent="entregar"]').click();
+        await esperar(6);
+        const t = db.seguimiento_tareas.find(x => x.id === 'e1');
+        expect(t.estatus).toBe('por_validar');
+        const ev = t.evidencias.find(x => x.nombre === 'Acta de entrega.pdf');
+        expect(ev).toMatchObject({ entrega: true, tipo: 'pdf' });
+        expect(sb.subidos.some(x => x.nombre === 'Acta de entrega.pdf' && x.ruta.startsWith('e1/'))).toBe(true);
+        window.seguimientoModule.abrir('e1');
+        await esperar(4);
+        expect(document.querySelector('#seg-evid').textContent).toContain('De la entrega');
+        document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+        await esperar();
     });
 });

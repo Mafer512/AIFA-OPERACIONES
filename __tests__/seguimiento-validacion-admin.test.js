@@ -18,6 +18,8 @@ function fakeSupabase(db) {
         from(tabla) {
             const q = { tabla, op: 'select', filtros: [], datos: null, uno: false };
             const correr = () => {
+                // Sin db/seguimiento_incompleta.sql: sigue el botón «Regresar» (con él, seguimiento-incompleta.test.js).
+                if (q.op === 'select' && q.columnas === 'incompleta_nota') return { data: null, error: { message: 'column does not exist' } };
                 const filas = db[tabla] || (db[tabla] = []);
                 const coincide = r => q.filtros.every(([c, v]) => r[c] === v);
                 if (q.op === 'insert') {
@@ -38,7 +40,7 @@ function fakeSupabase(db) {
                 return { data: q.uno ? data[0] || null : data, error: null };
             };
             const api = {
-                select() { return api; }, order() { return api; }, limit() { return api; },
+                select(c) { q.columnas = c; return api; }, order() { return api; }, limit() { return api; },
                 eq(c, v) { q.filtros.push([c, v]); return api; },
                 insert(d) { q.op = 'insert'; q.datos = d; return api; },
                 update(d) { q.op = 'update'; q.datos = d; return api; },
@@ -55,6 +57,9 @@ function fakeSupabase(db) {
     return cliente;
 }
 const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 20)); };
+// Las subtareas de una tarea ya creada salen en un renglón: se abren para editarlas.
+const abrirSubs = () => { let b; while ((b = document.querySelector('#seg-ck [data-ck-accion="expandir"]'))) b.click(); };
+const verDatos = () => { const b = document.querySelector('#seg-drawer [data-dr="datos"]:not(.is-open)'); if (b) b.click(); };
 const tarea = o => Object.assign({ tipo: 'orden', estatus: 'pendiente', prioridad: 'normal', aviso_dias: 7, recurrencia: 'ninguna',
     checklist: [], evidencias: [], etiquetas: [], subdireccion: 'SSO', entregada_en: null, entregada_por: null, validada_en: null, validada_por: null }, o);
 
@@ -70,7 +75,8 @@ beforeAll(async () => {
                     entregada_por: 'Luis García', entregada_en: new Date(Date.now() - 2 * 864e5).toISOString(), fecha_limite: '2026-12-01',
                     checklist: [{ id: 's1', texto: 'Levantamiento en sitio', hecho: true, obs: 'Recorrido con el supervisor.', archivos: [{ path: 'p1/abcdef12.docx', nombre: 'Minuta.docx', tipo: 'docx', tam: 2048 }] }] }),
             tarea({ id: 'p2', folio: 2, titulo: 'Plan de fauna', estatus: 'por_validar', entregada_por: 'Ana Ruiz', entregada_en: new Date().toISOString(),
-                    recurrencia: 'anual', fecha_limite: '2026-11-30', tipo: 'renovacion' }),
+                    recurrencia: 'anual', fecha_limite: '2026-11-30', tipo: 'renovacion',
+                    checklist: [{ id: 'f1', texto: 'Solicitud', hecho: false, fecha_inicio: '2026-11-01', fecha: '2026-11-10' }, { id: 'f2', texto: 'Visita', hecho: false }] }),
             tarea({ id: 'a1', folio: 3, titulo: 'Abierta', fecha_limite: '2026-12-20' }),
         ],
         seguimiento_comentarios: [], seguimiento_actividad: [], agenda_2026: [],
@@ -103,6 +109,9 @@ test('en el detalle revisa cómo se hizo cada subtarea, con sus archivos', async
     const barra = document.querySelector('#seg-drawer .seg-barra-hecho');
     expect(barra.textContent).toContain('Entregada · falta tu validación');
     expect(barra.textContent).toContain('La entregó Luis García');
+    // En un renglón avisa que trae observaciones y archivos; al abrirla se leen.
+    expect(document.querySelector('#seg-ck [data-ck="s1"] .seg-ck-r-obs')).not.toBeNull();
+    abrirSubs();
     const s1 = document.querySelector('#seg-ck [data-ck="s1"]');
     expect(s1.querySelector('textarea[data-ck-accion="obs"]').value).toBe('Recorrido con el supervisor.');
     expect(s1.querySelector('.seg-ck-file').textContent).toContain('Minuta.docx');
@@ -140,6 +149,15 @@ test('«Validar» la deja terminada con su nombre; si se repite, programa la sig
     expect(db.seguimiento_tareas.some(x => x.titulo === 'Plan de fauna' && x.fecha_limite === '2027-11-30')).toBe(true);
     expect(document.querySelector('#seg-drawer .seg-barra-hecho').textContent).toContain('Hecha y validada');
     expect(document.getElementById('seg-validar').textContent).toBe('');
+    // Ya validada, sus subtareas se ven hechas aunque nadie las haya palomeado…
+    const dr = document.getElementById('seg-drawer');
+    expect(dr.querySelector('.seg-resumen .is-avance').textContent).toContain('2 de 2');
+    const casillas = [...dr.querySelectorAll('#seg-ck input[data-ck-accion="marcar"]')];
+    expect(casillas.map(c => [c.checked, c.disabled])).toEqual([[true, true], [true, true]]);
+    expect(dr.querySelector('#seg-ck .seg-ck-pl-bar').classList.contains('is-done')).toBe(true);
+    // …sin cambiar lo guardado: si se reabre, vuelve el avance real. La siguiente empieza de cero.
+    expect(t.checklist.map(i => i.hecho)).toEqual([false, false]);
+    expect(db.seguimiento_tareas.find(x => x.fecha_limite === '2027-11-30').checklist.map(i => i.hecho)).toEqual([false, false]);
 });
 
 test('el admin puede cerrar directo lo que él mismo palomea', async () => {

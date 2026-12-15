@@ -102,6 +102,11 @@ const esperar = async (n = 10) => { for (let i = 0; i < n; i++) await new Promis
 
 describe('descargar el resumen', () => {
     let escrito = '';
+    // La pantalla usa la fecha del equipo: se fija en el día de los datos de ejemplo
+    // (si no, al pasar el mes las tareas de noviembre quedan fuera de «Este mes»).
+    // Sólo la fecha: los tiempos de espera siguen siendo reales.
+    beforeAll(() => { jest.useFakeTimers({ now: new Date(HOY + 'T12:00:00'), doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'nextTick', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'hrtime', 'performance'] }); });
+    afterAll(() => jest.useRealTimers());
     beforeAll(async () => {
         document.body.innerHTML = `
             <nav><a class="menu-item" href="#" id="menu-seguimiento" data-section="seguimiento" style="display:none;">Seguimiento</a></nav>

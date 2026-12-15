@@ -29,7 +29,10 @@ const XLSX = require('xlsx');
 
 const raiz = path.resolve(__dirname, '..');
 const indexSource = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
-const FIXTURE = fs.readFileSync(path.join(raiz, 'docs', 'fbo', 'Lay-out.xlsx'));
+// El Layout real trae datos de operación y no se sube al repositorio: sin él
+// se salta sólo la parte de importación.
+const RUTA_FIXTURE = path.join(raiz, 'docs', 'fbo', 'Lay-out.xlsx');
+const FIXTURE = fs.existsSync(RUTA_FIXTURE) ? fs.readFileSync(RUTA_FIXTURE) : null;
 
 const ARCHIVOS_MODULO = [
     'layout-fbo.js', 'datos.js', 'panel.js',
@@ -431,7 +434,7 @@ describe('movimientos', () => {
     });
 });
 
-describe('importación del Layout', () => {
+(FIXTURE ? describe : describe.skip)('importación del Layout', () => {
     /**
      * La base "ya tiene": AG-2026-000011 con su mismo registro; la BASE2026-0855
      * que coincide con AG-2026-000004 (una sola: se reemplaza); y dos

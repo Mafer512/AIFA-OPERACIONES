@@ -38,9 +38,11 @@
     };
     const CAMPO_NOMBRE = {
         clase: 'Espacio', titulo: 'Nombre', estatus: 'Estatus', prioridad: 'Prioridad', subdireccion: 'Subdirección', gerencia: 'Gerencia',
-        responsable: 'Responsable', fecha_inicio: 'Inicio', fecha_limite: 'Fecha límite', recurrencia: 'Repetición', recurrencia_meses: 'Repetición', tipo: 'Tipo',
+        responsable: 'Responsable', corresponsables: 'Otros responsables', fecha_inicio: 'Inicio', fecha_limite: 'Fecha límite', recurrencia: 'Repetición', recurrencia_meses: 'Repetición', tipo: 'Tipo',
     };
     const DIAS_SEMANA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    // Tamaños del Cronograma: 1 = cabe en la pantalla; más = más ancho, se recorre de lado.
+    const ZOOMS_GANTT = [1, 1.5, 2, 3, 4, 6, 8];
 
     const $ = id => document.getElementById(id);
     const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -63,7 +65,7 @@
         cargado: false, cargando: null, errorCarga: null,
         vista: 'lista', agrupar: 'subdireccion', orden: { campo: 'fecha_limite', asc: true },
         filtros: { texto: '', subdirecciones: [], estatus: [], prioridades: [], tipos: [], responsable: '', situacion: '', verCerradas: false },
-        colapsados: [], cal: null, gantt: { escala: 'semanas', inicio: null, cerradas: new Set() },
+        colapsados: [], cal: null, gantt: { escala: 'semanas', inicio: null, cerradas: new Set(), foco: null, zoom: 1, rango: null, textos: true },
         dr: null, drTimers: {}, menu: null, pintando: 0, sucio: false,
         arrastrando: null, gruposPintados: new Map(),
     };
@@ -77,7 +79,9 @@
             if (Array.isArray(p.colapsados)) state.colapsados = p.colapsados.slice(0, 60);
             if (typeof p.verCerradas === 'boolean') state.filtros.verCerradas = p.verCerradas;
             if (p.orden && p.orden.campo) state.orden = { campo: String(p.orden.campo), asc: p.orden.asc !== false };
-            if (p.escala === 'meses' || p.escala === 'semanas') state.gantt.escala = p.escala;
+            if (p.escala === 'meses' || p.escala === 'semanas' || p.escala === 'todo') state.gantt.escala = p.escala;
+            if (ZOOMS_GANTT.includes(p.zoom)) state.gantt.zoom = p.zoom;
+            if (typeof p.textosGantt === 'boolean') state.gantt.textos = p.textosGantt;
             if (typeof p.guiaOculta === 'boolean') state.guiaOculta = p.guiaOculta;
             if (p.espacio === 'diaria' || p.espacio === 'agenda') state.espacio = p.espacio;
             if (p.diaAdd && typeof p.diaAdd === 'object') {
@@ -90,7 +94,7 @@
         try {
             localStorage.setItem(PREFS, JSON.stringify({
                 vista: state.vista, agrupar: state.agrupar, colapsados: state.colapsados,
-                verCerradas: state.filtros.verCerradas, orden: state.orden, escala: state.gantt.escala, guiaOculta: Boolean(state.guiaOculta),
+                verCerradas: state.filtros.verCerradas, orden: state.orden, escala: state.gantt.escala, zoom: state.gantt.zoom, textosGantt: state.gantt.textos !== false, guiaOculta: Boolean(state.guiaOculta),
                 espacio: state.espacio, diaAdd: { para: state.diaAdd.para, sd: state.diaAdd.sd },
             }));
         } catch (_) { /* nada */ }
@@ -123,10 +127,42 @@
 
     const puedeEditar = () => state.rol === 'admin' || state.rol === 'editor';
     const esAdmin = () => state.rol === 'admin';
-    /* Validación del Director: con db/seguimiento_validacion.sql, lo que marca
-       como hecho quien no es admin queda «Por validar» hasta que un admin de
-       Seguimiento (el Director de Operación) lo valida o lo regresa. */
-    const requiereValidar = () => Boolean(state.conValidacion) && !esAdmin();
+    /* Validación: con db/seguimiento_validacion.sql, lo que marca como hecho
+       quien no valida queda «Por validar» hasta que alguien que valida lo da
+       por terminado o lo regresa. Validan el admin (el Director de Operación)
+       y, con db/seguimiento_validadores.sql, los editores con la casilla
+       «Valida» en Acceso (sólo lo de su área). */
+    const puedeValidar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
+    const requiereValidar = () => Boolean(state.conValidacion) && !puedeValidar();
+    /* Validación por niveles (db/seguimiento_cadena.sql): al entregar, la tarea lleva su
+       cadena (Coordinación → Gerencia → Subdirección → Dirección, según el organigrama)
+       y cada quien la valida cuando le toca. Sin cadena, valida quien siempre validó. */
+    const pasoActual = t => (t && Array.isArray(t.cadena) && t.cadena_paso != null && t.cadena[t.cadena_paso]) || null;
+    const conCadenaPendiente = t => Boolean(pasoActual(t));
+    function meToca(t) {
+        if (!t || t.estatus !== 'por_validar') return false;
+        const p = pasoActual(t);
+        if (!p) return puedeValidar();
+        if (esAdmin()) return true;
+        const yo = String(usuario().email || '').toLowerCase();
+        if (yo && String(p.email || '').toLowerCase() === yo) return true;
+        // Suplente: un editor con «Valida» en esa área (el paso de la Dirección, sólo un admin).
+        return state.rol === 'editor' && Boolean(state.validador) && enMiArea(t.subdireccion, t.gerencia) && !p.admin;
+    }
+    /** Lo que espera a quien está conectado (para contar): su paso, o sin cadena, lo de siempre.
+        El Director puede validar cualquiera, pero sólo cuenta las que ya llegaron a él. */
+    function esMiTurno(t) {
+        if (!meToca(t)) return false;
+        const p = pasoActual(t);
+        if (!p) return true;
+        const yo = String(usuario().email || '').toLowerCase();
+        // El paso de la Dirección sin titular con usuario: le toca a cualquier admin.
+        if (p.admins) return esAdmin();
+        return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador) && !p.admin);
+    }
+    /* Eliminar: sólo el admin, o quien valida (sólo lo de su área: la base lo
+       limita con db/seguimiento_eliminar.sql). Los demás, si ya no aplica, la cancelan. */
+    const puedeEliminar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
     /* El área de la cuenta: un gerente trabaja su gerencia y lo de toda su
        subdirección; un subdirector, toda su subdirección; sin área, todo. La
        base aplica la misma regla (db/seguimiento_alcance_por_area.sql). */
@@ -187,12 +223,68 @@
             (e.c ? ' data-tip-c="' + esc(e.c) + '"' : '');
     }
 
-    /** Iniciales en un círculo. Con conTip, el nombre completo al pasar el ratón. */
-    function avatar(nombre, conTip) {
+    /** Iniciales en un círculo. Con conTip, el nombre completo al pasar el ratón.
+        Con cargo, el círculo lleva las iniciales de la persona y el globo dice
+        el cargo y quién lo ocupa. */
+    function avatar(nombre, conTip, cargo) {
         const n = String(nombre || '').trim();
         if (!n) return '<span class="seg-avatar is-empty"' + (conTip ? tip('Sin responsable', 'Asígnale a alguien para poder recordarle.', { ico: 'user-slash' }) : '') +
             '><i class="fas fa-user" style="font-size:.7rem"></i></span>';
-        return '<span class="seg-avatar" style="--c:' + C.colorDeNombre(n) + '"' + (conTip ? tip(n, 'Responsable', { ico: 'user' }) : '') + '>' + esc(C.iniciales(n)) + '</span>';
+        const k = String(cargo || '').trim();
+        return '<span class="seg-avatar" style="--c:' + C.colorDeNombre(n) + '"' + (conTip ? tip(k || n, k ? n : 'Responsable', { ico: k ? 'id-badge' : 'user' }) : '') + '>' + esc(C.iniciales(n)) + '</span>';
+    }
+    /** El responsable de una tarea: con cargo, «responsable» es el cargo y
+        «responsable_nombre» la persona que lo ocupa. */
+    const personaDe = t => String((t && (t.responsable_nombre || t.responsable)) || '').trim();
+    const avatarT = (t, conTip) => avatar(personaDe(t), conTip, t && t.responsable_nombre ? t.responsable : '');
+    /** Tareas asignadas por nombre a alguien que ya tiene cargo capturado: se
+        ven con su cargo (como si se hubieran asignado al cargo). Sólo en
+        pantalla: la base cambia al reasignarla o con el paso 3 de
+        db/seguimiento_cargos.sql. */
+    function alCargo(t) {
+        if (!state.conCargo || !t || !state.cargoPorNombre) return t;
+        [t].concat(otrosDe(t)).forEach(x => {
+            if (x.responsable_nombre || !x.responsable) return;
+            const cargo = state.cargoPorNombre.get(C.normalizar(x.responsable));
+            if (cargo) { x.responsable_nombre = x.responsable; x.responsable = cargo; }
+        });
+        return t;
+    }
+
+    /* Varios responsables: el principal va en «responsable» (con él se
+       agrupa, se filtra y se cuenta) y los demás en «corresponsables», cada
+       uno con la misma forma: { responsable, responsable_nombre,
+       responsable_tel, responsable_num, responsable_nota }. La nota es lo
+       que se le pide a esa persona y va en su recordatorio por WhatsApp. */
+    const MAX_OTROS = 10;
+    const otrosDe = t => (t && Array.isArray(t.corresponsables)
+        ? t.corresponsables.filter(x => x && typeof x === 'object' && String(x.responsable || '').trim()) : []);
+    /** El principal y luego los demás. */
+    const todosResp = t => (t && t.responsable ? [t] : []).concat(otrosDe(t));
+    const responsablesTxt = t => todosResp(t).map(x => x.responsable).join(', ');
+    /** Iniciales del principal y, si hay más, un «+N» con todos en el globo. */
+    function avataresT(t, conTip) {
+        const otros = otrosDe(t);
+        if (!otros.length || !t.responsable) return avatarT(t, conTip);
+        const todos = todosResp(t).map(x => x.responsable + (x.responsable_nombre ? ' (' + x.responsable_nombre + ')' : '')).join(' · ');
+        return '<span class="seg-avatares">' + avatarT(t, conTip) +
+            '<span class="seg-avatar is-mas"' + (conTip ? tip(plural(otros.length + 1, 'responsable', 'responsables'), todos, { ico: 'users' }) : '') + '>+' + otros.length + '</span></span>';
+    }
+    /* A quién le toca cada subtarea: sólo con dos o más responsables. La persona
+       se arrastra a la subtarea, o se elige en «Asignar» (en el teléfono). */
+    const repartible = t => C.personasDe(t).length > 1;
+    const puedeRepartirSubs = t => puedeEditar() && t.estatus !== 'completada' && repartible(t);
+    const normal = p => C.normalizar(p).replace(/\s+/g, ' ');
+    const soyYo = p => normal(p) === normal(usuario().nombre) || (state.mios || []).includes(normal(p));
+    const chipPersona = (p, n) => '<span class="seg-persona" draggable="true" role="button" tabindex="0" data-ck-accion="persona" data-persona="' + esc(p) + '"' +
+        tip(p, 'Arrastra a su subtarea, o haz clic para elegirla.', { ico: 'hand-pointer' }) + '>' + avatar(p) + '<span class="seg-persona-nom">' + esc(p) + '</span>' +
+        (n ? '<span class="seg-persona-n">' + n + '</span>' : '') + '</span>';
+    /** Lo elegido en la lista, con la forma de un responsable de la tarea. */
+    function itemResponsable(p) {
+        const cargo = state.conCargo ? String(p.cargo || '').trim() : '';
+        return Object.assign({ responsable: cargo || p.nombre, responsable_nombre: cargo ? p.nombre : null, responsable_tel: p.tel || null, responsable_num: p.num || null, responsable_nota: null },
+            // Con su cuenta: los avisos le llegan a esa persona aunque haya otra con el mismo nombre.
+            state.conMejoras ? { responsable_email: (p.cuenta && p.email) || null } : {});
     }
 
     const linkify = html => html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
@@ -238,13 +330,18 @@
                 '<div class="seg-logo"><i class="fas fa-list-check"></i></div>' +
                 '<div>' +
                   '<div class="seg-crumb"><span>Dirección de Operación</span><i class="fas fa-chevron-right" style="font-size:.55rem"></i>' +
-                  '<span class="seg-crumb-tag">Seguimiento</span><span class="seg-crumb-hoy" id="seg-hoy">' + esc(textoHoy()) + '</span></div>' +
+                  '<span class="seg-crumb-tag">Seguimiento</span><span class="seg-crumb-hoy" id="seg-hoy">' + esc(textoHoy()) + '</span>' +
+                    '<span class="seg-envivo" id="seg-envivo" hidden aria-live="polite"></span></div>' +
                   '<h2>Seguimiento de órdenes y pendientes</h2>' +
                 '</div>' +
               '</div>' +
               '<div class="seg-head-actions">' +
                 '<button type="button" class="seg-btn" id="seg-btn-guia"' + tip('Guía', 'Cómo organizar tu información y dar de alta una tarea.', { ico: 'book-open' }) + '><i class="fas fa-book-open"></i>Guía</button>' +
+                // Tutorial interactivo (js/seguimiento-tutorial.js): sólo para quien crea tareas.
+                '<button type="button" class="seg-btn" id="seg-btn-tutorial" hidden' + tip('Tutorial', 'Te enseño a crear una tarea: el cursor se mueve por la página y lo hace contigo.', { ico: 'graduation-cap' }) + '><i class="fas fa-graduation-cap"></i>Tutorial</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-resumen"' + tip('Descargar resumen', 'Resumen ejecutivo en PDF o Excel: indicadores, quién hizo qué y cuánto tardó.', { ico: 'download' }) + '><i class="fas fa-download"></i>Descargar resumen</button>' +
+                '<button type="button" class="seg-btn seg-btn-avisos" id="seg-btn-avisos" hidden' + tip('Avisos al teléfono', 'Para que te llegue al teléfono cuando te entreguen una tarea para validar.', { ico: 'bell' }) + '><i class="fas fa-bell"></i>Avisos</button>' +
+                '<button type="button" class="seg-btn" id="seg-btn-historial" hidden' + tip('Historial', 'Quién dio de alta, cambió o eliminó cada tarea, y cuándo. Lo registra la base.', { ico: 'clock-rotate-left' }) + '><i class="fas fa-clock-rotate-left"></i>Historial</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-acceso" hidden' + tip('Quién puede ver Seguimiento', 'Agrega o quita cuentas y elige su rol.', { ico: 'user-lock' }) + '><i class="fas fa-user-plus"></i>Acceso</button>' +
                 '<button type="button" class="seg-btn seg-btn-primary" id="seg-btn-nueva"' + tip('Nueva tarea', 'Registra una orden, renovación, certificado o pendiente.', { kbd: 'N', ico: 'plus' }) + '><i class="fas fa-plus"></i>Nueva tarea<kbd class="seg-kbd" aria-hidden="true">N</kbd></button>' +
               '</div>' +
@@ -256,7 +353,7 @@
                 VISTAS.map(v => '<button type="button" class="seg-view" role="tab" data-vista="' + v.clave + '"' + tip(v.nombre, v.ayuda, { ico: v.icono }) + '><i class="fas fa-' + v.icono + '"></i>' + v.nombre + '</button>').join('') +
               '</nav>' +
               '<div class="seg-tools">' +
-                '<label class="seg-search"' + tip('Buscar', 'Por nombre, responsable, oficio, folio (SEG-0001) o etiqueta.', { kbd: '/', ico: 'magnifying-glass' }) + '><i class="fas fa-magnifying-glass"></i>' +
+                '<label class="seg-search"' + tip('Buscar', 'Por nombre, responsable, oficio, folio (SSO-001) o etiqueta.', { kbd: '/', ico: 'magnifying-glass' }) + '><i class="fas fa-magnifying-glass"></i>' +
                   '<input id="seg-q" type="search" placeholder="Buscar tarea, responsable, oficio…" autocomplete="off" aria-label="Buscar"><kbd>/</kbd></label>' +
                 '<button type="button" class="seg-tool" id="seg-btn-filtros"' + tip('Filtrar', 'Por situación, estatus, prioridad, tipo o responsable.', { ico: 'filter' }) + '><i class="fas fa-filter"></i>Filtros<span class="seg-badge" id="seg-nfiltros" hidden></span></button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-agrupar"' + tip('Agrupar la lista', 'Por subdirección, estatus, responsable, prioridad, tipo o vencimiento.', { ico: 'layer-group' }) + '><i class="fas fa-layer-group"></i><span id="seg-agrupar-txt"></span></button>' +
@@ -266,7 +363,15 @@
             '<div class="seg-chips" id="seg-chips" role="group" aria-label="Subdirecciones"></div>' +
             '<div class="seg-alerta is-validar" id="seg-validar"></div>' +
             '<div class="seg-alerta" id="seg-alerta"></div>' +
-            '<div id="seg-body" class="seg-body"></div>';
+            '<div id="seg-body" class="seg-body"></div>' +
+            // En el teléfono: barra de abajo con las vistas, «Nueva» y «Más» (seguimiento.css la muestra sólo en pantallas chicas).
+            '<nav class="seg-nav-movil" id="seg-nav-movil" aria-label="Navegación de Seguimiento">' +
+              '<button type="button" class="seg-nav-btn" data-mov="lista"><i class="fas fa-list-ul"></i><span>Lista</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="tablero"><i class="fas fa-table-columns"></i><span>Tablero</span></button>' +
+              '<button type="button" class="seg-nav-btn seg-nav-nueva" data-mov="nueva" aria-label="Nueva tarea"><span class="seg-nav-mas"><i class="fas fa-plus"></i></span><span>Nueva</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="cronograma"><i class="fas fa-chart-gantt"></i><span>Cronograma</span></button>' +
+              '<button type="button" class="seg-nav-btn" data-mov="mas" aria-haspopup="true"><i class="fas fa-ellipsis"></i><span>Más</span></button>' +
+            '</nav>';
         conectarEsqueleto();
     }
 
@@ -291,6 +396,11 @@
             html = '<div class="seg-empty seg-gate"><div class="seg-empty-ico" style="color:var(--seg-danger);background:var(--seg-danger-soft)"><i class="fas fa-plug-circle-xmark"></i></div>' +
                 '<h3>No se pudo cargar Seguimiento</h3><p>' + esc(state.errorCarga || 'Revisa tu conexión.') + '</p>' +
                 '<button type="button" class="seg-btn seg-btn-primary" id="seg-reintentar-acceso"><i class="fas fa-rotate"></i>Reintentar</button></div>';
+        } else if (tipo === 'sin_acceso') {
+            html = '<div class="seg-empty seg-gate"><div class="seg-empty-ico"><i class="fas fa-user-lock"></i></div>' +
+                '<h3>Tu usuario no tiene acceso a Seguimiento</h3>' +
+                '<p>Pídeselo a un administrador de Seguimiento: te da de alta en <b>Seguimiento → Acceso</b> con tu área. Después vuelve a entrar.</p>' +
+                '<button type="button" class="seg-btn seg-btn-primary" id="seg-reintentar-acceso"><i class="fas fa-rotate"></i>Ya me lo dieron, revisar de nuevo</button></div>';
         } else {
             html = '';
         }
@@ -310,6 +420,26 @@
         const ver = Boolean(state.rol);
         link.style.display = ver ? '' : 'none';
         link.setAttribute('aria-hidden', ver ? 'false' : 'true');
+        // Quién entra lo decide Acceso (y la base), no la lista de módulos de Usuarios:
+        // si está en Acceso, el menú y la sección se le muestran aunque falte esa casilla.
+        if (ver) {
+            link.classList.remove('perm-hidden');
+            $('seguimiento-section')?.classList.remove('perm-hidden');
+            for (let g = link.parentElement; g; g = g.parentElement) if (g.classList && g.classList.contains('si-group')) g.classList.remove('perm-hidden');
+        }
+        // Los permisos de la plataforma se aplican a su ritmo: si vuelven a esconder el
+        // enlace (o su grupo) a alguien que sí está en Acceso, se vuelve a mostrar.
+        if (!link.dataset.segVigila && typeof MutationObserver === 'function') {
+            link.dataset.segVigila = '1';
+            const vigila = new MutationObserver(() => {
+                if (!state.rol) return;
+                const tapado = link.classList.contains('perm-hidden')
+                    || [...document.querySelectorAll('#sidebar-nav .si-group.perm-hidden')].some(g => g.contains(link));
+                if (tapado) pintarMenu();
+            });
+            vigila.observe(link, { attributes: true, attributeFilter: ['class'] });
+            for (let g = link.parentElement; g; g = g.parentElement) if (g.classList && g.classList.contains('si-group')) vigila.observe(g, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function revisarAcceso() {
@@ -331,7 +461,7 @@
                 return null;
             }
             const meta = sesion.user.user_metadata || {};
-            state.sesion = { email: String(sesion.user.email || '').toLowerCase(), nombre: String(meta.full_name || meta.name || '').trim() };
+            state.sesion = { email: String(sesion.user.email || '').toLowerCase(), nombre: String(meta.full_name || meta.name || '').trim(), uid: sesion.user.id || '' };
             state.sinSesion = false;
             const u = usuario();
             try {
@@ -352,6 +482,8 @@
             await cargarMiArea(c);
             state.revisado = true;
             pintarMenu();
+            // Con acceso: cambios en tiempo real y la campanita de avisos.
+            if (state.rol && state.rol !== 'instalar') { conectarTiempoReal(); iniciarCampana(); }
             return state.rol;
         })().finally(() => { state.revisando = null; });
         return state.revisando;
@@ -361,10 +493,15 @@
        las columnas (falta db/seguimiento_alcance_por_area.sql), todo sigue igual. */
     async function cargarMiArea(c) {
         state.area = C.ALCANCE_DIRECCION;
+        state.validador = false;
         if (!state.rol || state.rol === 'instalar' || state.rol === 'admin') return;
         try {
             const { data, error } = await c.from('seguimiento_acceso').select('*').eq('email', state.sesion.email).limit(1);
-            if (!error && data && data[0]) state.area = C.alcanceDeAcceso(data[0]);
+            if (!error && data && data[0]) {
+                state.area = C.alcanceDeAcceso(data[0]);
+                // Casilla «Valida» (db/seguimiento_validadores.sql).
+                state.validador = data[0].puede_validar === true;
+            }
         } catch (_) { /* sin área: toda la Dirección */ }
     }
 
@@ -372,6 +509,8 @@
         state.area = C.ALCANCE_DIRECCION; state.directorio = null;
         state.rol = null; state.revisado = false; state.cargado = false; state.tareas = []; state.nComent = new Map();
         state.sesion = { email: '', nombre: '' };
+        desconectarTiempoReal();
+        apagarCampana();
         state.personas = []; state.personasCargadas = false;
         cerrarDrawer(true);
         pintarMenu();
@@ -395,8 +534,12 @@
         if (!$('seg-body')) pintarEsqueleto();
         const acc = $('seg-btn-acceso');
         if (acc) acc.hidden = !esAdmin();
+        const his = $('seg-btn-historial');
+        if (his) his.hidden = !esAdmin();
         const nueva = $('seg-btn-nueva');
         if (nueva) nueva.hidden = !puedeEditar();
+        const tuto = $('seg-btn-tutorial');
+        if (tuto) tuto.hidden = !puedeEditar() || !window.SeguimientoTutorial;
         if (!state.cargado) {
             pintarCargando();
             const ok = await cargar();
@@ -404,6 +547,13 @@
             cargarPersonas();
         }
         renderTodo();
+        pintarBotonAvisos();
+        pintarEnVivo();
+        abrirTareaPendiente();
+        if (state.abrirAvisos) {
+            state.abrirAvisos = false;
+            setTimeout(() => { const b = $('seg-btn-avisos'); if (b && !b.hidden) menuAvisos(b); }, 300);
+        }
     }
 
     /* Sin acceso no hay nada que mostrar: se regresa a la sección de inicio
@@ -412,10 +562,12 @@
     function salirDeSeccion() {
         const shell = $('seg-shell');
         if (shell) shell.innerHTML = '';
-        if (state.sinSesion || typeof window.showSection !== 'function') return;
+        if (state.sinSesion) return;
+        if (typeof window.showSection !== 'function') { pintarPuerta('sin_acceso'); return; }
         let destino = 'operaciones-totales';
         try { if (typeof window.getDefaultAllowedSection === 'function') destino = window.getDefaultAllowedSection() || destino; } catch (_) { /* nada */ }
         if (destino !== 'seguimiento') window.showSection(destino);
+        else pintarPuerta('sin_acceso');      // es su único módulo: que sepa por qué no ve nada
     }
 
     function pintarCargando() {
@@ -426,27 +578,108 @@
     /* ==========================================================================
        Datos
        ========================================================================== */
+    /* Al abrir no se traen las tareas cerradas de hace más de un año (con el
+       uso, serían la mayor parte): se piden al ver las cerradas o al descargar
+       un resumen de un periodo más viejo. */
+    const DIAS_HISTORIAL = 400;
+    const corteHistorial = () => C.sumarDias(hoy(), -DIAS_HISTORIAL);
+    function consultaTareas(c) {
+        let q = c.from('seguimiento_tareas').select('*');
+        if (!state.historialCompleto && typeof q.or === 'function') {
+            q = q.or('estatus.not.in.(completada,cancelada),actualizado_en.gte.' + corteHistorial());
+        } else {
+            state.historialCompleto = true;   // (sin filtro, ya viene todo)
+        }
+        return q.order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000);
+    }
+    /** Trae las cerradas de hace más de un año, si todavía no están. */
+    let historialPromesa = null;
+    function asegurarHistorial() {
+        if (state.historialCompleto) return Promise.resolve(true);
+        if (historialPromesa) return historialPromesa;
+        historialPromesa = (async () => {
+            const c = await sb();
+            const { data, error } = await c.from('seguimiento_tareas').select('*')
+                .in('estatus', ['completada', 'cancelada']).lt('actualizado_en', corteHistorial()).limit(20000);
+            if (error) { toast('No se pudieron traer las tareas más viejas: ' + errTxt(error), 'error'); return false; }
+            const ya = new Set(state.tareas.map(t => t.id));
+            (data || []).filter(x => !ya.has(x.id) && enMiArea(x.subdireccion, x.gerencia)).forEach(x => state.tareas.push(alCargo(x)));
+            state.historialCompleto = true;
+            renderPronto();
+            return true;
+        })().finally(() => { historialPromesa = null; });
+        return historialPromesa;
+    }
+
+    /* Mis nombres: además del mío, el de las tareas donde quedé asignado con mi
+       cuenta (db/seguimiento_mejoras.sql), aunque ahí se haya escrito distinto. */
+    function misNombres() {
+        const yo = usuario().email;
+        const base = (state.misosBase || state.mios || []).slice();
+        state.misosBase = base;
+        if (!yo) { state.mios = base; return; }
+        const extra = new Set(base);
+        state.tareas.forEach(t => todosResp(t).forEach(x => { if (String(x.responsable_email || '').toLowerCase() === yo) extra.add(normal(personaDe(x))); }));
+        state.mios = [...extra];
+    }
+
     function cargar() {
         if (state.cargando) return state.cargando;
         state.cargando = (async () => {
             const c = await sb();
             if (!c) throw new Error('Supabase no está disponible.');
-            const [t, cm, val, esp] = await Promise.all([
-                c.from('seguimiento_tareas').select('*').order('fecha_limite', { ascending: true, nullsFirst: false }).limit(5000),
-                c.from('seguimiento_comentarios').select('tarea_id').limit(50000),
-                // Si la columna existe, ya se corrió db/seguimiento_validacion.sql.
-                c.from('seguimiento_tareas').select('entregada_en').limit(1),
-                // Y si existe «clase», ya se corrió db/seguimiento_diarias.sql.
-                c.from('seguimiento_tareas').select('clase').limit(1),
+            const llamar = (f, args) => Promise.resolve().then(() => c.rpc(f, args)).catch(e => ({ error: e }));
+            // Lo instalado se pregunta en una sola llamada (db/seguimiento_mejoras.sql) y el
+            // número de comentarios lo cuenta la base; sin ese script, como antes.
+            const [t, cmBase, capR] = await Promise.all([
+                consultaTareas(c), llamar('seguimiento_n_comentarios'), llamar('seguimiento_capacidades'),
             ]);
             if (t.error) throw t.error;
+            const cap = capR && !capR.error && capR.data && typeof capR.data === 'object' && capR.data.columnas ? capR.data : null;
+            const cm = cmBase && !cmBase.error && Array.isArray(cmBase.data) ? cmBase
+                : await c.from('seguimiento_comentarios').select('tarea_id').limit(50000);
+            const columna = col => (cap ? Promise.resolve(cap.columnas[col] ? {} : { error: { message: 'no existe' } }) : c.from('seguimiento_tareas').select(col).limit(1));
+            const [val, esp, car, cor, nta, ent, inc, mail, rep, cad] = await Promise.all([
+                columna('entregada_en'),        // db/seguimiento_validacion.sql
+                columna('clase'),               // db/seguimiento_diarias.sql
+                columna('responsable_nombre'),  // db/seguimiento_cargos.sql (tareas al cargo)
+                columna('corresponsables'),     // varios responsables por tarea (mismo script)
+                columna('responsable_nota'),    // la nota para el responsable principal
+                columna('entrega_nota'),        // entrega con nota y aviso (db/seguimiento_entregas_push.sql)
+                columna('incompleta_nota'),     // estatus Incompleta (db/seguimiento_incompleta.sql)
+                columna('responsable_email'),   // cada responsable con su cuenta (db/seguimiento_mejoras.sql)
+                // Cada quien entrega su subtarea (db/seguimiento_entrega_subtareas.sql).
+                cap ? Promise.resolve({ data: cap.reparto }) : llamar('seguimiento_mi_reparto'),
+                columna('cadena'),              // validación por niveles (db/seguimiento_cadena.sql)
+            ]);
+            state.conCadena = Boolean(cad && !cad.error);
             state.conValidacion = Boolean(val && !val.error);
             state.conDiarias = Boolean(esp && !esp.error);
+            state.conCargo = Boolean(car && !car.error);
+            state.conCorresp = Boolean(cor && !cor.error);
+            state.conNota = Boolean(nta && !nta.error);
+            state.conEntrega = Boolean(ent && !ent.error);
+            state.conIncompleta = state.conValidacion && Boolean(inc && !inc.error);
+            state.conMejoras = Boolean(mail && !mail.error);
+            const rd = rep && !rep.error && rep.data && typeof rep.data === 'object' && Array.isArray(rep.data.con_cuenta) ? rep.data : null;
+            state.conEntregaSub = Boolean(rd);
+            state.mios = rd ? (rd.mios || []).map(normal) : [];
+            state.misosBase = state.mios.slice();
+            state.conCuenta = rd ? new Set(rd.con_cuenta.map(normal)) : null;
             if (!state.conDiarias) state.espacio = 'agenda';
             state.tareas = (t.data || []).filter(x => enMiArea(x.subdireccion, x.gerencia));
+            state.tareas.forEach(alCargo);
+            misNombres();
             state.nComent = new Map();
-            (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + 1));
+            (cm.data || []).forEach(r => state.nComent.set(r.tarea_id, (state.nComent.get(r.tarea_id) || 0) + (r.n != null ? Number(r.n) || 0 : 1)));
             state.cargado = true;
+            if (state.filtros.verCerradas && !state.historialCompleto) setTimeout(asegurarHistorial, 0);
+            // Quien crea tareas: el mapa del organigrama listo de antemano (subdirector automático y cadena).
+            if (puedeEditar() && !state.mapaPreparado) {
+                state.mapaPreparado = true;
+                const listo = () => { try { prepararSubdirectores(); } catch (_) { /* no estorba */ } };
+                if (window.requestIdleCallback) window.requestIdleCallback(listo, { timeout: 4000 }); else setTimeout(listo, 1500);
+            }
             state.errorCarga = null;
             return true;
         })().catch(e => {
@@ -472,7 +705,7 @@
     async function cuentasResponsables(c) {
         const limpiar = filas => (filas || []).map(x => ({
             email: String(x.email || '').trim().toLowerCase(), nombre: String(x.nombre || x.full_name || '').trim(),
-            sd: x.subdireccion || '', ger: x.gerencia || '',
+            sd: x.subdireccion || '', ger: x.gerencia || '', cargo: String(x.cargo || '').trim(),
         })).filter(x => x.email.includes('@'));
         try {
             const r = await c.rpc('seguimiento_responsables');
@@ -493,11 +726,15 @@
         state.personasCargadas = true;
         state.personasPromesa = (async () => {
             const mapa = new Map();
+            const porNombre1 = new Map();
+            // Cada cuenta es una persona aunque dos se llamen igual; lo demás se junta por nombre.
             const agregar = (nombre, extra) => {
                 const n = String(nombre || '').trim().replace(/\s+/g, ' ');
                 if (!n || /^vacante/i.test(n)) return;
-                const k = C.normalizar(n);
-                if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '' }, extra || {})); return; }
+                const kn = C.normalizar(n);
+                const k = extra && extra.cuenta && extra.email ? 'cta:' + extra.email : (porNombre1.get(kn) || 'n:' + kn);
+                if (!porNombre1.has(kn)) porNombre1.set(kn, k);
+                if (!mapa.has(k)) { mapa.set(k, Object.assign({ nombre: n, num: null, tel: '', puesto: '', cargo: '' }, extra || {})); return; }
                 const p = mapa.get(k);
                 Object.keys(extra || {}).forEach(x => { if (!p[x] && extra[x]) p[x] = extra[x]; });
             };
@@ -515,25 +752,57 @@
                 const col = C.colaboradorDeCuenta(cta, activos);
                 if (col) yaUsados.add(col);
                 const nombre = cta.nombre || (col && String(col['Nombre'] || '').trim()) || nombreDeUsuario(cta.email);
-                agregar(nombre, Object.assign({ email: cta.email, cuenta: true, sd: cta.sd, ger: cta.ger }, datosColaborador(col)));
+                agregar(nombre, Object.assign({ email: cta.email, cuenta: true, sd: cta.sd, ger: cta.ger, cargo: cta.cargo }, datosColaborador(col)));
             });
             activos.forEach(r => { if (!yaUsados.has(r)) agregar(r['Nombre'], datosColaborador(r)); });
-            state.tareas.forEach(t => agregar(t.responsable, { tel: t.responsable_tel || '' }));
+            // Quien ya tiene tareas: con cargo, la persona es responsable_nombre.
+            state.tareas.forEach(t => todosResp(t).forEach(x => agregar(personaDe(x), Object.assign({ tel: x.responsable_tel || '' }, x.responsable_nombre ? { cargo: x.responsable } : {}))));
             state.personas = [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+            // Quien tiene cargo: sus tareas asignadas por nombre se ven con el cargo.
+            const porNombre = new Map();
+            cuentas.forEach(cta => { if (cta.cargo && cta.nombre) porNombre.set(C.normalizar(cta.nombre), cta.cargo); });
+            state.personas.forEach(p => { if (p.cuenta && p.cargo) porNombre.set(C.normalizar(p.nombre), p.cargo); });
+            state.cargoPorNombre = porNombre;
+            const sinCargo = () => state.tareas.reduce((n, t) => n + todosResp(t).filter(x => !x.responsable_nombre).length, 0);
+            const antes = sinCargo();
+            state.tareas.forEach(alCargo);
+            if (sinCargo() !== antes) renderPronto();
         })().finally(() => { state.personasPromesa = null; });
         return state.personasPromesa;
     }
 
     /* ---------- Escritura ---------- */
-    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num'];
+    const TEXTOS_NULOS = ['descripcion', 'gerencia', 'responsable', 'responsable_tel', 'referencia', 'responsable_num', 'responsable_nombre', 'responsable_nota', 'entrega_nota', 'incompleta_nota'];
     function limpiarFila(datos) {
         const f = Object.assign({}, datos);
+        // Sin db/seguimiento_cargos.sql la columna no existe: no se manda.
+        if (!state.conCargo) delete f.responsable_nombre;
+        if (!state.conNota) delete f.responsable_nota;
+        if (!state.conEntrega) delete f.entrega_nota;
+        if (!state.conIncompleta) { delete f.incompleta_nota; delete f.incompleta_por; }
+        // La cadena la revisa la base (db/seguimiento_cadena.sql); sin ese script no se manda.
+        if (!state.conCadena) { delete f.cadena; delete f.cadena_paso; }
+        delete f.cadena_paso;
+        if (!state.conMejoras) delete f.responsable_email;
+        else if ('responsable_email' in f) f.responsable_email = String(f.responsable_email || '').trim().toLowerCase() || null;
+        // Sin la columna «corresponsables» tampoco se mandan los demás responsables.
+        if (!state.conCorresp) delete f.corresponsables;
+        else if ('corresponsables' in f) {
+            const corto = (v, n) => (String(v == null ? '' : v).trim().slice(0, n) || null);
+            f.corresponsables = (Array.isArray(f.corresponsables) ? f.corresponsables : []).slice(0, MAX_OTROS)
+                .map(x => Object.assign({ responsable: corto(x && x.responsable, C.LIMITES.responsable), responsable_nombre: corto(x && x.responsable_nombre, C.LIMITES.responsable),
+                    responsable_tel: corto(x && x.responsable_tel, C.LIMITES.telefono), responsable_num: corto(x && x.responsable_num, 40),
+                    responsable_nota: corto(x && x.responsable_nota, C.LIMITES.nota) },
+                    state.conMejoras && x && x.responsable_email ? { responsable_email: String(x.responsable_email).trim().toLowerCase() } : {}))
+                .filter(x => x.responsable);
+        }
         TEXTOS_NULOS.forEach(k => { if (k in f) { const v = String(f[k] == null ? '' : f[k]).trim(); f[k] = v || null; } });
         ['fecha_inicio', 'fecha_limite'].forEach(k => { if (k in f && !f[k]) f[k] = null; });
         if ('titulo' in f) f.titulo = String(f.titulo || '').trim();
         // Lo mismo que limita la base: nada desmedido llega a guardarse.
         const largos = { titulo: C.LIMITES.titulo, descripcion: C.LIMITES.descripcion, referencia: C.LIMITES.referencia,
-            responsable: C.LIMITES.responsable, gerencia: C.LIMITES.gerencia, responsable_tel: C.LIMITES.telefono };
+            responsable: C.LIMITES.responsable, responsable_nombre: C.LIMITES.responsable, gerencia: C.LIMITES.gerencia, responsable_tel: C.LIMITES.telefono,
+            responsable_nota: C.LIMITES.nota, entrega_nota: 1000, incompleta_nota: 2000 };
         Object.keys(largos).forEach(k => { if (typeof f[k] === 'string' && f[k].length > largos[k]) f[k] = f[k].slice(0, largos[k]); });
         if (Array.isArray(f.etiquetas)) f.etiquetas = f.etiquetas.slice(0, 12).map(e => String(e).slice(0, 40));
         if (!state.conDiarias) delete f.clase;
@@ -549,7 +818,7 @@
             return 'para repetir con un tiempo personalizado falta correr db/seguimiento_recurrencia_personalizada.sql en Supabase.';
         }
         if (/limites_chk|largo_chk/i.test(m)) return 'excede un límite de la base (texto muy largo, demasiadas subtareas o archivos).';
-        if (/ya fue validada/i.test(m)) return 'esta tarea ya la validó el Director: sólo un admin de Seguimiento puede reabrirla.';
+        if (/ya fue validada/i.test(m)) return 'esta tarea ya fue validada: sólo el Director o quien valida puede reabrirla.';
         if (/row-level security|42501/i.test(m) && areaRestringida()) return 'sólo puedes trabajar tareas de tu área (' + C.nombreAlcanceArea(state.area) + ').';
         return errTxt(e);
     }
@@ -579,7 +848,7 @@
         const est = C.EST[t.estatus] || C.ESTATUS[0];
         const sd = C.SUBDIR[t.subdireccion];
         return '<button type="button" class="seg-dup-item" data-dup="abrir" data-dup-id="' + esc(t.id) + '">' +
-            '<span class="seg-dup-folio">' + esc(C.folio(t.folio)) + '</span>' +
+            '<span class="seg-dup-folio">' + esc(C.folio(t)) + '</span>' +
             '<span class="seg-dup-txt"><b>' + esc(t.titulo) + '</b><small>' + esc(est.nombre) +
                 (sd ? ' · ' + esc(sd.corto) : '') + (t.fecha_limite ? ' · vence ' + esc(C.fechaCorta(t.fecha_limite)) : '') +
                 (t.responsable ? ' · ' + esc(t.responsable) : '') + '</small></span>' +
@@ -655,12 +924,12 @@
         if (!o.origen && !(await revisarDuplicado(datos))) return null;
         const u = usuario();
         const fila = limpiarFila(Object.assign({}, datos, { creado_por: u.nombre, creado_por_email: u.email, actualizado_por: u.nombre }));
-        delete fila.id; delete fila.folio;
+        delete fila.id; delete fila.folio; delete fila.folio_area;   // los pone la base
         const c = await sb();
         const { data, error } = await c.from('seguimiento_tareas').insert(fila).select().single();
         if (error) { toast('No se pudo crear la tarea: ' + mensajeError(error), 'error'); return null; }
-        if (!buscar(data.id)) state.tareas.push(data);
-        bitacora(data.id, 'creo', o.origen ? { origen: C.folio(o.origen.folio) } : {});
+        if (!buscar(data.id)) state.tareas.push(alCargo(data));
+        bitacora(data.id, 'creo', o.origen ? { origen: C.folio(o.origen) } : {});
         renderPronto();
         return data;
     }
@@ -670,16 +939,35 @@
         const t = buscar(id);
         if (!t) return false;
         if (!puedeEditar()) { toast('Tu acceso a Seguimiento es de solo consulta.', 'error'); return false; }
+        // Quien no valida entrega: antes, la ventana de entrega (qué se hizo y la evidencia).
+        // (Las Diarias, del día a día, se entregan directo: sin ventana ni aviso.)
+        if (requiereValidar() && !o.entrega && ['completada', 'por_validar'].includes(patchIn.estatus)
+            && !['completada', 'por_validar'].includes(t.estatus) && C.claseDe(t) !== 'diaria') {
+            return abrirEntrega(t, patchIn);
+        }
+        if ('fecha_limite' in patchIn && (patchIn.fecha_limite || null) !== (t.fecha_limite || null) && !puedeCambiarLimite(t)) {
+            toast(NO_LIMITE, 'error');
+            pintarDrawerSi(id, true);
+            return false;
+        }
+        // «Incompleta» siempre pasa por su ventana: el comentario y el aviso al responsable.
+        if (patchIn.estatus === 'incompleta' && !o.incompleta) return marcarIncompleta(t);
         if (state.conValidacion && patchIn.estatus && patchIn.estatus !== t.estatus) {
-            if (!esAdmin() && t.estatus === 'completada') {
-                toast('Esta tarea ya la validó el Director: sólo un admin de Seguimiento puede reabrirla.', 'error');
+            if (!puedeValidar() && t.estatus === 'completada') {
+                toast('Esta tarea ya fue validada: sólo el Director o quien valida puede reabrirla.', 'error');
                 pintarDrawerSi(id, true);
                 return false;
             }
             patchIn = Object.assign({}, patchIn);
-            if (patchIn.estatus === 'completada' && !esAdmin()) patchIn.estatus = 'por_validar';
+            if (patchIn.estatus === 'completada' && !puedeValidar()) patchIn.estatus = 'por_validar';
             if (patchIn.estatus === 'por_validar') patchIn.entregada_por = usuario().nombre;
             if (patchIn.estatus === 'completada') patchIn.validada_por = usuario().nombre;
+            // Al entregarla, su cadena de validación por niveles (la base la revisa y decide).
+            if (['por_validar', 'completada'].includes(patchIn.estatus) && !['por_validar', 'completada'].includes(t.estatus)
+                && state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
+                const cad = await cadenaPara(t);
+                if (cad) patchIn.cadena = cad;
+            }
         }
         if (('subdireccion' in patchIn || 'gerencia' in patchIn) && !enMiArea('subdireccion' in patchIn ? patchIn.subdireccion : t.subdireccion, 'gerencia' in patchIn ? patchIn.gerencia : t.gerencia)) {
             toast(fueraDeArea(), 'error'); pintarDrawerSi(id, true); return false;
@@ -712,12 +1000,13 @@
             return false;
         }
         Object.assign(t, data);
+        alCargo(t);
         indicador('ok');
         // Lo que dice la base manda (la regla de validación puede cambiar el estatus).
         const cambioEstatus = 'estatus' in patch && t.estatus !== antes.estatus;
         const entrego = cambioEstatus && t.estatus === 'por_validar';
         const valido = cambioEstatus && t.estatus === 'completada' && antes.estatus === 'por_validar';
-        let cs = C.cambios(antes, patch).filter(x => !['entregada_por', 'validada_por'].includes(x.campo));
+        let cs = C.cambios(antes, patch).filter(x => !['entregada_por', 'validada_por', 'incompleta_nota', 'incompleta_por', 'cadena', 'cadena_paso'].includes(x.campo));
         if (entrego || valido) cs = cs.filter(x => x.campo !== 'estatus');
         if (o.bitacora !== false) {
             if (cs.length) bitacora(id, 'cambio', { cambios: cs });
@@ -737,7 +1026,10 @@
         // Una rutina no espera al visto bueno: la de mañana queda lista al entregar la de hoy.
         const sigRutina = entrego && C.diasRecurrencia(t) ? await programarSiguiente(t, { silencioso: true }) : null;
         if (entrego && !o.silencioso) {
-            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que el Director la revise.' +
+            const primero = pasoActual(t);
+            toast('«' + recortar(t.titulo, 48) + '» entregada. Queda «Por validar» hasta que ' +
+                (primero ? 'la validen por niveles. Primero: ' + (primero.nombre || primero.area) + ' (' + (NIVEL_CADENA[primero.nivel] || 'Área') + '); ya se le avisó.'
+                    : state.conEntrega ? 'quien valida la revise; ya se le avisó.' : 'el Director la revise.') +
                 (sigRutina ? ' La siguiente quedó para el ' + C.fechaLarga(sigRutina.fecha_limite) + '.' : ''), 'ok', { texto: 'Deshacer', fn: () => actualizar(id, { estatus: previo }) });
         }
         renderPronto();
@@ -784,11 +1076,13 @@
     }
     // Lo que se escribió en el campo del último diálogo (o.campo).
     let ultimoCampo = '';
+    let ultimosArchivos = [];
 
     function cerrarConfirmar(valor) {
         const r = resolverConfirmar;
         resolverConfirmar = null;
         ultimoCampo = $('seg-cf-campo') ? $('seg-cf-campo').value : '';
+        ultimosArchivos = $('seg-cf-arch') ? Array.from($('seg-cf-arch').files || []) : [];
         const el = $('seg-confirm');
         if (el) { el.hidden = true; el.innerHTML = ''; }
         if (r) r(valor);
@@ -799,7 +1093,7 @@
         const sd = C.SUBDIR[t.subdireccion];
         const est = C.EST[t.estatus] || C.ESTATUS[0];
         return '<div class="seg-confirm-tarea">' +
-            '<span class="seg-confirm-folio">' + esc(C.folio(t.folio)) + '</span>' +
+            '<span class="seg-confirm-folio">' + esc(C.folio(t)) + '</span>' +
             '<div><b>' + esc(recortar(t.titulo, 90)) + '</b><small>' +
               (sd ? '<span style="color:' + sd.color + '"><i class="fas fa-' + sd.icono + '"></i> ' + esc(sd.corto) + '</span> · ' : '') +
               '<span style="color:' + est.color + '">' + esc(est.nombre) + '</span>' +
@@ -824,8 +1118,827 @@
         const hecho = await actualizar(sig.id, { estatus: 'cancelada' }, { silencioso: true });
         if (hecho) {
             await actualizar(t.id, { siguiente_id: null }, { bitacora: false, silencioso: true });
-            toast('Se quitó la siguiente que estaba programada (' + C.folio(sig.folio) + ').', 'ok');
+            toast('Se quitó la siguiente que estaba programada (' + C.folio(sig) + ').', 'ok');
         }
+    }
+
+    /* ==========================================================================
+       Entregar para validación: qué se hizo y la evidencia (foto o PDF). Con
+       db/seguimiento_entregas_push.sql, la base le avisa al teléfono a quien
+       valida esa área.
+       ========================================================================== */
+    /** Lo que le llega al teléfono a quien valida (igual que la función agenda-alertas, avisoEntrega). */
+    function avisoEntrega(d) {
+        const folio = d.folio || 'Tarea';
+        const quien = (d.entregada_por || '').trim() || 'El responsable';
+        const n = Number(d.evidencias) || 0;
+        const lineas = [`De acuerdo con la tarea «${d.titulo || folio}», ${quien} informa que ya se le dio cumplimiento.`];
+        if (d.nota) lineas.push(`📝 «${d.nota}»`);
+        lineas.push(n ? `📎 ${n} ${n === 1 ? 'archivo' : 'archivos'} de evidencia` : '📎 Sin archivos de evidencia');
+        lineas.push('Revísala para validarla o regresarla con observaciones.');
+        return { titulo: `📦 ${folio} · lista para validar`, cuerpo: lineas.join('\n') };
+    }
+
+    /** Quién valida la tarea (admin y editores con «Valida» de esa área). */
+    async function validadoresDe(t) {
+        try {
+            const c = await sb();
+            // Con db/seguimiento_mejoras.sql la lista de acceso sólo la lee un admin: los nombres se piden aparte.
+            if (state.conMejoras) {
+                const r = await c.rpc('seguimiento_validadores_nombres', { p_subdireccion: t.subdireccion, p_gerencia: t.gerencia || null });
+                if (!r.error && Array.isArray(r.data)) return r.data.map(x => (typeof x === 'string' ? x : x && x.seguimiento_validadores_nombres)).filter(Boolean);
+            }
+            const { data, error } = await c.from('seguimiento_acceso').select('*');
+            if (error || !Array.isArray(data)) return [];
+            const ger = String(t.gerencia || '').trim().toLowerCase();
+            return data.filter(a => a.email !== usuario().email && (a.rol === 'admin' || (a.rol === 'editor' && a.puede_validar === true && (
+                !a.subdireccion || (a.subdireccion === t.subdireccion && (!a.gerencia || !ger || String(a.gerencia).trim().toLowerCase() === ger))))))
+                .map(a => a.nombre || a.email.split('@')[0]);
+        } catch (_) { return []; }
+    }
+
+    function abrirEntrega(t, patchIn) {
+        return new Promise(resolve => {
+            const m = $('seg-modal');
+            if (!m) { resolve(actualizar(t.id, patchIn, { entrega: true })); return; }
+            state.entrega = { id: t.id, extra: Object.assign({}, patchIn), archivos: [], resolve, enviando: false, quienes: null };
+            m.hidden = false;
+            m.innerHTML = '<div class="seg-modal-box seg-ent-box" role="dialog" aria-modal="true" aria-labelledby="seg-ent-t">' +
+                '<div class="seg-modal-head"><i class="fas fa-box-archive" style="color:#0e7f96"></i><h3 id="seg-ent-t">Entregar para validación</h3>' +
+                '<button type="button" class="seg-icon-btn" data-ent="cancelar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+                '<div class="seg-modal-body">' +
+                  tarjetaTarea(t) +
+                  '<label class="seg-ent-lbl" for="seg-ent-nota"><i class="fas fa-pen"></i>¿Qué se hizo? <span class="seg-badge-rec">Recomendado</span></label>' +
+                  '<textarea id="seg-ent-nota" class="seg-ent-nota" maxlength="1000" rows="3" placeholder="Ej. Se instaló el soporte y se levantó el acta con el proveedor; queda pendiente sólo la firma."></textarea>' +
+                  '<div class="seg-ent-lbl"><i class="fas fa-camera"></i>Evidencia <span class="seg-opc">foto o PDF</span></div>' +
+                  '<div id="seg-ent-arch" class="seg-ent-arch"></div>' +
+                  '<input type="file" id="seg-ent-file" accept="image/*,application/pdf" multiple hidden>' +
+                  '<div class="seg-ent-ayuda"><i class="fas fa-circle-info"></i>Las fotos se reducen solas (quedan de unos cientos de KB) para no llenar el espacio. Un PDF va tal cual, hasta 25 MB.</div>' +
+                  '<div id="seg-ent-prev"></div>' +
+                '</div>' +
+                '<div class="seg-ent-foot"><button type="button" class="seg-btn" data-ent="cancelar">Cancelar</button>' +
+                  '<button type="button" class="seg-btn seg-btn-primary seg-ent-ok" data-ent="entregar"><i class="fas fa-paper-plane"></i>Entregar</button></div>' +
+                '</div>';
+            pintarEntrega();
+            validadoresDe(t).then(q => { if (state.entrega && state.entrega.id === t.id) { state.entrega.quienes = q; pintarEntrega(); } });
+            // Por niveles: quién la va a validar, en orden (según el organigrama).
+            if (state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
+                cadenaPara(t).then(cad => { if (state.entrega && state.entrega.id === t.id) { state.entrega.cadena = cad; pintarEntrega(); } }).catch(() => {});
+            }
+            setTimeout(() => $('seg-ent-nota')?.focus(), 60);
+        });
+    }
+
+    function pintarEntrega() {
+        const e = state.entrega;
+        if (!e) return;
+        const t = buscar(e.id);
+        const arch = $('seg-ent-arch');
+        if (arch) {
+            arch.innerHTML = e.archivos.map((a, i) => '<div class="seg-ent-file">' +
+                (a.url ? '<img src="' + esc(a.url) + '" alt="">' : '<span class="seg-ent-file-ico"><i class="fas fa-file-pdf"></i></span>') +
+                '<span class="seg-ent-file-txt"><b>' + esc(a.file.name) + '</b><small>' + esc(tamTxt(a.file.size)) + (a.url && a.file.size > 500 * 1024 ? ' · se reducirá al subir' : '') + '</small></span>' +
+                '<button type="button" class="seg-icon-btn" data-ent-quitar="' + i + '" aria-label="Quitar ' + esc(a.file.name) + '"><i class="fas fa-xmark"></i></button></div>').join('') +
+                '<button type="button" class="seg-ent-add" data-ent="archivo"><i class="fas fa-camera"></i>' + (e.archivos.length ? 'Agregar otra' : 'Tomar foto o elegir archivo') + '</button>';
+        }
+        const prev = $('seg-ent-prev');
+        if (prev && t) {
+            const nota = String(($('seg-ent-nota') || {}).value || '').trim();
+            const av = avisoEntrega({
+                folio: C.folio(t), titulo: t.titulo, entregada_por: usuario().nombre, nota: nota ? recortar(nota, 300) : '',
+                evidencias: (t.evidencias || []).length + e.archivos.length,
+            });
+            // Con cadena, le llega primero al del primer nivel que tiene usuario.
+            const cad = Array.isArray(e.cadena) ? e.cadena : null;
+            const yo = String(usuario().email || '').toLowerCase();
+            const conUsuario = cad ? cad.filter(p => p.email && String(p.email).toLowerCase() !== yo) : [];
+            const quienes = cad && conUsuario.length ? [conUsuario[0].nombre || conUsuario[0].area] : e.quienes;
+            const orden = cad ? '<div class="seg-ent-lbl"><i class="fas fa-layer-group"></i>La validan por niveles, en este orden</div>' +
+                '<ol class="seg-ent-cadena">' + cad.map(p => {
+                    // La Dirección nunca se salta: sin titular con usuario, la valida cualquier admin.
+                    if (p.nivel === 'direccion' && !p.email) return '<li><small>Dirección</small><b>' + esc(p.nombre || 'Dirección') + '</b><em>la valida cualquier admin de Seguimiento</em></li>';
+                    const salta = !p.email || String(p.email).toLowerCase() === yo;
+                    return '<li class="' + (salta ? 'is-salto' : '') + '"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(p.nombre || 'Sin titular') + '</b>' +
+                        (salta ? '<em>' + esc(!p.nombre ? 'se salta: sin titular' : !p.email ? 'se salta: sin usuario en Seguimiento' : 'eres tú: se salta') + '</em>' : '') + '</li>';
+                }).join('') + '</ol>' : '';
+            prev.innerHTML = orden + (state.conEntrega
+                ? '<div class="seg-ent-lbl"><i class="fas fa-bell"></i>Así le llega al teléfono ' +
+                    (quienes == null ? 'a quien valida' : quienes.length ? 'a ' + esc(quienes.join(', ')) : 'a quien valida (todavía nadie valida esta área)') + '</div>' +
+                  '<div class="seg-ent-notif"><span class="seg-ent-notif-ico" style="--c:' + ((C.SUBDIR[t.subdireccion] || {}).color || '#0a1f44') + '"><i class="fas fa-check"></i></span>' +
+                    '<div><b>' + esc(av.titulo) + '</b><p>' + esc(av.cuerpo).replace(/\n/g, '<br>') + '</p></div></div>'
+                : '<div class="seg-ent-ayuda"><i class="fas fa-bell-slash"></i>Para avisarle al teléfono a quien valida, falta correr <code>db/seguimiento_entregas_push.sql</code> en Supabase.</div>');
+        }
+    }
+
+    function agregarArchivosEntrega(files) {
+        const e = state.entrega;
+        if (!e) return;
+        Array.from(files || []).forEach(f => {
+            const ext = extArchivo(f);
+            if (!['jpg', 'png', 'pdf'].includes(ext) && !/^image\//i.test(f.type || '')) { toast(f.name + ': sólo fotos o PDF.', 'error'); return; }
+            if (f.size > C.LIMITES.archivoBytes) { toast(f.name + ': pesa más de ' + tamTxt(C.LIMITES.archivoBytes) + '.', 'error'); return; }
+            if (e.archivos.length >= 10) { toast('Hasta 10 archivos por entrega.', 'error'); return; }
+            const url = /^image\//i.test(f.type || '') && typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(f) : '';
+            e.archivos.push({ file: f, url });
+        });
+        pintarEntrega();
+    }
+
+    function terminarEntrega(valor) {
+        const e = state.entrega;
+        state.entrega = null;
+        if (e) e.archivos.forEach(a => { if (a.url && URL.revokeObjectURL) URL.revokeObjectURL(a.url); });
+        const m = $('seg-modal');
+        if (m) { m.hidden = true; m.innerHTML = ''; }
+        if (e) e.resolve(valor);
+    }
+
+    async function confirmarEntrega() {
+        const e = state.entrega;
+        if (!e || e.enviando) return;
+        const t = buscar(e.id);
+        if (!t) { terminarEntrega(false); return; }
+        e.enviando = true;
+        const nota = String(($('seg-ent-nota') || {}).value || '').trim().slice(0, 1000);
+        const btn = document.querySelector('#seg-modal [data-ent="entregar"]');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>' + (e.archivos.length ? 'Subiendo evidencia…' : 'Entregando…'); }
+        let nuevas = [];
+        if (e.archivos.length) {
+            nuevas = await subirArchivos(t, e.archivos.map(a => a.file), { entrega: true });
+            if (nuevas.length < e.archivos.length && !nuevas.length) {
+                e.enviando = false;
+                if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-paper-plane"></i>Entregar'; }
+                toast('No se pudo subir la evidencia. Revisa tu conexión e inténtalo otra vez.', 'error');
+                return;
+            }
+        }
+        const patch = Object.assign({}, e.extra, { estatus: 'completada' });
+        if (nuevas.length) patch.evidencias = (t.evidencias || []).concat(nuevas);
+        if (state.conEntrega) patch.entrega_nota = nota || null;
+        const resolver = e.resolve;
+        e.resolve = () => {};
+        terminarEntrega(false);
+        const ok = await actualizar(t.id, patch, { entrega: true });
+        if (!ok && nuevas.length) sb().then(c => c.storage.from(BUCKET).remove(nuevas.map(n => n.path))).catch(() => {});
+        if (ok) {
+            if (nuevas.length) bitacora(t.id, 'evidencia', { nombres: nuevas.map(n => n.nombre) });
+            // Sin la columna, la nota queda como comentario para no perderla.
+            if (nota && !state.conEntrega) {
+                sb().then(c => c.from('seguimiento_comentarios').insert({ tarea_id: t.id, autor: usuario().nombre, texto: '📦 Entrega: ' + nota })).catch(() => {});
+            }
+            // La base ya pidió mandar el aviso; esto es por si pg_net no está.
+            if (state.conEntrega && window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+            pintarDrawerSi(t.id, true);
+        }
+        resolver(ok);
+    }
+
+    /* ---------- Sonido propio de los avisos ----------
+       Con la app a la vista, suena el tono de AIFA. Con la app cerrada el tono
+       lo pone el teléfono (la web no puede elegirlo): por eso se puede descargar
+       y ponerlo en los ajustes de notificaciones. */
+    const TONO = 'sounds/aviso-aifa-v2.wav';
+    const PREF_SONIDO = 'aifa.seg.sonido';
+    const sonidoActivo = () => { try { return localStorage.getItem(PREF_SONIDO) !== 'no'; } catch (_) { return true; } };
+    let ultimoTono = 0;
+
+    /* iPhone y iPad no dejan sonar nada que no salga de un toque. El primer toque
+       en la pantalla habilita el audio y deja el tono cargado; después ya puede
+       sonar solo. Al volver de otra app iOS lo suspende: el siguiente toque lo
+       reanuda. En los demás equipos no hace falta. */
+    const esIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const audioIOS = { ctx: null, tono: null, cargando: false };
+    function habilitarAudioIOS() {
+        const Contexto = window.AudioContext || window.webkitAudioContext;
+        if (!Contexto || !sonidoActivo()) return;
+        try {
+            if (!audioIOS.ctx) {
+                audioIOS.ctx = new Contexto();
+                // Un sonido vacío dentro del toque: es lo que iOS toma como permiso.
+                const s = audioIOS.ctx.createBufferSource();
+                s.buffer = audioIOS.ctx.createBuffer(1, 1, 22050);
+                s.connect(audioIOS.ctx.destination);
+                s.start(0);
+            }
+            if (audioIOS.ctx.state !== 'running') { const p = audioIOS.ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+        } catch (_) { audioIOS.ctx = null; return; }
+        if (audioIOS.tono || audioIOS.cargando) return;
+        audioIOS.cargando = true;
+        fetch(TONO).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+            .then(b => new Promise((ok, mal) => audioIOS.ctx.decodeAudioData(b, ok, mal)))
+            .then(t => { audioIOS.tono = t; })
+            .catch(() => { /* se intenta de nuevo con el siguiente toque */ })
+            .then(() => { audioIOS.cargando = false; });
+    }
+    if (esIOS()) ['touchend', 'click', 'keydown'].forEach(e => document.addEventListener(e, habilitarAudioIOS, { capture: true, passive: true }));
+
+    function sonarIOS() {
+        const { ctx, tono } = audioIOS;
+        if (!ctx || !tono || ctx.state !== 'running') return false;
+        const s = ctx.createBufferSource(), v = ctx.createGain();
+        s.buffer = tono;
+        v.gain.value = .8;
+        s.connect(v); v.connect(ctx.destination);
+        s.start(0);
+        return true;
+    }
+
+    function sonarAviso(forzar) {
+        if (!forzar && (!sonidoActivo() || document.visibilityState === 'hidden')) return;
+        // Varios avisos juntos suenan una sola vez.
+        if (!forzar && Date.now() - ultimoTono < 2500) return;
+        ultimoTono = Date.now();
+        try {
+            if (sonarIOS()) return;
+            const a = new Audio(TONO);
+            a.volume = .8;
+            const p = a.play();
+            // El navegador puede negarlo si aún no se ha tocado la pantalla: el aviso sale igual.
+            if (p && p.catch) p.catch(() => {});
+        } catch (_) { /* sin audio */ }
+    }
+
+    const esAndroid = () => /Android/i.test(navigator.userAgent || '');
+
+    /* Android crea los avisos web con importancia normal: suenan y se quedan en la
+       barra, sin asomarse. Sólo la persona puede subirla, una vez, en los ajustes. */
+    async function guiaEnPantalla() {
+        const v = await confirmar({
+            tono: 'aviso', icono: 'mobile-screen-button',
+            titulo: 'Que el aviso salga en pantalla',
+            texto: 'Android los deja en la barra de arriba hasta que tú le des permiso de asomarse. Se hace <b>una sola vez</b> en cada teléfono:',
+            listaTitulo: 'Pasos',
+            lista: [
+                { ico: 'paper-plane', txt: 'Toca <b>Mandarme una prueba</b>, aquí abajo.' },
+                { ico: 'hand-pointer', txt: 'Baja la barra de avisos y <b>deja presionado</b> el aviso. Toca el engrane o <b>Configuración</b>.' },
+                { ico: 'bell', txt: 'Elige <b>Predeterminado</b> o <b>Alerta</b> y enciende <b>Mostrar en pantalla</b> (según el teléfono: «Aparecer en pantalla», «Mostrar como emergente» o «Notificaciones flotantes»).' },
+                { ico: 'music', txt: 'Ahí mismo, en <b>Sonido</b>, elige el tono que quieras para estos avisos.' },
+                { ico: 'circle-question', txt: 'Si arriba dice <b>Chrome</b> y no <b>AIFA Ops</b>, lo más probable es que haya quedado como acceso directo: bórralo e instala la app desde el menú ⋮ de Chrome → <b>Instalar app</b>.' },
+            ],
+            alterno: { titulo: 'Tono de AIFA', texto: 'Descárgalo y elígelo en «Sonido», para reconocer estos avisos sin ver el teléfono.', boton: 'Descargar', icono: 'download' },
+            cancelar: 'Listo', aceptar: 'Mandarme una prueba', iconoAceptar: 'paper-plane',
+        });
+        if (v === 'alterno') {
+            const a = document.createElement('a');
+            a.href = TONO; a.download = 'Aviso AIFA.wav';
+            document.body.appendChild(a); a.click(); a.remove();
+            sonarAviso(true);
+            toast('Tono descargado: búscalo en «Sonido» al configurar el aviso.', 'ok');
+        } else if (v === 'si') {
+            const r = await window.AifaPush.probar();
+            toast(r.ok ? 'Prueba enviada: déjala presionada en la barra de avisos para configurarla.' : 'La prueba no salió: ' + r.error, r.ok ? 'ok' : 'error');
+        }
+    }
+
+    /* ---------- Avisos al teléfono para quien valida ---------- */
+    async function menuAvisos(anchor) {
+        const P = window.AifaPush;
+        if (!P) { toast('Las notificaciones no están disponibles en esta página.', 'error'); return; }
+        const est = await P.estado().catch(() => 'inactivo');
+        const motivo = {
+            ios_instalar: 'En iPhone, primero agrega la app a la pantalla de inicio (Compartir → «Agregar a inicio») y ábrela desde ahí.',
+            bloqueado: 'Las notificaciones están bloqueadas para este sitio: permítelas en los ajustes del navegador.',
+            sin_soporte: 'Este navegador no puede recibir notificaciones.',
+            local: 'Las notificaciones sólo funcionan en la página publicada.',
+        }[est];
+        // Los avisos de tareas sólo llegan a la app instalada (así salen como de «AIFA Ops», no de
+        // Chrome): en el navegador sólo se ofrece instalarla. Dentro de la app, activarlos ahí mismo.
+        const enApp = Boolean(P.instalada && P.instalada());
+        const app = P.nativa ? P.nativa() : null;   // la app de Android (APK)
+        const puedeInstalar = typeof window.showInstallInstructions === 'function';
+        const que = 'te asignen una tarea' + (puedeValidar() ? ', te entreguen una para validar' : '') + ' o validen (o regresen) la tuya';
+        let items, html;
+        if (!enApp && !motivo) {
+            items = puedeInstalar ? [{ valor: 'instalar', texto: 'Instalar la app', icono: 'download', color: '#0e7f96' }] : [];
+            html = '<div class="seg-avisos-txt"><i class="fas fa-mobile-screen"></i><span>Los avisos de tareas llegan <b>sólo a la app instalada</b>, para que se vean como de <b>AIFA Ops</b> (con su nombre e ícono) y no de Chrome. ' +
+                'Instálala, ábrela desde su ícono y activa aquí los avisos.</span></div>';
+        } else {
+            items = est === 'activo'
+                ? [{ valor: 'probar', texto: 'Mandarme una prueba', icono: 'paper-plane' },
+                    ...(app ? [] : esAndroid() ? [{ valor: 'pantalla', texto: 'Que salga en pantalla y con su tono', icono: 'mobile-screen-button', color: '#12304f' }] : []),
+                    { valor: 'reactivar', texto: 'Volver a activar aquí, en la app', icono: 'rotate', color: '#0e7f96' },
+                    { valor: 'quitar', texto: 'Desactivar en este teléfono', icono: 'bell-slash', peligro: true }]
+                : motivo ? [] : [{ valor: 'activar', texto: 'Activar en este teléfono', icono: 'bell', color: '#0e7f96' }];
+            html = '<div class="seg-avisos-txt">' + (est === 'activo'
+                ? '<i class="fas fa-circle-check" style="color:var(--seg-ok)"></i>Activos en la app: te llega aquí cuando ' + que + '.'
+                : motivo ? '<i class="fas fa-circle-info"></i>' + esc(motivo)
+                : '<i class="fas fa-bell"></i>Actívalos para enterarte al momento cuando ' + que + '. El teléfono te pedirá permiso para <b>AIFA Ops</b>: acéptalo.') + '</div>';
+        }
+        // En la app de Android: los dos permisos que evitan que el teléfono la cierre.
+        if (app && est === 'activo') {
+            const e = app.estado();
+            if (!e.bateria) items.unshift({ valor: 'bateria', texto: 'Permitir que trabaje en segundo plano', icono: 'battery-full', color: '#d97706' });
+            if (e.ajusteArranque) items.splice(e.bateria ? 1 : 2, 0, { valor: 'arranque', texto: 'Evitar que el teléfono la cierre', icono: 'shield-halved', color: '#12304f' });
+            // El teléfono la tuvo dormida hace poco: es señal de que falta el ajuste.
+            if (e.pausaMinutos && Date.now() - e.pausaFin < 24 * 3600e3) {
+                const cuanto = e.pausaMinutos < 90 ? plural(e.pausaMinutos, 'minuto', 'minutos') : Math.round(e.pausaMinutos / 60) + ' horas';
+                html += '<div class="seg-avisos-txt is-acceso"><i class="fas fa-moon"></i><span>La app estuvo <b>' + cuanto + '</b> sin poder revisar avisos. Si no fue por falta de internet ni porque el teléfono estuviera apagado, ' +
+                    (e.ajusteArranque ? 'toca <b>«Evitar que el teléfono la cierre»</b>.' : 'quítale el límite de batería en los ajustes del teléfono.') + '</span></div>';
+            }
+            if (!e.bateria) html += '<div class="seg-avisos-txt is-acceso"><i class="fas fa-triangle-exclamation"></i><span>Falta un permiso: sin él, el teléfono puede cerrar la app y <b>dejarían de llegar los avisos</b>.</span></div>';
+        }
+        // Abierta desde un acceso directo: se ve igual que la app, pero Android muestra los avisos como de Chrome.
+        if (enApp && typeof P.tipoInstalacion === 'function' && await P.tipoInstalacion() === 'acceso') {
+            html = '<div class="seg-avisos-txt is-acceso"><i class="fas fa-triangle-exclamation"></i><span>Este ícono parece un <b>acceso directo</b>, no la app instalada: por eso los avisos salen como de <b>Chrome</b>. ' +
+                'Bórralo, abre esta página en Chrome e instálala con «Instalar».</span></div>' + html;
+            if (puedeInstalar) items = [{ valor: 'pasos', texto: 'Ver cómo instalarla bien', icono: 'download', color: '#d97706' }].concat(items);
+        }
+        // En iPhone el sonido lo pone el teléfono: se explica cómo dejar ahí el de AIFA (js/tono-iphone.js).
+        if (enApp && esIOS() && window.AifaTonoIphone) items = items.concat({ valor: 'tonoiphone', texto: 'Ponerle el sonido de AIFA a mi iPhone', icono: 'music', color: '#0f766e' });
+        items = items.concat({ valor: 'sonido', texto: sonidoActivo() ? 'Silenciar el tono dentro de la app' : 'Activar el tono dentro de la app', icono: sonidoActivo() ? 'volume-xmark' : 'volume-high' });
+        abrirMenu(anchor, {
+            titulo: 'Avisos al teléfono', ancho: 310,
+            html,
+            items,
+            alElegir: async v => {
+                if (v === 'bateria') {
+                    app.ajustes('bateria');
+                } else if (v === 'arranque') {
+                    const r = await confirmar({
+                        tono: 'aviso', icono: 'shield-halved', iconoAceptar: 'gear',
+                        titulo: 'Que el teléfono no cierre la app',
+                        texto: 'Huawei y otras marcas cierran las apps para ahorrar batería. Se cambia <b>una sola vez</b>:',
+                        listaTitulo: 'Pasos',
+                        lista: [{ ico: 'magnifying-glass', txt: 'Busca <b>AIFA Ops</b> en la lista que se abre.' },
+                            { ico: 'toggle-off', txt: 'Apaga <b>Gestionar automáticamente</b>.' },
+                            { ico: 'toggle-on', txt: 'Deja encendidos <b>Inicio automático</b>, <b>Inicio secundario</b> y <b>Ejecutar en segundo plano</b>.' }],
+                        cancelar: 'Ahora no', aceptar: 'Abrir ajustes',
+                    });
+                    if (r === 'si') app.ajustes('arranque');
+                } else if (v === 'tonoiphone') {
+                    window.AifaTonoIphone.abrir();
+                } else if (v === 'pantalla') {
+                    await guiaEnPantalla();
+                } else if (v === 'sonido') {
+                    const prender = !sonidoActivo();
+                    try { localStorage.setItem(PREF_SONIDO, prender ? 'si' : 'no'); } catch (_) { /* nada */ }
+                    if (prender) sonarAviso(true);
+                    toast(prender ? 'Los avisos suenan con la app abierta.' : 'Los avisos ya no suenan con la app abierta.', 'ok');
+                } else if (v === 'activar') {
+                    const r = await P.activar();
+                    if (r.ok) {
+                        toast('Listo: te llegará el aviso cuando te entreguen una tarea. Te mandamos una prueba.', 'ok');
+                        P.probar().catch(() => {});
+                        if (app) { if (!app.estado().bateria) app.ajustes('bateria'); }
+                        else if (esAndroid()) guiaEnPantalla();
+                    }
+                    else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado'), 'error');
+                } else if (v === 'reactivar') {
+                    await P.desactivar();
+                    const r = await P.activar();
+                    if (r.ok) { toast('Listo: activados dentro de la app. Te mandamos una prueba.', 'ok'); P.probar().catch(() => {}); }
+                    else toast('No se activaron: ' + (r.error || r.motivo || 'permiso negado') + '. Revisa en Ajustes → Apps → AIFA Ops → Notificaciones.', 'error');
+                } else if (v === 'probar') {
+                    const r = await P.probar();
+                    toast(r.ok ? 'Prueba enviada: debe llegarte en unos segundos.' : 'La prueba no salió: ' + r.error, r.ok ? 'ok' : 'error');
+                } else if (v === 'quitar') {
+                    await P.desactivar();
+                    toast('Avisos desactivados en este teléfono.', 'ok');
+                } else if (v === 'instalar') {
+                    // Abre el «Instalar» de Chrome; si no está disponible, los pasos.
+                    if (typeof window.instalarApp === 'function') await window.instalarApp();
+                    else window.showInstallInstructions();
+                } else if (v === 'pasos') {
+                    // Página ligera: la abre en Chrome, instala y comprueba que quede como app.
+                    window.location.href = 'instalar.html';
+                }
+                pintarBotonAvisos();
+            },
+        });
+    }
+
+    async function pintarBotonAvisos() {
+        const b = $('seg-btn-avisos');
+        if (!b) return;
+        b.hidden = !(state.conEntrega && window.AifaPush);
+        if (b.hidden) return;
+        const est = await window.AifaPush.estado().catch(() => 'inactivo');
+        b.classList.toggle('is-on', est === 'activo');
+        b.innerHTML = '<i class="fas fa-' + (est === 'activo' ? 'bell' : 'bell-slash') + '"></i>Avisos';
+    }
+
+    /* Abierta desde un aviso: ?seg_tarea=…#seguimiento (o el teléfono avisa con la app abierta). */
+    function abrirTareaPendiente() {
+        const id = state.tareaPendiente;
+        if (!id || !state.cargado) return;
+        state.tareaPendiente = null;
+        if (buscar(id)) abrirTarea(id);
+        else toast('Esa tarea ya no está o no es de tu área.', 'info');
+    }
+
+    /* ==========================================================================
+       Tiempo real (db/seguimiento_notificaciones.sql): lo que cambian los demás
+       se ve al momento, sin recargar. Cada quien recibe sólo lo que la base le
+       deja ver (su área).
+       ========================================================================== */
+    /*
+     * Cada tabla en su propio canal (si uno falla no se lleva al otro), con
+     * nombre nuevo en cada apertura (supabase-js devuelve el canal que ya
+     * exista con ese nombre, aunque esté muerto). Si el canal se cae, se
+     * reabre solo; y como lo que pasó durante el corte no se repite, al
+     * recuperarlo, al volver a la app (el teléfono suspende la conexión en
+     * segundo plano) o al regresar la red, se relee todo. Si aun así el canal
+     * no está arriba, cada 30 s se relee mientras la app está a la vista.
+     */
+    const rt = { canales: {}, estado: {}, intentos: {}, timers: {}, n: 0, ultimoSync: 0, ultimaSeguridad: Date.now(), escuchando: false };
+    const RT_CLAVES = ['tareas', 'avisos'];
+
+    function conectarTiempoReal() {
+        if (state.rtActivo) return;
+        state.rtActivo = true;
+        RT_CLAVES.forEach(k => { rt.intentos[k] = 0; abrirCanalRT(k); });
+        if (!rt.escuchando) {
+            rt.escuchando = true;
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') alVolverRT(); else if (state.drTimers.reparto) { const p = state.drTimers.reparto; clearTimeout(p.timer); p.fn(); } });
+            window.addEventListener('online', alVolverRT);
+            window.addEventListener('focus', alVolverRT);
+            window.addEventListener('pageshow', alVolverRT);
+            setInterval(sondeoRT, 30 * 1000);
+        }
+    }
+
+    function desconectarTiempoReal() {
+        state.rtActivo = false;
+        RT_CLAVES.forEach(k => { clearTimeout(rt.timers[k]); rt.timers[k] = null; cerrarCanalRT(k); rt.estado[k] = null; });
+        pintarEnVivo();
+    }
+
+    function cerrarCanalRT(clave) {
+        const v = rt.canales[clave];
+        rt.canales[clave] = null;
+        if (v) { try { Promise.resolve(v.c.removeChannel(v.ch)).catch(() => {}); } catch (_) { /* ya estaba muerto */ } }
+    }
+
+    async function abrirCanalRT(clave) {
+        if (!state.rtActivo) return;
+        const c = await sb().catch(() => null);
+        if (!c || typeof c.channel !== 'function' || !state.rtActivo) return;
+        if (clave === 'avisos' && !state.sesion.uid) return;
+        cerrarCanalRT(clave);
+        rt.n++;
+        const ch = c.channel('seg-' + clave + '-' + rt.n + '-' + Date.now().toString(36));
+        if (clave === 'tareas') ch.on('postgres_changes', { event: '*', schema: 'public', table: 'seguimiento_tareas' }, cambioRemoto);
+        else ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'seguimiento_notificaciones', filter: 'user_id=eq.' + state.sesion.uid }, p => avisoNuevo(p && p.new));
+        rt.canales[clave] = { c, ch };
+        rt.estado[clave] = 'conectando';
+        pintarEnVivo();
+        ch.subscribe(status => {
+            const v = rt.canales[clave];
+            if (!v || v.ch !== ch) return;   // un canal ya retirado sigue avisando: no cuenta
+            const huboCorte = rt.estado[clave] === 'caido' || rt.intentos[clave] > 0;
+            if (status === 'SUBSCRIBED') {
+                rt.estado[clave] = 'vivo';
+                rt.intentos[clave] = 0;
+                pintarEnVivo();
+                // Lo que pasó mientras estaba caído no va a llegar: se relee.
+                if (huboCorte) resincronizarRT(clave === 'tareas' ? 'tareas' : 'avisos');
+            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                console.info('[Seguimiento] Tiempo real (' + clave + '): ' + status + '; se vuelve a conectar.');
+                rt.estado[clave] = 'caido';
+                pintarEnVivo();
+                programarReintentoRT(clave);
+            }
+        });
+    }
+
+    function programarReintentoRT(clave) {
+        if (rt.timers[clave] || !state.rtActivo) return;
+        // Con muchos intentos seguidos se espera a que la app vuelva a estar a la vista o regrese la red.
+        if (rt.intentos[clave] >= 10) return;
+        const espera = Math.min(2000 * Math.pow(2, rt.intentos[clave]), 30000);
+        rt.intentos[clave]++;
+        rt.timers[clave] = setTimeout(() => { rt.timers[clave] = null; abrirCanalRT(clave); }, espera);
+    }
+
+    /** Volvió a la app, a la ventana o regresó la red: se reconecta lo caído y se relee. */
+    let tVolver = 0;
+    function alVolverRT() {
+        if (!state.rtActivo) return;
+        clearTimeout(tVolver);
+        tVolver = setTimeout(() => {
+            RT_CLAVES.forEach(k => {
+                if (rt.estado[k] !== 'vivo') { clearTimeout(rt.timers[k]); rt.timers[k] = null; rt.intentos[k] = 0; abrirCanalRT(k); }
+            });
+            resincronizarRT('todo');
+        }, 300);
+    }
+
+    /** Respaldo: si el canal no está arriba, se relee cada 30 s; aunque lo esté, cada 5 min. */
+    function sondeoRT() {
+        if (!state.rtActivo || document.visibilityState !== 'visible') return;
+        const caido = RT_CLAVES.some(k => rt.estado[k] !== 'vivo');
+        if (caido) {
+            RT_CLAVES.forEach(k => { if (rt.estado[k] === 'caido' && !rt.timers[k]) { rt.intentos[k] = 0; abrirCanalRT(k); } });
+            resincronizarRT('todo');
+        } else if (Date.now() - rt.ultimaSeguridad > 5 * 60 * 1000) {
+            rt.ultimaSeguridad = Date.now();
+            resincronizarRT('todo');
+        }
+    }
+
+    /** Relee de la base las tareas (si están a la vista) y los avisos. */
+    let rtSync = null;
+    let rtPendiente = null;
+    function resincronizarRT(que) {
+        // No más de una relectura cada 2.5 s: lo que se pida antes no se pierde, se hace al cumplirse
+        // (y si el reloj del equipo se movió hacia atrás, no se traba).
+        const ahora = Date.now();
+        if (rtSync || (ahora >= rt.ultimoSync && ahora - rt.ultimoSync < 2500)) {
+            const junta = rtPendiente && rtPendiente.que !== que ? 'todo' : que;
+            if (rtPendiente) clearTimeout(rtPendiente.timer);
+            const falta = rtSync ? 2500 : Math.max(50, 2500 - (ahora - rt.ultimoSync));
+            rtPendiente = { que: junta, timer: setTimeout(() => { const q = rtPendiente && rtPendiente.que; rtPendiente = null; if (q) resincronizarRT(q); }, falta) };
+            return rtSync || Promise.resolve();
+        }
+        rt.ultimoSync = ahora;
+        rtSync = (async () => {
+            const c = await sb().catch(() => null);
+            if (!c) return;
+            if (que !== 'avisos' && state.cargado) {
+                // Si ya se habían traído las cerradas viejas, la consulta las incluye.
+                const { data, error } = await consultaTareas(c);
+                if (!error && Array.isArray(data)) {
+                    const porId = new Map(state.tareas.map(t => [t.id, t]));
+                    const nuevas = data.filter(x => enMiArea(x.subdireccion, x.gerencia)).map(x => {
+                        const t = porId.get(x.id);
+                        // Se conserva el mismo objeto: el panel abierto lo sigue usando.
+                        if (t) { Object.assign(t, x); return alCargo(t); }
+                        return alCargo(Object.assign({}, x));
+                    });
+                    const ids = new Set(nuevas.map(t => t.id));
+                    if (state.dr && state.dr.modo === 'editar' && !ids.has(state.dr.id)) { cerrarDrawer(true); toast('Esa tarea ya no está o ya no es de tu área.', 'info'); }
+                    state.tareas = nuevas;
+                    misNombres();
+                    renderPronto();
+                    if (state.dr && state.dr.id) pintarDrawerSi(state.dr.id);
+                }
+            }
+            if (que !== 'tareas' && campana.cargada) await cargarCampana(true);
+            if (enInicio()) actualizarMandoPronto();
+        })().catch(e => console.info('[Seguimiento] No se pudo releer:', errTxt(e)))
+            .finally(() => { rtSync = null; });
+        return rtSync;
+    }
+
+    /** «En vivo» junto a la fecha: verde si llegan los cambios al momento. */
+    function pintarEnVivo() {
+        const el = $('seg-envivo');
+        if (!el) return;
+        const vivo = state.rtActivo && RT_CLAVES.every(k => rt.estado[k] === 'vivo');
+        const conectando = state.rtActivo && !vivo;
+        el.hidden = !state.rtActivo;
+        el.className = 'seg-envivo' + (vivo ? ' is-vivo' : conectando ? ' is-conectando' : '');
+        el.textContent = vivo ? 'En vivo' : 'Conectando…';
+        // Globo propio del módulo (no el title del navegador).
+        el.dataset.tip = vivo ? 'En vivo' : 'Reconectando';
+        el.dataset.tipSub = vivo ? 'Lo que cambian los demás aparece al momento, sin recargar.' : 'Mientras tanto, la lista se actualiza cada 30 segundos.';
+    }
+
+    /** Llega un cambio de otra persona (o el eco del propio). */
+    function cambioRemoto(p) {
+        if (!p) return;
+        const tipo = p.eventType || p.type;
+        const fila = p.new || {};
+        const vieja = p.old || {};
+        // Sin la lista cargada no hay nada que acomodar: se lee al entrar.
+        if (!state.cargado) { if (enInicio()) actualizarMandoPronto(); return; }
+        if (tipo === 'DELETE') {
+            const id = vieja.id;
+            if (!id || !buscar(id)) return;
+            state.tareas = state.tareas.filter(x => x.id !== id);
+            if (state.dr && state.dr.id === id) { cerrarDrawer(true); toast('Esta tarea la eliminaron.', 'info'); }
+            renderPronto();
+            return;
+        }
+        if (!fila.id) return;
+        const t = buscar(fila.id);
+        if (!enMiArea(fila.subdireccion, fila.gerencia)) {
+            if (t) { state.tareas = state.tareas.filter(x => x !== t); renderPronto(); }
+            return;
+        }
+        if (!t) {
+            state.tareas.push(alCargo(Object.assign({}, fila)));
+            renderPronto();
+            if (enInicio()) actualizarMandoPronto();
+            return;
+        }
+        // Un eco atrasado no pisa lo más nuevo que ya se tiene.
+        if (t.actualizado_en && fila.actualizado_en && String(fila.actualizado_en) < String(t.actualizado_en)) return;
+        const antes = t.estatus;
+        Object.assign(t, fila);
+        alCargo(t);
+        renderPronto();
+        pintarDrawerSi(t.id);
+        if (antes !== t.estatus && enInicio()) actualizarMandoPronto();
+    }
+    let tMando = 0;
+    function actualizarMandoPronto() { clearTimeout(tMando); tMando = setTimeout(() => actualizarMando(true), 1500); }
+
+    /* ==========================================================================
+       La campanita (arriba, en toda la aplicación): avisos de las tareas de
+       cada quien. Te asignaron una tarea, te entregaron una para validar, la
+       que entregaste quedó validada o te la regresaron.
+       ========================================================================== */
+    const CAMPANA_TIPO = {
+        asignada: { ico: 'folder-plus', color: '#2b77b8', nombre: 'Tarea nueva' },
+        entrega: { ico: 'box-archive', color: '#0e7f96', nombre: 'Por validar' },
+        validada: { ico: 'circle-check', color: '#16a34a', nombre: 'Validada' },
+        regresada: { ico: 'reply', color: '#d97706', nombre: 'Regresada' },
+        incompleta: { ico: 'circle-exclamation', color: '#be123c', nombre: 'Incompleta' },
+        subtarea: { ico: 'hand-point-right', color: '#0f766e', nombre: 'Te toca' },
+        subentrega: { ico: 'box-archive', color: '#0e7f96', nombre: 'Avance' },
+        subregreso: { ico: 'reply', color: '#be123c', nombre: 'Te la regresaron' },
+    };
+    const campana = { lista: [], cargada: false, sinTabla: false, abierta: false };
+
+    function asegurarCampana() {
+        let b = $('seg-campana');
+        if (b) return b;
+        const usuario = $('hdr-user');
+        if (!usuario || !usuario.parentElement) return null;
+        b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'seg-campana';
+        b.className = 'seg-campana';
+        b.hidden = true;
+        b.setAttribute('aria-haspopup', 'true');
+        b.setAttribute('aria-expanded', 'false');
+        b.setAttribute('aria-label', 'Avisos de tareas');
+        b.title = 'Avisos de tareas';
+        b.innerHTML = '<i class="fas fa-bell" aria-hidden="true"></i><span class="seg-campana-n" hidden></span>';
+        usuario.parentElement.insertBefore(b, usuario);
+        const panel = document.createElement('div');
+        panel.id = 'seg-campana-panel';
+        panel.className = 'seg-campana-panel';
+        panel.hidden = true;
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Avisos de tareas');
+        document.body.appendChild(panel);
+        b.addEventListener('click', e => { e.stopPropagation(); abrirCampana(!campana.abierta); });
+        panel.addEventListener('click', clicCampana);
+        document.addEventListener('click', e => {
+            if (campana.abierta && !panel.contains(e.target) && e.target !== b && !b.contains(e.target)) abrirCampana(false);
+        });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && campana.abierta) { abrirCampana(false); b.focus(); } });
+        window.addEventListener('resize', () => { if (campana.abierta) posicionarCampana(); });
+        return b;
+    }
+
+    async function iniciarCampana() { return cargarCampana(false); }
+
+    /** Lee los avisos; con «avisar», los que no se habían visto salen como tarjeta y suena la campanita. */
+    async function cargarCampana(avisar) {
+        const b = asegurarCampana();
+        if (!b) return;
+        const c = await sb();
+        if (!c) return;
+        const { data, error } = await c.from('seguimiento_notificaciones').select('*').order('creado_en', { ascending: false }).limit(40);
+        if (error) {
+            // Sin db/seguimiento_notificaciones.sql la campanita no aparece.
+            if (!campana.cargada) { campana.sinTabla = true; b.hidden = true; }
+            return;
+        }
+        const conocidas = new Set(campana.lista.map(n => n.id));
+        const nuevas = avisar && campana.cargada ? (data || []).filter(n => !conocidas.has(n.id) && !n.leida_en) : [];
+        campana.sinTabla = false;
+        campana.lista = data || [];
+        campana.cargada = true;
+        b.hidden = false;
+        pintarCampana();
+        if (nuevas.length) {
+            b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre');
+            nuevas.slice(0, 3).reverse().forEach(mostrarTarjetaAviso);
+            sonarAviso();
+        }
+    }
+
+    function apagarCampana() {
+        campana.lista = []; campana.cargada = false; campana.abierta = false;
+        const b = $('seg-campana');
+        if (b) b.hidden = true;
+        const panel = $('seg-campana-panel');
+        if (panel) { panel.hidden = true; panel.innerHTML = ''; }
+    }
+
+    function pintarCampana() {
+        const b = $('seg-campana');
+        if (!b) return;
+        const sinLeer = campana.lista.filter(n => !n.leida_en).length;
+        const n = b.querySelector('.seg-campana-n');
+        if (n) { n.hidden = !sinLeer; n.textContent = sinLeer > 99 ? '99+' : String(sinLeer); }
+        b.classList.toggle('has-n', sinLeer > 0);
+        b.setAttribute('aria-label', sinLeer ? 'Avisos de tareas: ' + plural(sinLeer, 'sin leer', 'sin leer') : 'Avisos de tareas');
+        if (campana.abierta) pintarPanelCampana();
+    }
+
+    function pintarPanelCampana() {
+        const panel = $('seg-campana-panel');
+        if (!panel) return;
+        const sinLeer = campana.lista.filter(n => !n.leida_en).length;
+        const items = campana.lista.map(n => {
+            const tp = CAMPANA_TIPO[n.tipo] || CAMPANA_TIPO.asignada;
+            return '<button type="button" class="seg-cp-item' + (n.leida_en ? '' : ' is-nueva') + '" data-cp-id="' + esc(n.id) + '" data-cp-tarea="' + esc(n.tarea_id || '') + '">' +
+                '<span class="seg-cp-ico" style="--c:' + tp.color + '"><i class="fas fa-' + tp.ico + '"></i></span>' +
+                '<span class="seg-cp-txt"><b>' + esc(n.titulo) + '</b>' +
+                  (n.cuerpo ? '<span class="seg-cp-cuerpo">' + esc(n.cuerpo).replace(/\n/g, '<br>') + '</span>' : '') +
+                  '<small>' + esc(tp.nombre) + ' · ' + esc(hace(n.creado_en)) + '</small></span>' +
+                (n.leida_en ? '' : '<span class="seg-cp-punto" aria-label="Sin leer"></span>') + '</button>';
+        }).join('');
+        const P = window.AifaPush;
+        panel.innerHTML = '<div class="seg-cp-head"><i class="fas fa-bell"></i><b>Avisos de tareas</b>' +
+                (sinLeer ? '<button type="button" class="seg-cp-link" data-cp="leer-todas">Marcar todas como leídas</button>' : '') + '</div>' +
+            '<div class="seg-cp-lista">' + (items || '<div class="seg-cp-vacio"><i class="far fa-bell-slash"></i>Sin avisos por ahora. Aquí te enteras cuando te asignen una tarea, te entreguen una para validar o validen la tuya.</div>') + '</div>' +
+            (P ? '<div class="seg-cp-pie"><button type="button" class="seg-cp-link" data-cp="telefono"><i class="fas fa-mobile-screen"></i>Recibirlos también en el teléfono</button></div>' : '');
+    }
+
+    function posicionarCampana() {
+        const b = $('seg-campana'), panel = $('seg-campana-panel');
+        if (!b || !panel) return;
+        const r = b.getBoundingClientRect();
+        const ancho = Math.min(400, window.innerWidth - 16);
+        panel.style.width = ancho + 'px';
+        panel.style.top = Math.round(r.bottom + 8) + 'px';
+        panel.style.left = Math.round(Math.max(8, Math.min(r.right - ancho, window.innerWidth - ancho - 8))) + 'px';
+    }
+
+    function abrirCampana(si) {
+        const b = $('seg-campana'), panel = $('seg-campana-panel');
+        if (!b || !panel) return;
+        campana.abierta = Boolean(si);
+        b.setAttribute('aria-expanded', String(campana.abierta));
+        b.classList.toggle('is-open', campana.abierta);
+        panel.hidden = !campana.abierta;
+        if (campana.abierta) { pintarPanelCampana(); posicionarCampana(); }
+    }
+
+    async function marcarLeidas(ids) {
+        const ahora = new Date().toISOString();
+        campana.lista.forEach(n => { if (!n.leida_en && (!ids || ids.includes(n.id))) n.leida_en = ahora; });
+        pintarCampana();
+        try { const c = await sb(); await c.rpc('seguimiento_notif_leer', { p_ids: ids || null }); } catch (_) { /* se intenta la próxima vez */ }
+    }
+
+    function clicCampana(e) {
+        const acc = e.target.closest('[data-cp]');
+        if (acc && acc.dataset.cp === 'leer-todas') { marcarLeidas(null); return; }
+        if (acc && acc.dataset.cp === 'telefono') { abrirCampana(false); irATarea(null, true); return; }
+        const it = e.target.closest('[data-cp-id]');
+        if (!it) return;
+        const id = Number(it.dataset.cpId);
+        marcarLeidas([id]);
+        abrirCampana(false);
+        if (it.dataset.cpTarea) irATarea(it.dataset.cpTarea);
+    }
+
+    /** Lleva a Seguimiento y abre la tarea (o, con «telefono», el menú de avisos al teléfono). */
+    function irATarea(id, telefono) {
+        if (id) state.tareaPendiente = id;
+        if (telefono) state.abrirAvisos = true;
+        if (seccionActiva() && state.cargado) {
+            abrirTareaPendiente();
+            if (state.abrirAvisos) { state.abrirAvisos = false; const b = $('seg-btn-avisos'); if (b && !b.hidden) menuAvisos(b); }
+            return;
+        }
+        const link = $('menu-seguimiento');
+        if (link) link.click();
+        else if (typeof window.showSection === 'function') window.showSection('seguimiento');
+    }
+
+    /** Llega un aviso nuevo: a la campanita y una tarjeta en pantalla. */
+    function avisoNuevo(n) {
+        if (!n || !n.id || campana.lista.some(x => x.id === n.id)) return;
+        campana.lista.unshift(n);
+        campana.lista = campana.lista.slice(0, 60);
+        const b = $('seg-campana');
+        if (b) { b.hidden = false; b.classList.remove('is-timbre'); void b.offsetWidth; b.classList.add('is-timbre'); }
+        pintarCampana();
+        mostrarTarjetaAviso(n);
+        sonarAviso();
+    }
+
+    function mostrarTarjetaAviso(n) {
+        let caja = $('seg-avisos-vivos');
+        if (!caja) {
+            caja = document.createElement('div');
+            caja.id = 'seg-avisos-vivos';
+            caja.className = 'seg-avisos-vivos';
+            caja.setAttribute('aria-live', 'polite');
+            document.body.appendChild(caja);
+        }
+        const tp = CAMPANA_TIPO[n.tipo] || CAMPANA_TIPO.asignada;
+        const el = document.createElement('div');
+        el.className = 'seg-aviso-vivo';
+        el.style.setProperty('--c', tp.color);
+        el.innerHTML = '<span class="seg-cp-ico" style="--c:' + tp.color + '"><i class="fas fa-' + tp.ico + '"></i></span>' +
+            '<div class="seg-cp-txt"><b>' + esc(n.titulo) + '</b>' + (n.cuerpo ? '<span class="seg-cp-cuerpo">' + esc(n.cuerpo).replace(/\n/g, '<br>') + '</span>' : '') + '</div>' +
+            '<div class="seg-aviso-vivo-acc">' + (n.tarea_id ? '<button type="button" class="seg-aviso-vivo-ver">' + (n.tipo === 'entrega' ? 'Revisar' : 'Ver') + '</button>' : '') +
+            '<button type="button" class="seg-aviso-vivo-x" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>';
+        const quitar = () => { el.classList.add('is-sale'); setTimeout(() => el.remove(), 250); };
+        el.querySelector('.seg-aviso-vivo-x').addEventListener('click', quitar);
+        const ver = el.querySelector('.seg-aviso-vivo-ver');
+        if (ver) ver.addEventListener('click', () => { quitar(); marcarLeidas([n.id]); irATarea(n.tarea_id); });
+        caja.appendChild(el);
+        setTimeout(quitar, 12000);
     }
 
     /* ---------- La casilla de «hecha» y la validación del Director ----------
@@ -834,14 +1947,67 @@
        observaciones; también puede cerrar directo lo que él mismo palomea. */
     function alternarHecha(t) {
         if (!t) return false;
-        if (t.estatus === 'por_validar') return esAdmin() ? validarTarea(t) : retirarEntrega(t);
+        if (seEntregaSola(t)) {
+            toast('Esta tarea se entrega sola cuando cada quien entregue su subtarea. Ábrela para entregar la tuya.', 'info');
+            abrirTarea(t.id);
+            return false;
+        }
+        if (t.estatus === 'por_validar') return meToca(t) ? validarTarea(t) : retirarEntrega(t);
         if (t.estatus === 'completada') return actualizar(t.id, { estatus: 'pendiente' });
         return actualizar(t.id, { estatus: 'completada' });
     }
 
-    function validarTarea(t) {
-        if (!t || !esAdmin()) return false;
-        return actualizar(t.id, { estatus: 'completada' });
+    async function validarTarea(t) {
+        if (!t || !meToca(t)) return false;
+        if (!conCadenaPendiente(t)) return actualizar(t.id, { estatus: 'completada' });
+        // Por niveles: el paso que toca. El Director, si no es su turno, puede validarla de una vez.
+        const p = pasoActual(t);
+        const yo = String(usuario().email || '').toLowerCase();
+        const esSuTurno = yo && String(p.email || '').toLowerCase() === yo;
+        let deUnaVez = false;
+        if (esAdmin() && !esSuTurno) {
+            const faltan = t.cadena.filter((x, i) => i >= t.cadena_paso && x.estado === 'pendiente' && String(x.email || '').toLowerCase() !== yo);
+            const ok = await confirmar({
+                tono: 'aviso', icono: 'stamp', iconoAceptar: 'stamp',
+                titulo: '¿Validarla de una vez?',
+                texto: 'Le toca a <b>' + esc(p.nombre || p.area) + '</b> (' + esc(NIVEL_CADENA[p.nivel] || 'Área') + ')' +
+                    (faltan.length > 1 ? ' y después ' + (faltan.length - 1) + (faltan.length - 1 === 1 ? ' nivel más' : ' niveles más') : '') +
+                    '. Si la validas ahora, queda terminada y esos pasos quedan como <b>saltados por ti</b>.',
+                tarjeta: tarjetaTarea(t),
+                aceptar: 'Validar de una vez', cancelar: 'Esperar a los niveles',
+            });
+            if (ok !== 'si') return false;
+            deUnaVez = true;
+        }
+        return validarPaso(t, deUnaVez);
+    }
+
+    async function validarPaso(t, deUnaVez) {
+        const c = await sb();
+        indicador('guardando');
+        const { data, error } = await c.rpc('seguimiento_validar_paso', { p_id: t.id, p_todo: Boolean(deUnaVez) });
+        const fila = Array.isArray(data) ? data[0] : data;
+        if (error || !fila) {
+            indicador('error');
+            toast('No se validó: ' + (error ? mensajeError(error) : 'la base no respondió.'), 'error');
+            return false;
+        }
+        indicador('ok');
+        const local = buscar(t.id) || t;
+        Object.assign(local, fila);
+        alCargo(local);
+        if (local.estatus === 'completada') {
+            bitacora(t.id, 'valido', {});
+            const sig = await programarSiguiente(local);
+            if (!sig) toast('«' + recortar(local.titulo, 48) + '» validada: queda como terminada.', 'ok');
+        } else {
+            const p = pasoActual(local);
+            bitacora(t.id, 'valido_paso', { nivel: (t.cadena[t.cadena_paso] || {}).area || '', sigue: p ? (p.nombre || p.area) : '' });
+            toast('Validaste tu parte. Ahora la revisa ' + (p ? (p.nombre || p.area) + ' (' + (NIVEL_CADENA[p.nivel] || 'Área') + ')' : 'el siguiente nivel') + '; ya se le avisó.', 'ok');
+        }
+        renderPronto();
+        pintarDrawerSi(t.id, true);
+        return true;
     }
 
     async function retirarEntrega(t) {
@@ -856,8 +2022,57 @@
         return actualizar(t.id, { estatus: 'en_proceso' });
     }
 
+    /** Deja un comentario en la tarea (y a la vista, si está abierta). */
+    async function comentarEn(t, texto) {
+        const c = await sb();
+        const { data, error } = await c.from('seguimiento_comentarios')
+            .insert({ tarea_id: t.id, autor: usuario().nombre, texto: texto.slice(0, C.LIMITES.comentario) }).select().single();
+        if (error || !data) return false;
+        state.nComent.set(t.id, (state.nComent.get(t.id) || 0) + 1);
+        const dr = state.dr;
+        if (dr && dr.id === t.id && Array.isArray(dr.comentarios) && !dr.comentarios.some(x => x.id === data.id)) { dr.comentarios.push(data); pintarTab(); }
+        return true;
+    }
+
+    /* Incompleta: quien valida la revisó y le falta algo. El comentario es
+       opcional; la base le avisa sola al responsable y a quien la entregó, en la
+       campanita y en el teléfono, con el comentario (db/seguimiento_incompleta.sql).
+       Si ya estaba incompleta, sirve para mandarle otro comentario. */
+    async function marcarIncompleta(t) {
+        if (!t) return false;
+        if (!puedeValidar() && !meToca(t)) { toast('Sólo el Director o quien valida puede marcar una tarea como incompleta.', 'error'); return false; }
+        if (!state.conIncompleta) { toast('Para usar «Incompleta» falta correr db/seguimiento_incompleta.sql en Supabase.', 'error'); return false; }
+        const ya = t.estatus === 'incompleta';
+        const nombres = [responsablesTxt(t), t.entregada_por].map(x => String(x || '').trim()).filter(Boolean);
+        const aQuien = nombres.filter((n, i) => !nombres.slice(0, i).some(m => C.normalizar(m).includes(C.normalizar(n)))).join(' y ');
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'circle-exclamation', iconoAceptar: 'paper-plane',
+            titulo: ya ? 'Enviar otro comentario' : 'Marcar como incompleta',
+            texto: aQuien
+                ? 'El aviso les llega en automático, con tu comentario, a: <b>' + esc(aQuien) + '</b>.'
+                : 'La tarea no tiene responsable: queda como incompleta, pero <b>no hay a quién avisarle</b>.',
+            tarjeta: tarjetaTarea(t),
+            campo: { placeholder: ya ? 'Escribe el nuevo comentario…' : '¿Qué falta? (opcional) Ej. Falta el oficio firmado…', requerido: ya, etiqueta: 'Comentario para el responsable' },
+            aceptar: ya ? 'Enviar comentario' : 'Enviar como incompleta', cancelar: 'Cancelar',
+        });
+        if (ok !== 'si') return false;
+        const nota = String(ultimoCampo || '').trim();
+        if (ya && nota === String(t.incompleta_nota || '').trim()) { toast('Ese comentario ya se le había enviado.', 'error'); return false; }
+        const hecho = await actualizar(t.id, { estatus: 'incompleta', incompleta_nota: nota || null, incompleta_por: usuario().nombre },
+            { incompleta: true, bitacora: false, silencioso: true });
+        if (!hecho) return false;
+        bitacora(t.id, 'incompleta', nota ? { motivo: nota } : {});
+        if (nota) await comentarEn(t, '⚠️ Incompleta: ' + nota);
+        // La base ya pidió mandar el aviso; esto es por si pg_net no está.
+        if (window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+        toast(aQuien ? (ya ? 'Comentario enviado' : 'Marcada como incompleta') + '. El aviso es para ' + aQuien + '.' : 'Marcada como incompleta. No tiene responsable a quién avisarle.', 'ok');
+        renderPronto();
+        pintarDrawerSi(t.id, true);
+        return true;
+    }
+
     async function regresarTarea(t) {
-        if (!t || !esAdmin()) return false;
+        if (!t || !(puedeValidar() || meToca(t))) return false;
         const ok = await confirmar({
             tono: 'aviso', icono: 'reply', iconoAceptar: 'reply',
             titulo: 'Regresar para corrección',
@@ -871,14 +2086,7 @@
         const hecho = await actualizar(t.id, { estatus: 'en_proceso' }, { bitacora: false, silencioso: true });
         if (!hecho) return false;
         bitacora(t.id, 'regreso', { motivo });
-        const c = await sb();
-        const { data, error } = await c.from('seguimiento_comentarios')
-            .insert({ tarea_id: t.id, autor: usuario().nombre, texto: '↩ Regresada para corrección: ' + motivo }).select().single();
-        if (!error && data) {
-            state.nComent.set(t.id, (state.nComent.get(t.id) || 0) + 1);
-            const dr = state.dr;
-            if (dr && dr.id === t.id && Array.isArray(dr.comentarios) && !dr.comentarios.some(x => x.id === data.id)) { dr.comentarios.push(data); pintarTab(); }
-        }
+        await comentarEn(t, '↩ Regresada para corrección: ' + motivo);
         toast('Regresada' + (t.responsable ? ' a ' + t.responsable : '') + ' con tus observaciones.', 'ok');
         renderPronto();
         return true;
@@ -892,7 +2100,7 @@
         const nueva = await crearEnBase(datos, { origen: t });
         if (!nueva) return null;
         await actualizar(t.id, { siguiente_id: nueva.id }, { bitacora: false, silencioso: true });
-        bitacora(t.id, 'recurrencia', { fecha: nueva.fecha_limite, folio: C.folio(nueva.folio) });
+        bitacora(t.id, 'recurrencia', { fecha: nueva.fecha_limite, folio: C.folio(nueva) });
         if (opts && opts.silencioso) return nueva;
         const que = t.tipo === 'certificado' ? 'renovación del certificado' : t.tipo === 'renovacion' ? 'renovación' : 'ocurrencia';
         toast('Completada. La siguiente ' + que + ' quedó programada para el ' + C.fechaLarga(nueva.fecha_limite) + '.', 'ok',
@@ -912,14 +2120,15 @@
 
     async function eliminarTarea(id) {
         const t = buscar(id);
-        if (!t || !esAdmin()) return;
+        if (!t) return;
+        if (!puedeEliminar()) { toast('Sólo un admin de Seguimiento o quien valida puede eliminar tareas. Si ya no aplica, márcala como Cancelada.', 'error'); return; }
         const nComent = state.nComent.get(id) || 0;
         const nEvid = C.rutasDeArchivos(t).length;
         const nSubs = (t.checklist || []).length;
         const decision = await confirmar({
             tono: 'peligro', icono: 'trash-can',
             titulo: '¿Eliminar esta tarea definitivamente?',
-            texto: 'Se borra de Seguimiento para todos. <b>No se puede deshacer.</b>',
+            texto: 'Se borra de Seguimiento para todos. <b>No se puede deshacer.</b> En el Historial queda quién la eliminó, cuándo y cómo estaba.',
             tarjeta: tarjetaTarea(t),
             lista: [
                 { ico: 'comments', txt: nComent ? plural(nComent, 'comentario', 'comentarios') : 'Sus comentarios' },
@@ -941,8 +2150,13 @@
         if (decision !== 'si') return;
         const c = await sb();
         const rutas = C.rutasDeArchivos(t);
-        const { error } = await c.from('seguimiento_tareas').delete().eq('id', id);
+        // .select(): si la base no lo permite, no da error, sólo no borra nada.
+        const { data, error } = await c.from('seguimiento_tareas').delete().eq('id', id).select('id');
         if (error) { toast('No se pudo eliminar: ' + errTxt(error), 'error'); return; }
+        if (Array.isArray(data) && !data.length) {
+            toast('La base no permitió eliminarla: sólo un admin de Seguimiento o quien valida esa área puede eliminar tareas.', 'error');
+            return;
+        }
         if (rutas.length) c.storage.from(BUCKET).remove(rutas).catch(() => {});
         state.tareas = state.tareas.filter(x => x.id !== id);
         cerrarDrawer(true);
@@ -1005,6 +2219,7 @@
 
     function pintarHerramientas() {
         const dia = enDiarias();
+        pintarNavMovil();
         if ($('seg-views')) $('seg-views').hidden = dia;
         document.querySelectorAll('#seg-views .seg-view').forEach(b => {
             const on = b.dataset.vista === state.vista;
@@ -1036,10 +2251,10 @@
         if (!el) return;
         const f = state.filtros;
         const s = C.estadisticas(alcance(), hoy());
-        const enCurso = ['en_proceso', 'en_revision', 'detenida'];
+        const enCurso = ['en_proceso', 'en_revision', 'detenida', 'incompleta'];
         const igual = (a, b) => a.length === b.length && a.every(x => b.includes(x));
         const kpis = [
-            { id: 'abiertas', lbl: 'Pendientes', ico: 'list-check', c: '#4f46e5', val: s.abiertas,
+            { id: 'abiertas', lbl: 'Pendientes', ico: 'list-check', c: '#12304f', val: s.abiertas,
               sub: s.pendientes + ' sin iniciar · ' + s.en_proceso + ' en curso', on: !f.situacion && !f.estatus.length,
               ayuda: 'Todo lo que sigue abierto. Clic para ver la lista completa.' },
             { id: 'vencidas', lbl: 'Vencidas', ico: 'triangle-exclamation', c: '#dc2626', val: s.vencidas,
@@ -1048,13 +2263,13 @@
             { id: 'por_vencer', lbl: 'Por vencer', ico: 'hourglass-half', c: '#d97706', val: s.por_vencer,
               sub: 'Dentro de su plazo de aviso', on: f.situacion === 'por_vencer',
               ayuda: 'Vencen pronto: ya entraron en los días de aviso de cada tarea. Clic para verlas.' },
-            { id: 'en_curso', lbl: 'En curso', ico: 'circle-half-stroke', c: '#2563eb', val: s.en_proceso,
-              sub: 'En proceso, revisión o detenidas', on: igual(f.estatus, enCurso),
+            { id: 'en_curso', lbl: 'En curso', ico: 'circle-half-stroke', c: '#2b77b8', val: s.en_proceso,
+              sub: 'En proceso, revisión, detenidas o incompletas', on: igual(f.estatus, enCurso),
               ayuda: 'Ya se empezaron pero no se terminan. Clic para verlas.' },
             { id: 'completadas', lbl: 'Completadas', ico: 'circle-check', c: '#16a34a', val: s.completadas,
               sub: s.completadas_mes + ' este mes' + (s.por_validar ? ' · ' + s.por_validar + ' por validar' : ''), on: igual(f.estatus, ['completada']),
               ayuda: 'Tareas palomeadas como hechas. Clic para verlas.' },
-            { id: 'cumplimiento', lbl: 'A tiempo', ico: 'bullseye', c: '#0891b2', val: s.cumplimiento == null ? '—' : s.cumplimiento + '%',
+            { id: 'cumplimiento', lbl: 'A tiempo', ico: 'bullseye', c: '#0e7f96', val: s.cumplimiento == null ? '—' : s.cumplimiento + '%',
               sub: s.con_fecha_cerradas ? s.a_tiempo + ' de ' + s.con_fecha_cerradas + ' cerradas en fecha' : 'Aún sin cierres con fecha', on: false,
               ayuda: 'De las que se cerraron con fecha límite, cuántas se hicieron a tiempo. Clic para ver el resumen.' },
         ];
@@ -1084,7 +2299,7 @@
             const lista = state.tareas.filter(t => C.claseDe(t) === c.clave);
             const abiertas = lista.filter(t => C.estaAbierta(t) && t.estatus !== 'por_validar');
             const atrasadas = abiertas.filter(t => t.fecha_limite && t.fecha_limite < h).length;
-            const porValidar = esAdmin() ? lista.filter(t => t.estatus === 'por_validar').length : 0;
+            const porValidar = puedeValidar() ? lista.filter(t => t.estatus === 'por_validar').length : 0;
             const sub = c.clave === 'diaria'
                 ? plural(abiertas.filter(t => t.fecha_limite === h).length, 'para hoy', 'para hoy') + (atrasadas ? ' · ' + plural(atrasadas, 'atrasada', 'atrasadas') : '')
                 : plural(abiertas.length, 'abierta', 'abiertas') + (atrasadas ? ' · ' + plural(atrasadas, 'vencida', 'vencidas') : '');
@@ -1093,7 +2308,7 @@
                 tip(c.nombre, c.ayuda, { ico: c.icono }) + '>' +
                 '<span class="seg-esp-ico"><i class="fas fa-' + c.icono + '"></i>' + (atrasadas ? '<span class="seg-esp-alerta" aria-hidden="true"></span>' : '') + '</span>' +
                 '<span class="seg-esp-txt"><b>' + esc(c.nombre) + '</b><small>' + esc(sub) + '</small></span>' +
-                (porValidar ? '<span class="seg-esp-val"' + tip(plural(porValidar, 'tarea espera', 'tareas esperan') + ' tu validación', 'En ' + c.nombre + '.', { ico: 'stamp', c: '#0891b2' }) + '><i class="fas fa-stamp"></i>' + porValidar + '</span>' : '') +
+                (porValidar ? '<span class="seg-esp-val"' + tip(plural(porValidar, 'tarea espera', 'tareas esperan') + ' tu validación', 'En ' + c.nombre + '.', { ico: 'stamp', c: '#0e7f96' }) + '><i class="fas fa-stamp"></i>' + porValidar + '</span>' : '') +
                 '</button>';
         }).join('');
     }
@@ -1116,10 +2331,10 @@
         const kpis = [
             { id: 'hoy', lbl: 'Para hoy', ico: 'sun', c: '#d97706', val: d.hoy.length, sub: d.manana.length ? plural(d.manana.length, 'más mañana', 'más mañana') : 'Lo que toca hoy' },
             { id: 'atrasadas', lbl: 'Atrasadas', ico: 'triangle-exclamation', c: '#dc2626', val: d.atrasadas.length, sub: d.atrasadas.length ? 'De días anteriores' : 'Nada atrasado' },
-            { id: 'semana', lbl: 'Esta semana', ico: 'calendar-week', c: '#2563eb', val: d.semana.length, sub: 'Los próximos 7 días' },
-            { id: 'entregadas', lbl: 'Entregadas', ico: 'stamp', c: '#0891b2', val: d.entregadas.length, sub: esAdmin() ? 'Esperan tu validación' : 'Esperan validación' },
+            { id: 'semana', lbl: 'Esta semana', ico: 'calendar-week', c: '#2b77b8', val: d.semana.length, sub: 'Los próximos 7 días' },
+            { id: 'entregadas', lbl: 'Entregadas', ico: 'stamp', c: '#0e7f96', val: d.entregadas.length, sub: puedeValidar() ? 'Esperan tu validación' : 'Esperan validación' },
             { id: 'hechas', lbl: 'Hechas hoy', ico: 'circle-check', c: '#16a34a', val: d.hechas.length, sub: 'Validadas hoy' },
-            { id: 'rutinas', lbl: 'Rutinas', ico: 'repeat', c: '#7c3aed', val: rutinas, sub: 'Se repiten solas' },
+            { id: 'rutinas', lbl: 'Rutinas', ico: 'repeat', c: '#0f766e', val: rutinas, sub: 'Se repiten solas' },
         ];
         el.innerHTML = kpis.map(k =>
             '<button type="button" class="seg-kpi" style="--c:' + k.c + '" data-kpi="dia:' + k.id + '"' + tip(k.lbl + ': ' + k.val, 'Clic para ir a esa parte.', { c: k.c }) + '>' +
@@ -1176,7 +2391,7 @@
             '<div class="seg-dia-main"><span class="seg-dia-tit">' + esc(t.titulo) + '</span>' +
               (meta.length ? '<span class="seg-dia-meta">' + meta.join('') + '</span>' : '') + '</div>' +
             (cuando ? '<span class="seg-dia-cuando">' + esc(cuando) + '</span>' : '') +
-            avatar(t.responsable, true) + '</div>';
+            avatarT(t, true) + '</div>';
     }
 
     /** Diarias: lo del día como una agenda personal. */
@@ -1205,7 +2420,7 @@
             sec('semana', 'Esta semana', 'calendar-week', d.semana) +
             sec('despues', 'Más adelante', 'calendar', d.despues) +
             sec('sinFecha', 'Sin fecha', 'inbox', d.sinFecha) +
-            sec('entregadas', esAdmin() ? 'Entregadas · por validar' : 'Entregadas · esperan validación', 'stamp', d.entregadas) +
+            sec('entregadas', puedeValidar() ? 'Entregadas · por validar' : 'Entregadas · esperan validación', 'stamp', d.entregadas) +
             sec('hechas', 'Hechas hoy', 'circle-check', d.hechas) +
             '</div>';
     }
@@ -1255,12 +2470,12 @@
             return;
         }
         const f = state.filtros;
-        const enCurso = ['en_proceso', 'en_revision', 'detenida'];
+        const enCurso = ['en_proceso', 'en_revision', 'detenida', 'incompleta'];
         if (id === 'cumplimiento') { state.vista = 'resumen'; guardarPrefs(); renderTodo(); return; }
         if (state.vista === 'resumen') state.vista = 'lista';
         if (id === 'abiertas') { f.situacion = ''; f.estatus = []; }
         else if (id === 'vencidas' || id === 'por_vencer') { f.estatus = []; f.situacion = f.situacion === id ? '' : id; }
-        else if (id === 'en_curso') { f.situacion = ''; f.estatus = f.estatus.length === 3 && f.estatus.every(x => enCurso.includes(x)) ? [] : enCurso.slice(); }
+        else if (id === 'en_curso') { f.situacion = ''; f.estatus = f.estatus.length === enCurso.length &&f.estatus.every(x => enCurso.includes(x)) ? [] : enCurso.slice(); }
         else if (id === 'completadas') { f.situacion = ''; f.estatus = f.estatus.length === 1 && f.estatus[0] === 'completada' ? [] : ['completada']; }
         guardarPrefs();
         renderTodo();
@@ -1272,7 +2487,7 @@
         const base = C.filtrar(delEspacio(), Object.assign({}, state.filtros, { subdirecciones: [], situacion: '', estatus: [], verCerradas: false }), hoy());
         if (areaRestringida()) {
             const sd = C.SUBDIR[state.area.subdireccion] || {};
-            el.innerHTML = '<span class="seg-area-tag" style="--c:' + (sd.color || '#4f46e5') + '"' + tip('Tu área en Seguimiento', explicarArea(), { ico: 'lock' }) + '>' +
+            el.innerHTML = '<span class="seg-area-tag" style="--c:' + (sd.color || '#12304f') + '"' + tip('Tu área en Seguimiento', explicarArea(), { ico: 'lock' }) + '>' +
                 '<i class="fas fa-' + (state.area.tipo === 'gerencia' ? 'building' : (sd.icono || 'sitemap')) + '"></i>' +
                 '<span class="seg-area-tag-k">Tu área</span>' + esc(C.nombreAlcanceArea(state.area)) +
                 (state.area.tipo === 'gerencia' ? '<span class="seg-area-tag-sd">' + esc(sd.corto || '') + '</span>' : '') +
@@ -1280,7 +2495,7 @@
             return;
         }
         const sel = state.filtros.subdirecciones;
-        el.innerHTML = '<button type="button" class="seg-chip' + (sel.length ? '' : ' is-on') + '" data-sd="" style="--c:#4f46e5"' +
+        el.innerHTML = '<button type="button" class="seg-chip' + (sel.length ? '' : ' is-on') + '" data-sd="" style="--c:#12304f"' +
             tip('Todas las subdirecciones', plural(base.length, 'tarea abierta', 'tareas abiertas'), { ico: 'layer-group' }) + '>' +
             '<i class="fas fa-layer-group" style="color:var(--seg-accent)"></i>Todas<span class="seg-chip-n">' + base.length + '</span></button>' +
             C.SUBDIRECCIONES.map(s => {
@@ -1293,17 +2508,19 @@
             }).join('');
     }
 
-    /** Para el admin: cuántas tareas entregadas esperan su validación. */
+    /** Para quien valida: cuántas tareas entregadas esperan su validación. */
     function pintarValidar() {
         const el = $('seg-validar');
         if (!el) return;
-        if (!esAdmin()) { el.innerHTML = ''; return; }
+        // Con la validación por niveles, también a quien le toca un paso aunque no sea validador.
+        if (!puedeValidar() && !state.tareas.some(esMiTurno)) { el.innerHTML = ''; return; }
         if (!state.conValidacion) {
+            if (!esAdmin()) { el.innerHTML = ''; return; }
             el.innerHTML = '<i class="fas fa-stamp"></i><div class="seg-alerta-txt"><b>Validación del Director.</b> Para que lo que se marca como hecho espere tu visto bueno, ' +
                 'falta correr <code>db/seguimiento_validacion.sql</code> en Supabase (SQL Editor → Run).</div>';
             return;
         }
-        const lista = alcance().filter(t => t.estatus === 'por_validar')
+        const lista = alcance().filter(esMiTurno)
             .sort((a, b) => String(a.entregada_en || '').localeCompare(String(b.entregada_en || '')));
         if (!lista.length) { el.innerHTML = ''; return; }
         const primera = lista[0];
@@ -1344,6 +2561,7 @@
         const rapida = act && body.contains(act) && act.dataset && act.dataset.add != null
             ? { clave: act.dataset.add, valor: act.value, pos: act.selectionStart } : null;
         const h = hoy();
+        const centroAntes = state.vista === 'cronograma' ? centroGantt(body) : null;
         if (enDiarias()) body.innerHTML = htmlDiarias(h);
         else if (!state.tareas.length && state.vista !== 'resumen') {
             body.innerHTML = vacioInicial();
@@ -1352,6 +2570,7 @@
         else if (state.vista === 'cronograma') body.innerHTML = htmlCronograma(h);
         else if (state.vista === 'resumen') body.innerHTML = htmlResumen(h);
         else body.innerHTML = htmlLista(h);
+        if (state.vista === 'cronograma') centrarGantt(body, centroAntes, h);
         if (rapida) {
             const inp = body.querySelector('input[data-add="' + cssEsc(rapida.clave) + '"]');
             if (inp) { inp.value = rapida.valor; inp.focus(); try { inp.setSelectionRange(rapida.pos, rapida.pos); } catch (_) { /* nada */ } }
@@ -1464,12 +2683,16 @@
         const ck = C.avanceChecklist(t);
         const nC = state.nComent.get(t.id) || 0;
         const cerrada = !C.estaAbierta(t);
-        const ed = puedeEditar();
+        const ed = puedeEditar() && !validadaParaMi(t);
         const dis = ed ? '' : ' disabled';
-        const meta = ['<span class="seg-tipo"><i class="fas fa-' + tipo.icono + '"></i>' + esc(tipo.nombre) + '</span>', '<span>' + C.folio(t.folio) + '</span>'];
+        const meta =['<span class="seg-tipo"><i class="fas fa-' + tipo.icono + '"></i>' + esc(tipo.nombre) + '</span>', '<span>' + C.folio(t) + '</span>'];
         if (state.agrupar !== 'subdireccion' && sd) meta.push('<span style="color:' + sd.color + '">' + esc(sd.corto) + '</span>');
         if (t.gerencia) meta.push('<span>' + esc(t.gerencia) + '</span>');
         const tags = [];
+        const mp = miParte(t);
+        if (mp && C.estaAbierta(t) && t.estatus !== 'por_validar') tags.push(mp.faltan.length
+            ? '<span class="seg-tag is-mi-toca"' + tip('Te ' + (mp.faltan.length === 1 ? 'toca 1 subtarea' : 'tocan ' + mp.faltan.length + ' subtareas'), mp.faltan.map(i => '▫ ' + i.texto).slice(0, 4).join('  '), { ico: 'hand-point-right' }) + '><i class="fas fa-hand-point-right"></i>Te ' + (mp.faltan.length === 1 ? 'toca 1' : 'tocan ' + mp.faltan.length) + '</span>'
+            : '<span class="seg-tag is-mi-ok"' + tip('Ya entregaste lo tuyo', 'Falta lo de los demás para que la tarea se entregue.', { ico: 'circle-check' }) + '><i class="fas fa-circle-check"></i>Lo tuyo listo</span>');
         if (ck.total) tags.push('<span class="seg-tag' + (ck.hechos === ck.total ? ' is-ok' : '') + '"' + tipSubtareas(t) + '><i class="fas fa-list-check"></i>' + ck.hechos + '/' + ck.total + '</span>');
         if (C.seRepite(t)) tags.push('<span class="seg-tag"' + tipRepeticion(t) + '><i class="fas fa-repeat"></i>' + esc(C.nombreRecurrencia(t)) + '</span>');
         const nombresArch = (t.evidencias || []).map(e => e.nombre).concat((t.checklist || []).flatMap(i => (i.archivos || []).map(a => a.nombre)));
@@ -1505,10 +2728,11 @@
             '<div class="seg-td" role="cell"><div class="seg-wa-cell"><button type="button" class="seg-wa' + (tel ? '' : ' is-sin-tel') + '" data-accion="whatsapp"' + tipWhatsApp(t) + ' aria-label="' + esc(waTitle) + '"><i class="fab fa-whatsapp"></i></button>' +
               (t.ultimo_recordatorio ? '<small' + tip('Último recordatorio', new Date(t.ultimo_recordatorio).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' }), { ico: 'clock-rotate-left' }) + '>' + esc(hace(t.ultimo_recordatorio)) + '</small>' : '') + '</div></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn seg-resp" data-accion="responsable"' + dis +
-              (t.responsable ? tip(t.responsable, [t.responsable_tel ? 'WhatsApp ' + t.responsable_tel : 'Sin WhatsApp registrado', ed ? 'Clic para cambiar' : ''].filter(Boolean).join(' · '), { ico: 'user' })
-                : tip('Sin responsable', ed ? 'Clic para asignar a alguien del directorio.' : '', { ico: 'user-plus' })) + '>' + avatar(t.responsable) +
+              (t.responsable ? tip(t.responsable, [t.responsable_nombre || '', t.responsable_tel ? 'WhatsApp ' + t.responsable_tel : 'Sin WhatsApp registrado',
+                  otrosDe(t).length ? 'Con ' + otrosDe(t).map(x => x.responsable).join(', ') : '', ed ? 'Clic para cambiar' : ''].filter(Boolean).join(' · '), { ico: t.responsable_nombre ? 'id-badge' : 'user' })
+                : tip('Sin responsable', ed ? 'Clic para asignar a alguien del directorio.' : '', { ico: 'user-plus' })) + '>' + avataresT(t) +
               '<span class="seg-resp-nombre">' + esc(t.responsable || 'Asignar') + '</span></button></div>' +
-            '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn" data-accion="fecha"' + dis + tipFecha + '>' + fecha + '</button></div>' +
+            '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn" data-accion="fecha"' + (puedeCambiarLimite(t) ? dis : ' disabled') + tipFecha + '>' + fecha + '</button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-cell-btn seg-prio" style="--c:' + prio.color + '" data-accion="prioridad"' + dis +
               tip('Prioridad ' + prio.nombre.toLowerCase(), ed ? 'Clic para cambiarla.' : '', { c: prio.color }) + '>' + iconoPrioridad(t.prioridad) + prio.nombre + '</button></div>' +
             '<div class="seg-td" role="cell"><button type="button" class="seg-pill" style="--c:' + est.color + '" data-accion="estatus"' + dis +
@@ -1522,10 +2746,10 @@
 
     function htmlHecho(t, dis, chica) {
         if (t.estatus === 'por_validar') {
-            const adm = esAdmin();
+            const adm = puedeValidar();
             return '<button type="button" class="seg-hecho is-validar' + (chica ? ' seg-hecho-sm' : '') + '" data-accion="completar"' + (dis || '') +
                 tip(adm ? 'Entregada · falta tu validación' : 'Entregada · espera validación',
-                    textoEntrega(t) + ' ' + (adm ? 'Clic para validarla y darla por terminada.' : 'El Director la revisa y la valida. Clic para retirar la entrega.'), { c: '#0891b2', ico: 'stamp' }) +
+                    textoEntrega(t) + ' ' + (adm ? 'Clic para validarla y darla por terminada.' : 'El Director (o quien valida) la revisa y la valida. Clic para retirar la entrega.'), { c: '#0e7f96', ico: 'stamp' }) +
                 ' aria-label="' + (adm ? 'Validar tarea' : 'Retirar entrega') + '"><i class="fas fa-hourglass-half"></i></button>';
         }
         const hecha = t.estatus === 'completada';
@@ -1534,7 +2758,7 @@
         const txt = hecha ? 'Hecha. Clic para reabrir' : 'Marcar como hecha';
         const cuando = hecha ? (t.validada_por ? 'La validó ' + t.validada_por + (t.validada_en ? ' el ' + fechaDe(t.validada_en) : '') + '. '
             : t.completada_en ? 'Se completó el ' + fechaDe(t.completada_en) + '. ' : '') : '';
-        const sub = hecha ? cuando + (requiereValidar() ? 'Sólo un admin de Seguimiento puede reabrirla.' : 'Clic para reabrirla.')
+        const sub = hecha ? cuando + (requiereValidar() ? 'Sólo el Director o quien valida puede reabrirla.' : 'Clic para reabrirla.')
             : requiereValidar() ? 'Al palomearla se entrega al Director para que la valide.'
             : C.seRepite(t) && t.fecha_limite ? 'Al palomearla se programa sola la siguiente (' + C.nombreRecurrencia(t).toLowerCase() + ').'
             : 'Palomea cuando ya se cumplió.';
@@ -1543,7 +2767,7 @@
     }
 
     function tipSubtareas(t) {
-        const items = Array.isArray(t.checklist) ? t.checklist : [];
+        const items = C.subtareasVistas(t);
         const falta = items.filter(i => !i.hecho).map(i => '▫ ' + i.texto);
         const ck = C.avanceChecklist(t);
         return tip('Subtareas: ' + ck.hechos + ' de ' + ck.total + ' hechas', falta.length ? 'Falta: ' + falta.slice(0, 4).join('  ') + (falta.length > 4 ? '…' : '') : 'Todas hechas.', { ico: 'list-check' });
@@ -1616,13 +2840,13 @@
             && t.completada_en && (Date.now() - new Date(t.completada_en).getTime()) / 864e5 <= 14);
         const tareas = vis.concat(recientes);
         const ed = puedeEditar();
-        return '<div class="seg-board">' + C.ESTATUS.filter(e => (e.clave !== 'cancelada' || state.filtros.verCerradas) && (e.clave !== 'por_validar' || state.conValidacion)).map(e => {
+        return '<div class="seg-board">' + C.ESTATUS.filter(e => (e.clave !== 'cancelada' || state.filtros.verCerradas) && (e.clave !== 'por_validar' || state.conValidacion) && (e.clave !== 'incompleta' || state.conIncompleta)).map(e => {
             const lista = C.ordenar(tareas.filter(t => t.estatus === e.clave), state.orden.campo, state.orden.asc);
             return '<div class="seg-col" style="--c:' + e.color + '"' + (ed ? ' data-drop-estatus="' + e.clave + '"' : '') + '>' +
                 '<div class="seg-col-head"><span class="seg-pill seg-col-pill" style="--c:' + e.color + '"><i class="fas fa-' + e.icono + '" aria-hidden="true"></i>' + e.nombre + '</span><span class="seg-group-n">' + lista.length + '</span>' +
                 (e.clave === 'completada' && recientes.length ? '<span class="seg-group-n" style="margin-left:auto;font-size:.68rem">últimos 14 días</span>' : '') + '</div>' +
                 '<div class="seg-col-body">' + (lista.map(t => htmlTarjeta(t, h)).join('') || '<div class="seg-col-vacia">Arrastra aquí una tarea</div>') +
-                (ed && C.ABIERTOS.includes(e.clave) && e.clave !== 'por_validar' ? '<button type="button" class="seg-col-add" data-accion="col-nueva" data-estatus="' + e.clave + '"><i class="fas fa-plus me-1"></i>Agregar</button>' : '') +
+                (ed && C.ABIERTOS.includes(e.clave) && !['por_validar', 'incompleta'].includes(e.clave) ?'<button type="button" class="seg-col-add" data-accion="col-nueva" data-estatus="' + e.clave + '"><i class="fas fa-plus me-1"></i>Agregar</button>' : '') +
                 '</div></div>';
         }).join('') + '</div>';
     }
@@ -1635,7 +2859,7 @@
         const nC = state.nComent.get(t.id) || 0;
         const cerrada = !C.estaAbierta(t);
         return '<div class="seg-card is-' + sit + (cerrada ? ' is-cerrada' : '') + marcaAbierta(t.id) + '" data-id="' + t.id + '"' + (puedeEditar() ? ' draggable="true"' : '') + ' tabindex="0">' +
-            '<div class="seg-card-sd" style="--c:' + sd.color + '"><i class="fas fa-' + sd.icono + '"></i><span>' + esc(sd.corto) + '</span><span class="seg-card-folio">' + C.folio(t.folio) + '</span></div>' +
+            '<div class="seg-card-sd" style="--c:' + sd.color + '"><i class="fas fa-' + sd.icono + '"></i><span>' + esc(sd.corto) + '</span><span class="seg-card-folio">' + C.folio(t) + '</span></div>' +
             '<div class="seg-card-title">' + htmlHecho(t, puedeEditar() ? '' : ' disabled', true) + '<span>' + esc(t.titulo) + '</span></div>' +
             '<div class="seg-card-foot">' +
               '<span class="seg-fecha is-' + (t.fecha_limite ? (cerrada ? 'cerrada' : sit) : 'vacia') + '"><i class="far fa-calendar"></i><b>' + (t.fecha_limite ? C.fechaCorta(t.fecha_limite) : 'Sin fecha') + '</b></span>' +
@@ -1644,7 +2868,7 @@
                 (ck.total ? '<span' + tipSubtareas(t) + '><i class="fas fa-list-check"></i> ' + ck.hechos + '/' + ck.total + '</span>' : '') +
                 (nC ? '<span' + tip(plural(nC, 'comentario', 'comentarios'), 'Abre la tarea para leerlos.', { ico: 'comments' }) + '><i class="far fa-comment"></i> ' + nC + '</span>' : '') +
                 (C.seRepite(t) ? '<i class="fas fa-repeat"' + tipRepeticion(t) + '></i>' : '') +
-              '</span>' + avatar(t.responsable, true) +
+              '</span>' + avataresT(t, true) +
             '</div></div>';
     }
 
@@ -1698,42 +2922,126 @@
     /* ==========================================================================
        Vista: Cronograma
        ========================================================================== */
+    // Al repintar (acercar, abrir subtareas…) el cronograma ancho se queda en la
+    // misma fecha que se estaba viendo; la primera vez, en «Hoy».
+    function medidasGantt(body) {
+        const sc = body.querySelector('.seg-gantt-scroll');
+        const r = state.gantt.rango;
+        if (!sc || !r || sc.scrollWidth <= sc.clientWidth + 1) return null;
+        const lbl = (sc.querySelector('.seg-gantt-label') || {}).offsetWidth || 280;
+        const pista = sc.scrollWidth - lbl;
+        return pista > 0 ? { sc, r, lbl, pista, visible: sc.clientWidth - lbl } : null;
+    }
+    function centroGantt(body) {
+        const m = medidasGantt(body);
+        if (!m) return null;
+        return C.sumarDias(m.r.inicio, Math.floor((m.sc.scrollLeft + m.visible / 2) / m.pista * m.r.dias));
+    }
+    function centrarGantt(body, centro, h) {
+        const m = medidasGantt(body);
+        if (!m) return;
+        const dentro = x => x && C.diasEntre(m.r.inicio, x) >= 0 && C.diasEntre(m.r.inicio, x) < m.r.dias;
+        const fecha = [centro, h].find(dentro);
+        if (!fecha) return;
+        m.sc.scrollLeft = Math.max(0, (C.diasEntre(m.r.inicio, fecha) + 0.5) / m.r.dias * m.pista - m.visible / 2);
+    }
+
     function htmlCronograma(h) {
         const g = state.gantt;
-        const semanas = g.escala === 'semanas';
-        const lunesHoy = C.sumarDias(h, -((C.deISO(h).getDay() + 6) % 7));
-        const inicio = g.inicio || C.sumarDias(lunesHoy, semanas ? -7 : -28);
-        const dias = semanas ? 42 : 182;
-        const fin = C.sumarDias(inicio, dias - 1);
-        const ncols = semanas ? 42 : 26;
-        const cols = [];
-        for (let i = 0; i < ncols; i++) {
-            const iso = C.sumarDias(inicio, semanas ? i : i * 7);
-            const d = C.deISO(iso);
-            const finde = semanas && (d.getDay() === 0 || d.getDay() === 6);
-            const esHoy = semanas ? iso === h : (C.diasEntre(iso, h) >= 0 && C.diasEntre(iso, h) < 7);
-            cols.push({ iso, finde, esHoy, lbl: String(d.getDate()) });
+        const lunesDe = iso => C.sumarDias(iso, -((C.deISO(iso).getDay() + 6) % 7));
+        const lunesHoy = lunesDe(h);
+        // Una sola tarea («Ver su cronograma»): sólo ésa, con sus subtareas.
+        const foco = g.foco && buscar(g.foco) ? g.foco : null;
+        if (!foco) g.foco = null;
+        const base = () => (foco ? state.tareas.filter(t => t.id === foco) : visibles());
+        // «Ver todo»: el rango se ajusta a lo que hay, de la primera fecha a la última.
+        let todo = g.escala === 'todo';
+        // Largo plazo (más de ~14 meses): una columna por mes y arriba los años.
+        let mensual = false;
+        let inicio, paso, ncols, ultimo;
+        if (todo) {
+            let a = null, b = null;
+            base().filter(t => t.fecha_limite).forEach(t => {
+                const p = C.periodoTarea(t);
+                const subs = C.subtareasConFecha(t);
+                [p.inicio].concat(subs.map(C.inicioSubtarea)).forEach(x => { if (x && (!a || x < a)) a = x; });
+                [t.fecha_limite].concat(subs.map(i => i.fecha)).forEach(x => { if (x && (!b || x > b)) b = x; });
+            });
+            if (a && b) {
+                const span = C.diasEntre(a, b) + 1;
+                ultimo = b;
+                if (span > 420) {
+                    mensual = true;
+                    inicio = a.slice(0, 8) + '01';
+                } else {
+                    paso = span <= 60 ? 1 : 7;
+                    inicio = paso === 1 ? C.sumarDias(a, -1) : lunesDe(a);
+                    ncols = Math.max(paso === 1 ? 14 : 8, Math.ceil((C.diasEntre(inicio, b) + 1 + (paso === 1 ? 1 : 0)) / paso));
+                }
+            } else todo = false;
         }
-        // Fila de meses encima de los días (o de las semanas).
+        if (!todo) {
+            const sem = g.escala !== 'meses';
+            paso = sem ? 1 : 7;
+            ncols = sem ? 42 : 26;
+            inicio = g.inicio || C.sumarDias(lunesHoy, sem ? -7 : -28);
+        }
+        const semanas = !todo && g.escala !== 'meses';
+        const cols = [];
+        if (mensual) {
+            // Cada mes pesa sus días reales (28 a 31): las barras caen justo en su fecha.
+            for (let m = inicio; m <= ultimo || cols.length < 12; m = C.sumarMeses(m, 1)) {
+                const sig = C.sumarMeses(m, 1);
+                cols.push({ iso: m, dias: C.diasEntre(m, sig), finde: false, esHoy: h >= m && h < sig, lbl: C.MESES_LARGOS[+m.slice(5, 7) - 1].slice(0, 3) });
+            }
+            ncols = cols.length;
+        } else {
+            for (let i = 0; i < ncols; i++) {
+                const iso = C.sumarDias(inicio, i * paso);
+                const d = C.deISO(iso);
+                const finde = paso === 1 && (d.getDay() === 0 || d.getDay() === 6);
+                const esHoy = paso === 1 ? iso === h : (C.diasEntre(iso, h) >= 0 && C.diasEntre(iso, h) < paso);
+                cols.push({ iso, dias: paso, finde, esHoy, lbl: String(d.getDate()) });
+            }
+        }
+        const dias = cols.reduce((s, c) => s + c.dias, 0);
+        const fin = C.sumarDias(inicio, dias - 1);
+        g.rango = { inicio, dias };
+        // Fila de arriba: los meses sobre los días (o las semanas); los años sobre los meses.
         const meses = [];
         cols.forEach(c => {
-            const k = c.iso.slice(0, 7);
-            if (meses.length && meses[meses.length - 1].k === k) meses[meses.length - 1].n++;
-            else meses.push({ k, n: 1 });
+            const k = mensual ? c.iso.slice(0, 4) : c.iso.slice(0, 7);
+            if (meses.length && meses[meses.length - 1].k === k) { meses[meses.length - 1].n++; meses[meses.length - 1].dias += c.dias; }
+            else meses.push({ k, n: 1, dias: c.dias });
         });
-        const plantilla = 'grid-template-columns:repeat(' + ncols + ',minmax(0,1fr))';
+        const plantilla = 'grid-template-columns:' + (mensual
+            ? cols.map(c => 'minmax(0,' + c.dias + 'fr)').join(' ')
+            : 'repeat(' + ncols + ',minmax(0,1fr))');
+        // Tamaño: con «Acercar» el cronograma se hace más ancho que la pantalla y se recorre de lado.
+        const zoom = ZOOMS_GANTT.includes(g.zoom) ? g.zoom : 1;
+        const anchoPista = Math.max(760, Math.min(window.innerWidth || 1280, 1920) - 360) * zoom;
+        const px = nDias => nDias / dias * anchoPista;
+        // Nombre al lado de una barra que no alcanza a mostrarlo dentro: del lado con más espacio.
+        const etiquetaFuera = (c0, c1, texto) => {
+            const a0 = c0 / dias, a1 = (c1 + 1) / dias;
+            const der = 1 - a1 >= a0;
+            const pos = der
+                ? 'left:calc(' + (a1 * 100).toFixed(3) + '% + 6px);max-width:calc(' + ((1 - a1) * 100).toFixed(3) + '% - 10px)'
+                : 'right:calc(' + ((1 - a0) * 100).toFixed(3) + '% + 6px);max-width:calc(' + (a0 * 100).toFixed(3) + '% - 10px)';
+            return '<span class="seg-gantt-fuera' + (der ? '' : ' is-izq') + '" style="' + pos + '" aria-hidden="true">' + esc(texto) + '</span>';
+        };
         const fondo = '<div class="seg-gantt-cols" style="' + plantilla + '">' + cols.map(c => '<div' + (c.finde ? ' class="is-finde"' : '') + '></div>').join('') + '</div>';
         const hoyPos = C.diasEntre(inicio, h);
         const lineaHoy = (hoyPos >= 0 && hoyPos < dias) ? (etq) => '<div class="seg-gantt-hoy' + (etq ? ' is-label' : '') + '" style="left:' + ((hoyPos + 0.5) / dias * 100).toFixed(3) + '%"></div>' : () => '';
         // El periodo de cada tarea incluye sus subtareas con fecha: si no trae
         // inicio, arranca en la primera subtarea.
-        const enRango = visibles().filter(t => {
+        const enRango = base().filter(t => {
             if (!t.fecha_limite) return false;
             const p = C.periodoTarea(t);
             return p.inicio <= fin && p.fin >= inicio;
         });
         const columna = iso => C.diasEntre(inicio, iso);
-        const sinFecha = visibles().filter(t => !t.fecha_limite).length;
+        const sinFecha = base().filter(t => !t.fecha_limite).length;
         let filas = '';
         C.SUBDIRECCIONES.forEach(sd => {
             const lista = C.ordenar(enRango.filter(t => t.subdireccion === sd.clave), 'fecha_limite', true);
@@ -1755,19 +3063,23 @@
                 // Con subtareas fechadas la barra es el total: se rellena con lo
                 // que ya está hecho y debajo va cada subtarea en su día.
                 const total = subs.length && !hito;
+                const cabe = !hito && px(e - s + 1) >= 130;
                 const caret = subs.length
                     ? '<button type="button" class="seg-gantt-caret' + (abierta ? ' is-open' : '') + '" data-accion="gantt-subs"' +
                         tip(abierta ? 'Ocultar subtareas' : 'Ver subtareas', plural(subs.length, 'subtarea con fecha', 'subtareas con fecha')) + ' aria-expanded="' + Boolean(abierta) + '" aria-label="Subtareas"><i class="fas fa-chevron-right"></i></button>'
                     : '';
-                filas += '<div class="seg-gantt-row' + (subs.length ? ' has-subs' : '') + '"><div class="seg-gantt-label" data-id="' + t.id + '">' + caret + avatar(t.responsable, true) +
-                    '<div style="min-width:0"><div class="seg-titulo">' + esc(t.titulo) + '</div><div class="seg-meta">' + C.folio(t.folio) + ' · ' + C.fechaCorta(t.fecha_limite) +
-                    (ck.total ? ' · ' + ck.hechos + '/' + ck.total + ' subtareas' : '') + '</div></div></div>' +
+                filas += '<div class="seg-gantt-row' + (subs.length ? ' has-subs' : '') + '"><div class="seg-gantt-label" data-id="' + t.id + '">' + caret + avatarT(t, true) +
+                    '<div style="min-width:0;flex:1"><div class="seg-titulo">' + esc(t.titulo) + '</div><div class="seg-meta">' + C.folio(t) + ' · ' + C.fechaCorta(t.fecha_limite) +
+                    (ck.total ? ' · ' + ck.hechos + '/' + ck.total + ' subtareas' : '') + '</div></div>' +
+                    (foco ? '' : '<button type="button" class="seg-gantt-enfocar" data-accion="gantt-enfocar"' + tip('Ver su cronograma completo', 'Sólo esta tarea y sus subtareas, de principio a fin.', { ico: 'up-right-and-down-left-from-center' }) + ' aria-label="Ver su cronograma completo"><i class="fas fa-up-right-and-down-left-from-center"></i></button>') +
+                    '</div>' +
                     '<div class="seg-gantt-track">' + fondo + lineaHoy(false) +
                     '<div class="seg-gantt-bar' + (hito ? ' is-hito' : '') + (total ? ' is-total' : '') + (sit === 'vencida' ? ' is-vencida' : '') + '" data-id="' + t.id + '" style="--c:' + est.color + ';' + estilo + (total ? ';--avance:' + ck.pct + '%' : '') + '"' +
                     tip(t.titulo, C.fechaCorta(periodo.inicio) + (hito ? '' : ' → ' + C.fechaCorta(t.fecha_limite)) + ' · ' + est.nombre +
                         (ck.total ? ' · ' + ck.hechos + ' de ' + ck.total + ' subtareas' : '') +
                         (sit === 'vencida' ? ' · vencida' : '') + (t.responsable ? ' · ' + t.responsable : ''), { c: est.color }) + '>' +
-                    (hito ? '' : '<span class="seg-gantt-bar-txt">' + esc(t.titulo) + (total ? ' · ' + ck.pct + '%' : '') + '</span>') + '</div></div></div>';
+                    (cabe ? '<span class="seg-gantt-bar-txt">' + esc(t.titulo) + (total ? ' · ' + ck.pct + '%' : '') + '</span>' : '') + '</div>' +
+                    (cabe ? '' : etiquetaFuera(s, e, t.titulo + (total ? ' · ' + ck.pct + '%' : ''))) + '</div></div>';
                 if (!abierta) return;
                 subs.forEach(i => {
                     const atrasada = !i.hecho && i.fecha < h;
@@ -1776,10 +3088,17 @@
                     const c0 = Math.max(0, columna(ini));
                     const c1 = Math.min(dias - 1, columna(i.fecha));
                     const rangoTxt = ini === i.fecha ? C.fechaLarga(i.fecha) : C.fechaCorta(ini) + ' → ' + C.fechaCorta(i.fecha) + ' (' + C.diasSubtarea(i) + ' días)';
+                    // El nombre va dentro del tramo si cabe completo; si no, a su lado (completo).
+                    // Sólo si tampoco cabe al lado, se queda dentro recortado con «…».
+                    const necesita = String(i.texto || '').length * 6.4 + 18 + (i.hecho ? 16 : 0);
+                    const ancho = px(c1 - c0 + 1);
+                    const aLado = Math.max(px(c0), px(dias - c1 - 1)) - 12;
+                    const dentro = ancho >= necesita || (ancho >= 90 && aLado < necesita && aLado < ancho);
                     const bloque = c1 >= c0   // también si el tramo empieza o termina fuera de lo que se ve
-                        ? '<div class="seg-gantt-sub' + (i.hecho ? ' is-done' : atrasada ? ' is-atrasada' : '') + '" data-id="' + t.id + '" style="--c:' + est.color + ';left:' + (c0 / dias * 100).toFixed(3) + '%;width:' + ((c1 - c0 + 1) / dias * 100).toFixed(3) + '%"' +
+                        ? '<div class="seg-gantt-sub' + (i.hecho ? ' is-done' : atrasada ? ' is-atrasada' : '') + (dentro ? ' con-txt' : '') + '" data-id="' + t.id + '" style="--c:' + est.color + ';left:' + (c0 / dias * 100).toFixed(3) + '%;width:' + ((c1 - c0 + 1) / dias * 100).toFixed(3) + '%"' +
                             tip(i.texto, rangoTxt + ' · ' + (i.hecho ? 'hecha' : atrasada ? 'atrasada' : 'pendiente') + (fuera ? ' · fuera del periodo de la tarea' : ''), { c: i.hecho ? '#16a34a' : atrasada ? '#dc2626' : est.color }) +
-                            '>' + (i.hecho ? '<i class="fas fa-check"></i>' : '') + '</div>'
+                            '>' + (i.hecho ? '<i class="fas fa-check"></i>' : '') + (dentro ? '<span class="seg-gantt-sub-txt">' + esc(i.texto) + '</span>' : '') + '</div>' +
+                            (dentro ? '' : etiquetaFuera(c0, c1, i.texto))
                         : '';
                     filas += '<div class="seg-gantt-row is-sub"><div class="seg-gantt-label" data-id="' + t.id + '">' +
                         '<span class="seg-gantt-sub-check' + (i.hecho ? ' is-done' : '') + '"><i class="fas fa-' + (i.hecho ? 'check' : 'circle') + '"></i></span>' +
@@ -1789,25 +3108,47 @@
                 });
             });
         });
+        // Nombres dentro y junto a las barras: se pueden ocultar (botón «Nombres» o la tecla T).
+        const conTextos = g.textos !== false;
+        const raizGantt = 'seg-gantt' + (conTextos ? '' : ' is-sin-textos');
+        const tf = foco && buscar(foco);
         const cab = '<div class="seg-cal-head">' +
-            '<button type="button" class="seg-icon-btn" data-accion="gantt-mover" data-n="-1" aria-label="Antes"><i class="fas fa-chevron-left"></i></button>' +
+            (todo ? '' : '<button type="button" class="seg-icon-btn" data-accion="gantt-mover" data-n="-1" aria-label="Antes"><i class="fas fa-chevron-left"></i></button>') +
             '<h3 style="min-width:0">' + C.fechaCorta(inicio) + ' – ' + C.fechaCorta(fin) + '</h3>' +
-            '<button type="button" class="seg-icon-btn" data-accion="gantt-mover" data-n="1" aria-label="Después"><i class="fas fa-chevron-right"></i></button>' +
-            '<button type="button" class="seg-btn seg-btn-sm" data-accion="gantt-hoy">Hoy</button>' +
-            '<div style="display:flex;gap:4px;margin-left:8px">' +
-              '<button type="button" class="seg-tool' + (semanas ? ' is-on' : '') + '" data-accion="gantt-escala" data-escala="semanas">6 semanas</button>' +
-              '<button type="button" class="seg-tool' + (!semanas ? ' is-on' : '') + '" data-accion="gantt-escala" data-escala="meses">6 meses</button></div>' +
+            (todo ? '' : '<button type="button" class="seg-icon-btn" data-accion="gantt-mover" data-n="1" aria-label="Después"><i class="fas fa-chevron-right"></i></button>' +
+              '<button type="button" class="seg-btn seg-btn-sm" data-accion="gantt-hoy">Hoy</button>') +
+            '<div class="seg-gantt-plazos" role="group" aria-label="Plazo">' +
+              '<button type="button" class="seg-tool' + (semanas ? ' is-on' : '') + '" data-accion="gantt-escala" data-escala="semanas"' +
+                tip('Corto plazo', 'Seis semanas, día por día.', { ico: 'calendar-day' }) + '><small>Corto</small>6 semanas</button>' +
+              '<button type="button" class="seg-tool' + (!todo && !semanas ? ' is-on' : '') + '" data-accion="gantt-escala" data-escala="meses"' +
+                tip('Mediano plazo', 'Seis meses, semana por semana.', { ico: 'calendar-week' }) + '><small>Mediano</small>6 meses</button>' +
+              '<button type="button" class="seg-tool' + (todo ? ' is-on' : '') + '" data-accion="gantt-escala" data-escala="todo"' +
+                tip('Largo plazo: ver todo', 'De la primera fecha a la última, aunque sean varios años: mes por mes.', { ico: 'up-right-and-down-left-from-center' }) + '><small>Largo</small>Ver todo</button></div>' +
+            '<div class="seg-gantt-zoom" role="group" aria-label="Tamaño del cronograma">' +
+              '<button type="button" class="seg-icon-btn" data-accion="gantt-zoom" data-n="-1"' + (zoom === ZOOMS_GANTT[0] ? ' disabled' : '') +
+                tip('Alejar', 'Ver más tiempo de un vistazo.', { ico: 'magnifying-glass-minus' }) + ' aria-label="Alejar"><i class="fas fa-magnifying-glass-minus"></i></button>' +
+              '<span class="seg-gantt-zoom-val" aria-live="polite">' + Math.round(zoom * 100) + '%</span>' +
+              '<button type="button" class="seg-icon-btn" data-accion="gantt-zoom" data-n="1"' + (zoom === ZOOMS_GANTT[ZOOMS_GANTT.length - 1] ? ' disabled' : '') +
+                tip('Acercar', 'Agranda el cronograma para leer cada subtarea; se recorre de lado.', { ico: 'magnifying-glass-plus' }) + ' aria-label="Acercar"><i class="fas fa-magnifying-glass-plus"></i></button></div>' +
+            '<button type="button" class="seg-tool seg-gantt-textos' + (conTextos ? ' is-on' : '') + '" data-accion="gantt-textos" aria-pressed="' + conTextos + '"' +
+              tip(conTextos ? 'Ocultar nombres de las barras' : 'Mostrar nombres en las barras', 'Deja sólo los bloques de color para ver el cronograma limpio. El nombre sigue al pasar el cursor.', { kbd: 'T', ico: 'font' }) + '>' +
+              '<i class="fas fa-' + (conTextos ? 'font' : 'eye-slash') + '"></i>' + (conTextos ? 'Nombres' : 'Sin nombres') + '</button>' +
+            (tf ? '<span class="seg-gantt-foco"><i class="fas fa-crosshairs"></i>Sólo ' + esc(C.folio(tf)) + ' · ' + esc(recortar(tf.titulo, 40)) +
+              '<button type="button" data-accion="gantt-foco-quitar"' + tip('Ver todas las tareas', '') + ' aria-label="Ver todas las tareas"><i class="fas fa-xmark"></i></button></span>' : '') +
             '<span class="seg-cal-nota">' + (sinFecha ? plural(sinFecha, 'tarea sin fecha no aparece', 'tareas sin fecha no aparecen') + ' · ' : '') + 'Barra: de inicio a fecha límite · rombo: sólo fecha límite · debajo: cada subtarea en su tramo</span></div>';
         if (!filas) {
-            return '<div class="seg-gantt">' + cab + '<div class="seg-vacio-mini" style="padding:40px">No hay tareas con fecha en este periodo.</div></div>';
+            return '<div class="' + raizGantt + '">' + cab + '<div class="seg-vacio-mini" style="padding:40px">No hay tareas con fecha en este periodo.</div></div>';
         }
-        return '<div class="seg-gantt">' + cab + '<div class="seg-gantt-scroll"><div class="seg-gantt-inner">' +
+        return '<div class="' + raizGantt + '">' + cab + '<div class="seg-gantt-scroll"><div class="seg-gantt-inner"' +
+            (zoom > 1 ? ' style="width:calc(var(--seg-gantt-lbl) + (100% - var(--seg-gantt-lbl)) * ' + zoom + ')"' : '') + '>' +
             '<div class="seg-gantt-row is-grupo" style="min-height:30px"><div class="seg-gantt-label" style="font-size:.68rem;font-weight:800;color:var(--seg-faint);text-transform:uppercase;letter-spacing:.06em">Tarea</div>' +
-            '<div class="seg-gantt-track"><div class="seg-gantt-scale seg-gantt-meses" style="' + plantilla + '">' +
+            '<div class="seg-gantt-track"><div class="seg-gantt-scale seg-gantt-meses' + (mensual ? ' is-anios' : '') + '" style="' + plantilla + '">' +
             meses.map(x => '<div style="grid-column:span ' + x.n + '">' +
-                esc(x.n > 2 ? C.MESES_LARGOS[+x.k.slice(5) - 1] + ' ' + x.k.slice(0, 4) : C.MESES_LARGOS[+x.k.slice(5) - 1].slice(0, 3)) + '</div>').join('') + '</div>' +
+                esc(mensual ? (px(x.dias) >= 28 ? x.k : '') : x.n > 2 ? C.MESES_LARGOS[+x.k.slice(5) - 1] + ' ' + x.k.slice(0, 4) : C.MESES_LARGOS[+x.k.slice(5) - 1].slice(0, 3)) + '</div>').join('') + '</div>' +
             '<div class="seg-gantt-scale" style="' + plantilla + '">' +
-            cols.map(c => '<div' + (c.esHoy ? ' class="is-hoy"' : '') + '>' + esc(c.lbl) + '</div>').join('') + '</div>' + lineaHoy(true) + '</div></div>' +
+            // Meses angostos: sólo la inicial (E F M A…); aún más angostos, nada.
+            cols.map(c => '<div' + (c.esHoy ? ' class="is-hoy"' : '') + '>' +
+                esc(!mensual || px(c.dias) >= 30 ? c.lbl : px(c.dias) >= 10 ? c.lbl[0].toUpperCase() : '') + '</div>').join('') + '</div>' + lineaHoy(true) + '</div></div>' +
             filas + '</div></div></div>';
     }
 
@@ -1988,8 +3329,11 @@
     function menuEstatus(anchor, t, alElegir) {
         // Sin la validación instalada no existe «Por validar»; con ella, quien no
         // es admin no puede poner «Completada»: entrega (Por validar).
+        // «Incompleta» sólo la pone quien valida, y sobre una tarea que ya existe.
         const lista = C.ESTATUS.filter(e => e.clave === t.estatus
-            || (e.clave === 'por_validar' ? state.conValidacion : e.clave === 'completada' ? !requiereValidar() : true));
+            || (e.clave === 'por_validar' ? state.conValidacion
+                : e.clave === 'incompleta' ? state.conIncompleta && puedeValidar() && Boolean(buscar(t.id))
+                : e.clave === 'completada' ? !requiereValidar() : true));
         abrirMenu(anchor, {
             titulo: 'Estatus',
             items: lista.map(e => ({ valor: e.clave, texto: e.clave === 'por_validar' && requiereValidar() && t.estatus !== 'por_validar' ? 'Entregar · por validar' : e.nombre,
@@ -2023,36 +3367,43 @@
             },
         });
     }
-    function menuResponsable(anchor, t, alElegir) {
+    function menuResponsable(anchor, t, alElegir, opc) {
+        const otro = Boolean(opc && opc.otro);
+        const titulo = otro ? 'Agregar responsable' : 'Responsable';
         // Si la lista aún viene en camino, se abre ya y se rellena al llegar.
         const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
-        if (pend) pend.then(() => { if (state.menu && state.menu.anchor === anchor && state.menu.cfg.titulo === 'Responsable' && !state.menu.el.querySelector('.seg-menu-q').value) menuResponsable(anchor, t, alElegir); });
-        const actual = C.normalizar(t.responsable);
+        if (pend) pend.then(() => { if (state.menu && state.menu.anchor === anchor && state.menu.cfg.titulo === titulo && !state.menu.el.querySelector('.seg-menu-q').value) menuResponsable(anchor, t, alElegir, opc); });
+        const actual = C.normalizar(personaDe(t));
         const conocidos = new Set(state.personas.map(p => C.normalizar(p.nombre)));
         const extra = [];
-        state.tareas.forEach(x => {
-            const n = String(x.responsable || '').trim();
-            if (n && !conocidos.has(C.normalizar(n))) { conocidos.add(C.normalizar(n)); extra.push({ nombre: n, num: x.responsable_num || null, tel: x.responsable_tel || '', puesto: '' }); }
-        });
+        state.tareas.forEach(tt => todosResp(tt).forEach(x => {
+            const n = personaDe(x);
+            if (n && !conocidos.has(C.normalizar(n))) { conocidos.add(C.normalizar(n)); extra.push({ nombre: n, num: x.responsable_num || null, tel: x.responsable_tel || '', puesto: '', cargo: x.responsable_nombre ? x.responsable : '' }); }
+        }));
+        // Al agregar otro, no se ofrece a quien ya está en la tarea.
+        const yaEstan = new Set(todosResp(t).map(x => C.normalizar(personaDe(x))));
         const sdT = C.SUBDIR[t.subdireccion];
         // Primero los usuarios del área de la tarea, luego los demás usuarios, y al final Colaboradores.
         const grupo = p => (p.cuenta ? (sdT && p.sd === t.subdireccion ? 0 : 1) : 2);
-        const personas = state.personas.concat(extra).sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre, 'es'));
+        // Dentro de cada grupo, primero quien tiene cargo (por cargo) y luego el resto por nombre.
+        const etiqueta = p => p.cargo || p.nombre;
+        const personas = state.personas.concat(extra).filter(p => !otro || !yaEstan.has(C.normalizar(p.nombre))).sort((a, b) => grupo(a) - grupo(b) || (!a.cargo) - (!b.cargo) || etiqueta(a).localeCompare(etiqueta(b), 'es'));
         const titulos = [sdT ? 'Usuarios de ' + sdT.corto : 'Usuarios del sistema', sdT ? 'Otros usuarios del sistema' : 'Usuarios del sistema', 'Colaboradores y otros'];
         const areaDe = p => (C.SUBDIR[p.sd] ? C.SUBDIR[p.sd].corto + (p.ger ? ' · ' + p.ger : '') : '');
-        const items = [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }];
+        const items = otro ? [] : [{ valor: '__nadie__', texto: 'Sin responsable', icono: 'user-slash', fijo: true }];
         let previo = -1;
         personas.forEach(p => {
             const g = grupo(p);
-            if (g !== previo && (g < 2 || items.length > 1)) items.push({ grupo: titulos[g] });
+            if (g !== previo && (g < 2 || items.length > (otro ? 0 : 1))) items.push({ grupo: titulos[g] });
             previo = g;
+            // Con cargo: el cargo en grande y quién lo ocupa debajo (también se busca por nombre).
             items.push({
-                valor: p, texto: p.nombre, avatar: p.nombre, sel: C.normalizar(p.nombre) === actual,
-                sub: [p.puesto || areaDe(p), p.tel].filter(Boolean).join(' · ') || p.email || '',
+                valor: p, texto: etiqueta(p), avatar: p.nombre, sel: C.normalizar(p.nombre) === actual,
+                sub: (p.cargo ? [p.nombre, p.tel] : [p.puesto || areaDe(p), p.tel]).filter(Boolean).join(' · ') || p.email || '',
             });
         });
         abrirMenu(anchor, {
-            titulo: 'Responsable', buscar: 'Buscar persona o escribir un nombre…', ancho: 320, items,
+            titulo, buscar: 'Buscar cargo, persona o escribir…', ancho: 340, items,
             alElegir: v => alElegir(v === '__nadie__' ? null : v),
             libre: texto => alElegir({ nombre: texto, num: null, tel: '' }),
         });
@@ -2061,22 +3412,126 @@
         abrirMenu(anchor, { titulo, items: opciones.map(o => Object.assign({ sel: o.valor === actual }, o)), alElegir });
     }
 
+    /* Con cargo (y la base lista), la tarea queda asignada al cargo:
+       «responsable» = cargo y «responsable_nombre» = quien lo ocupa (para el
+       WhatsApp y para saber a quién se le asignó). */
     function patchResponsable(t, p) {
-        if (!p) return { responsable: null, responsable_num: null, responsable_tel: null };
-        const mismo = C.normalizar(p.nombre) === C.normalizar(t.responsable);
-        return { responsable: p.nombre, responsable_num: p.num || null, responsable_tel: p.tel || (mismo ? t.responsable_tel : null) || null };
+        const base = patchResponsableSinCuenta(t, p);
+        if (!state.conMejoras) return base;
+        // La cuenta va con la persona: la elegida, la del que sube a principal, o ninguna.
+        const otros = state.conCorresp ? otrosDe(t) : [];
+        const cuenta = !p ? (otros[0] ? otros[0].responsable_email || null : null)
+            : C.normalizar(p.nombre) === C.normalizar(personaDe(t)) && !p.email ? t.responsable_email || null
+            : (p.cuenta && p.email) || null;
+        return Object.assign(base, { responsable_email: cuenta });
+    }
+    function patchResponsableSinCuenta(t, p) {
+        const vacio = state.conCargo ? { responsable_nombre: null } : {};
+        const otros = state.conCorresp ? otrosDe(t) : [];
+        // Sin principal pero con otros: el primero de ellos pasa a ser el principal.
+        if (!p && otros.length) {
+            const [primero, ...resto] = otros;
+            return Object.assign({}, vacio, { responsable: primero.responsable, responsable_num: primero.responsable_num || null,
+                responsable_tel: primero.responsable_tel || null, corresponsables: resto },
+            state.conCargo ? { responsable_nombre: primero.responsable_nombre || null } : {},
+            state.conNota ? { responsable_nota: primero.responsable_nota || null } : {});
+        }
+        if (!p) return Object.assign({ responsable: null, responsable_num: null, responsable_tel: null }, vacio, state.conNota ? { responsable_nota: null } : {});
+        // Quien pasa a ser el principal deja de estar entre los demás.
+        const sinEl = otros.filter(x => C.normalizar(personaDe(x)) !== C.normalizar(p.nombre));
+        const quitar = sinEl.length !== otros.length ? { corresponsables: sinEl } : {};
+        // La nota es de la persona: si cambia, se lleva la suya (o ninguna).
+        const eraOtro = otros.find(x => C.normalizar(personaDe(x)) === C.normalizar(p.nombre));
+        const mismo = C.normalizar(p.nombre) === C.normalizar(personaDe(t));
+        const cargo = state.conCargo ? String(p.cargo || '').trim() : '';
+        return Object.assign({}, vacio, {
+            responsable: cargo || p.nombre,
+            responsable_num: p.num || null,
+            responsable_tel: p.tel || (mismo ? t.responsable_tel : null) || null,
+        }, cargo ? { responsable_nombre: p.nombre } : {}, quitar,
+        state.conNota && !mismo ? { responsable_nota: (eraOtro && eraOtro.responsable_nota) || null } : {});
+    }
+
+    /** Agrega a alguien más a la tarea (desde el panel). */
+    function agregarOtro(t, p) {
+        if (!p) return;
+        const nuevo = itemResponsable(p);
+        if (todosResp(t).some(x => C.normalizar(personaDe(x)) === C.normalizar(personaDe(nuevo)))) {
+            toast(nuevo.responsable + ' ya es responsable de esta tarea.', 'info');
+            return;
+        }
+        const otros = otrosDe(t);
+        if (otros.length >= MAX_OTROS) { toast('Una tarea admite hasta ' + (MAX_OTROS + 1) + ' responsables.', 'error'); return; }
+        cambiarDesdePanel({ corresponsables: otros.concat([nuevo]) });
+        // Recién agregado, se ofrece escribirle su nota (se puede cerrar sin nada).
+        const i = otros.length;
+        setTimeout(() => {
+            const b = document.querySelector('#seg-drawer [data-dr="otro-nota"][data-i="' + i + '"]');
+            if (b) notaDeOtro(b, t, i);
+        }, 40);
+    }
+
+    /** Editor de una nota para un responsable. */
+    function editarNota(anchor, nombre, actual, alGuardar) {
+        state.ultimaNota = actual || '';
+        abrirMenu(anchor, {
+            titulo: 'Nota para ' + nombre, ancho: 340,
+            html: '<div class="seg-menu-nota-box"><textarea class="seg-menu-nota" maxlength="' + C.LIMITES.nota + '" rows="3" ' +
+                'placeholder="Ej. Tú consigues la cotización y la mandas el viernes.">' + esc(actual || '') + '</textarea>' +
+                '<small class="seg-menu-nota-ayuda">Se le manda en su recordatorio por WhatsApp.</small></div>',
+            items: [{ valor: 'guardar', texto: 'Guardar nota', icono: 'check', color: '#12304f' }]
+                .concat(actual ? [{ valor: 'quitar', texto: 'Quitar la nota', icono: 'trash-can', peligro: true }] : []),
+            montar(el) {
+                const ta = el.querySelector('.seg-menu-nota');
+                setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 30);
+                ta.addEventListener('input', () => { state.ultimaNota = ta.value; });
+                ta.addEventListener('keydown', e => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); el.querySelector('.seg-menu-item[data-i="0"]').click(); }
+                });
+            },
+            alElegir: v => alGuardar(v === 'quitar' ? '' : String(state.ultimaNota || '').trim().slice(0, C.LIMITES.nota)),
+        });
+    }
+    function notaDeOtro(anchor, t, i) {
+        const x = otrosDe(t)[i];
+        if (!x) return;
+        editarNota(anchor, personaDe(x), x.responsable_nota || '', nota => {
+            const otros = otrosDe(t);
+            if (!otros[i] || (otros[i].responsable_nota || '') === nota) return;
+            cambiarDesdePanel({ corresponsables: otros.map((y, k) => (k === i ? Object.assign({}, y, { responsable_nota: nota || null }) : y)) });
+        });
     }
 
     /* ==========================================================================
        WhatsApp
        ========================================================================== */
-    function recordar(id, anchor) {
+    function recordar(id, anchor, cual) {
         const t = buscar(id);
         if (!t) return;
-        if (!C.telefonoWhatsApp(t.responsable_tel)) {
+        const otros = otrosDe(t);
+        // Con varios responsables, primero se elige a quién.
+        if (cual == null && otros.length && t.responsable) {
+            abrirMenu(anchor, {
+                titulo: '¿A quién le recuerdas?', ancho: 320,
+                items: todosResp(t).map((x, i) => ({
+                    valor: String(i), texto: x.responsable, avatar: personaDe(x),
+                    sub: [x.responsable_nombre, x.responsable_tel ? 'WhatsApp ' + x.responsable_tel : 'Sin WhatsApp: se pide al elegir',
+                        x.responsable_nota ? 'Nota: ' + x.responsable_nota : ''].filter(Boolean).join(' · '),
+                })),
+                alElegir: v => setTimeout(() => recordar(id, anchor, +v), 0),
+            });
+            return;
+        }
+        const n = cual > 0 && otros[cual - 1] ? cual : 0;
+        // «v» es la tarea vista desde quien recibe el recordatorio.
+        const v = n ? Object.assign({}, t, { responsable_nota: null }, otros[n - 1]) : t;
+        const guardarTel = raw => (n
+            ? actualizar(t.id, { corresponsables: otros.map((x, i) => (i === n - 1 ? Object.assign({}, x, { responsable_tel: raw }) : x)) }, { bitacora: false, silencioso: true })
+            : actualizar(t.id, { responsable_tel: raw }, { bitacora: false, silencioso: true }));
+        if (!C.telefonoWhatsApp(v.responsable_tel)) {
             state.ultimoTel = '';
             abrirMenu(anchor, {
-                titulo: 'WhatsApp de ' + (t.responsable || 'el responsable'), ancho: 280,
+                titulo: 'WhatsApp de ' + (personaDe(v) || 'el responsable'), ancho: 280,
                 html: '<div style="padding:2px 2px 6px"><input type="text" class="seg-menu-tel" inputmode="tel" placeholder="10 dígitos, ej. 55 1234 5678"></div>',
                 items: [
                     { valor: 'guardar', texto: puedeEditar() ? 'Guardar número y enviar' : 'Enviar a este número', icono: 'fab fa-whatsapp', color: '#25a55a' },
@@ -2088,18 +3543,18 @@
                     inp.addEventListener('input', () => { state.ultimoTel = inp.value; });
                     inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.seg-menu-item[data-i="0"]').click(); } });
                 },
-                alElegir: v => {
-                    if (v === 'sin') { abrirWhatsApp(t, ''); return; }
+                alElegir: op => {
+                    if (op === 'sin') { abrirWhatsApp(v, ''); return; }
                     const raw = state.ultimoTel || '';
                     const tel = C.telefonoWhatsApp(raw);
                     if (!tel) { toast('Ese número no parece válido: escribe 10 dígitos.', 'error'); return; }
-                    if (puedeEditar()) actualizar(t.id, { responsable_tel: raw.trim() }, { bitacora: false, silencioso: true });
-                    abrirWhatsApp(Object.assign({}, t, { responsable_tel: raw }), tel);
+                    if (puedeEditar()) guardarTel(raw.trim());
+                    abrirWhatsApp(Object.assign({}, v, { responsable_tel: raw }), tel);
                 },
             });
             return;
         }
-        abrirWhatsApp(t, C.telefonoWhatsApp(t.responsable_tel));
+        abrirWhatsApp(v, C.telefonoWhatsApp(v.responsable_tel));
     }
 
     function abrirWhatsApp(t, tel) {
@@ -2117,7 +3572,8 @@
         if (!buscar(id)) return;
         flushTextos();
         cerrarMenu();
-        state.dr = { modo: 'editar', id, tab: o.tab || 'comentarios', comentarios: null, actividad: null };
+        state.dr = { modo: 'editar', id, tab: o.tab || 'comentarios', comentarios: null, actividad: null,
+            datos: false, ckEditar: [] };
         pintarDrawer();
         mostrarDrawer(true);
         cargarComentarios(id);
@@ -2130,13 +3586,15 @@
         cerrarMenu();
         const t = Object.assign({
             titulo: '', descripcion: '', tipo: 'orden', subdireccion: subdirUnica(), gerencia: gerenciaPorDefecto(), estatus: 'pendiente', prioridad: 'normal',
-            responsable: '', responsable_num: null, responsable_tel: '', fecha_inicio: null, fecha_limite: null,
+            responsable: '', responsable_num: null, responsable_tel: '', responsable_nombre: null, responsable_nota: null, corresponsables: [], fecha_inicio: null, fecha_limite: null,
             recurrencia: 'ninguna', aviso_dias: 7, referencia: '', etiquetas: [], checklist: [], evidencias: [],
             clase: state.espacio,
         }, enDiarias() ? { tipo: 'tarea', fecha_limite: hoy(), aviso_dias: 0, subdireccion: sdDiaria() } : {}, base || {});
         state.dr = { modo: 'crear', id: null, t, tab: 'comentarios', archivos: [] };
         pintarDrawer();
         mostrarDrawer(true);
+        if (t.subdireccion) autoSubdirector();
+        else prepararSubdirectores();
         setTimeout(() => { const ti = $('seg-dr-titulo'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 230);
     }
 
@@ -2144,6 +3602,153 @@
         const dr = state.dr;
         if (!dr) return null;
         return dr.modo === 'crear' ? dr.t : buscar(dr.id);
+    }
+
+    /* Al crear una tarea, quien encabeza la subdirección elegida queda como primer
+       responsable (se puede cambiar). Sale del mapa del organigrama de Colaboradores,
+       que es lo real: cada quien va donde está comisionado y cuentan los titulares
+       fijados a mano, no el puesto capturado. Sólo si no se puede leer Colaboradores,
+       se reconoce por el cargo de su usuario. En la Dirección, el responsable se elige
+       a mano. Sólo se pone si no hay responsable o si el que hay lo puso esto mismo:
+       lo que alguien eligió no se toca. */
+    const MAPA_VIGENCIA_MS = 5 * 60 * 1000;
+    function titularesMapa() {
+        const m = state.mapaTitulares;
+        if (m && Date.now() - m.en < MAPA_VIGENCIA_MS) return Promise.resolve(m.nodos);
+        // Ya viejo: se usa el que hay (sin esperar) y se renueva por detrás.
+        if (m && m.nodos) {
+            if (!state.mapaPromesa) leerMapa();
+            return Promise.resolve(m.nodos);
+        }
+        if (state.mapaPromesa) return state.mapaPromesa;
+        return leerMapa();
+    }
+    function leerMapa() {
+        state.mapaPromesa = (async () => {
+            const f = window.colabTitularesDelMapa;
+            if (typeof f !== 'function') return null;
+            try {
+                const dir = await cargarDirectorio();
+                if (!dir || !dir.length) return null;
+                const nodos = await f(dir);    // todos los niveles: también arma la cadena de validación
+                return Array.isArray(nodos) && nodos.length ? nodos : null;
+            } catch (e) {
+                console.info('[Seguimiento] Sin el mapa del organigrama:', errTxt(e));
+                return null;
+            }
+        })().then(nodos => {
+            state.mapaTitulares = nodos ? { en: Date.now(), nodos } : null;
+            return nodos;
+        }).finally(() => { state.mapaPromesa = null; });
+        return state.mapaPromesa;
+    }
+    function subdirectorDe(clave, mapa) {
+        const sd = C.SUBDIR[clave];
+        if (!sd || clave === 'DO') return null;
+        const personas = state.personas || [];
+        const area = C.normalizar(sd.corto);
+        if (mapa) {
+            const meta = C.normalizar(sd.nombre);
+            const nodos = mapa.filter(n => (!n.nivel || n.nivel === 'subdireccion')
+                && [n.ruta && n.ruta.subdireccion, n.capturado, n.nombre].some(x => C.normalizar(x || '') === meta));
+            const n = nodos.find(x => /operacion/.test(C.normalizar((x.ruta && x.ruta.direccion) || ''))) || nodos[0];
+            if (n) {                                            // el mapa manda, aunque no tenga titular
+                const t = n.titular;
+                if (!t || !t.nombre) return null;
+                const mismos = personas.filter(p => (t.num && p.num && String(p.num) === String(t.num))
+                    || (!p.num && C.normalizar(p.nombre) === C.normalizar(t.nombre)));
+                const p = mismos.find(x => x.cuenta) || mismos[0] || null;
+                const cargoDeEsta = c => { const x = C.normalizar(c || ''); return /^(sub)?director|^enc/.test(x) && x.includes(area); };
+                const cargo = n.cargo || (p && cargoDeEsta(p.cargo) ? p.cargo : '')
+                    || (t.encargado ? 'Encargado(a) de la ' + sd.nombre : 'Subdirector(a) de ' + sd.corto);
+                return Object.assign({ nombre: t.nombre, num: t.num || null, tel: '', puesto: t.puesto || '' }, p || {}, { cargo });
+            }
+        }
+        // Sin el mapa (sin permiso para leer Colaboradores): por el cargo de su usuario.
+        const cands = personas.filter(p => p.cuenta && /^subdirector/.test(C.normalizar(p.cargo || '')) && C.normalizar(p.cargo || '').includes(area));
+        return cands[0] || null;
+    }
+    /* La cadena de validación de una tarea, según el organigrama: desde el área del
+       responsable hacia arriba, quien encabeza cada nivel, hasta la Dirección.
+         · Si el responsable encabeza su área, empieza en el nivel de arriba.
+         · Si una misma persona encabeza dos niveles seguidos, es un solo paso.
+         · Un nivel sin titular, o cuyo titular no tiene usuario, va igual (la base lo
+           marca como saltado): así se ve en la cadena que se saltó y por qué.
+       Sin el mapa (sin permiso para leer Colaboradores) no hay cadena: se valida como
+       siempre. La base revisa lo que se manda (db/seguimiento_cadena.sql). */
+    const NIVEL_CADENA = { coordinacion: 'Coordinación', gerencia: 'Gerencia', subdireccion: 'Subdirección', direccion: 'Dirección', otro: 'Área' };
+    async function cadenaPara(t) {
+        if (!state.conCadena || !t) return null;
+        const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
+        const [mapa] = await Promise.all([titularesMapa().catch(() => null), pend ? pend.catch(() => {}) : null]);
+        if (!Array.isArray(mapa) || !mapa.length) return null;
+        const porClave = new Map(mapa.map(n => [n.clave, n]));
+        const personas = state.personas || [];
+        const norm = x => C.normalizar(x || '');
+        // ¿Quién es el responsable en el directorio?
+        let resp = t.responsable_num ? String(t.responsable_num) : null;
+        if (!resp) {
+            const nom = norm(personaDe(t));
+            const p = nom && personas.find(x => x.num && norm(x.nombre) === nom);
+            if (p) resp = String(p.num);
+        }
+        let nodo = resp ? mapa.find(n => (n.nums || []).some(x => String(x) === resp)) : null;
+        // Sin responsable en el mapa: el área de la tarea (su gerencia o su subdirección).
+        if (!nodo && t.gerencia) nodo = mapa.find(n => n.nivel === 'gerencia' && [n.nombre, n.capturado, n.ruta && n.ruta.gerencia].some(x => norm(x) === norm(t.gerencia)));
+        if (!nodo && C.SUBDIR[t.subdireccion] && t.subdireccion !== 'DO') {
+            const sd = norm(C.SUBDIR[t.subdireccion].nombre);
+            nodo = mapa.find(n => n.nivel === 'subdireccion' && [n.nombre, n.capturado, n.ruta && n.ruta.subdireccion].some(x => norm(x) === sd));
+        }
+        if (!nodo) nodo = mapa.find(n => n.nivel === 'direccion' && /operacion/.test(norm(n.nombre)));
+        if (!nodo) return null;
+        const pasos = [];
+        for (let n = nodo, vueltas = 0; n && vueltas < 8; n = n.padre ? porClave.get(n.padre) : null, vueltas++) {
+            const tit = n.titular;
+            if (tit && resp && String(tit.num) === resp) continue;           // él mismo encabeza: empieza arriba
+            const ant = pasos[pasos.length - 1];
+            if (tit && ant && ant.num && String(ant.num) === String(tit.num)) {   // la misma persona, dos niveles
+                ant.area = ant.area + ' y ' + n.nombre;
+                ant.nivel = n.nivel;
+                continue;
+            }
+            const cuentas = tit && tit.num ? personas.filter(p => p.cuenta && p.email && String(p.num) === String(tit.num)) : [];
+            pasos.push({
+                nivel: NIVEL_CADENA[n.nivel] ? n.nivel : 'otro', area: n.nombre,
+                num: tit ? (tit.num || null) : null, nombre: tit ? tit.nombre : null,
+                email: cuentas.length ? String(cuentas[0].email).toLowerCase() : null,
+            });
+        }
+        return pasos.length ? pasos : null;
+    }
+
+    /* El mapa y la lista de personas se preparan desde que se abre «Nueva tarea»
+       (y una vez al cargar el módulo, con el navegador desocupado): al elegir la
+       subdirección, el subdirector aparece al instante, sin esperar. */
+    function prepararSubdirectores() {
+        if (!state.personasCargadas && !state.personasPromesa) cargarPersonas();
+        titularesMapa().catch(() => null);
+    }
+
+    async function autoSubdirector() {
+        const dr = state.dr;
+        if (!dr || dr.modo !== 'crear') return;
+        const t = dr.t;
+        const puso = dr.respAuto && C.normalizar(personaDe(t)) === C.normalizar(dr.respAuto);
+        if (personaDe(t) && !puso) return;                      // ya hay uno elegido a mano
+        if (t.subdireccion === 'DO' || !C.SUBDIR[t.subdireccion]) {
+            if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); }
+            return;
+        }
+        const clave = t.subdireccion;
+        const pend = state.personasPromesa || (!state.personasCargadas ? cargarPersonas() : null);
+        const [mapa] = await Promise.all([titularesMapa().catch(() => null), pend ? pend.catch(() => {}) : null]);
+        if (state.dr !== dr) return;                            // se cerró o se abrió otra
+        if (t.subdireccion !== clave) return;                   // cambió de área mientras se leía
+        if (personaDe(t) && !(dr.respAuto && C.normalizar(personaDe(t)) === C.normalizar(dr.respAuto))) return;   // lo eligieron a mano mientras tanto
+        const p = subdirectorDe(t.subdireccion, mapa);
+        if (!p) { if (puso) { dr.respAuto = null; cambiarDesdePanel(patchResponsable(t, null)); } return; }
+        dr.respAuto = p.nombre;
+        cambiarDesdePanel(patchResponsable(t, p));
     }
 
     function mostrarDrawer(si) {
@@ -2160,16 +3765,22 @@
     function cerrarDrawer(forzar) {
         const dr = state.dr;
         if (!dr) { mostrarDrawer(false); return; }
-        if (!forzar && dr.modo === 'crear' && String(dr.t.titulo || '').trim()) {
+        const borrador = String(($('seg-ck-nuevo') || {}).value || (dr.ckBorrador && dr.ckBorrador.texto) || '').trim();
+        const nSubs = dr.modo === 'crear' ? (dr.t.checklist || []).length + (borrador ? 1 : 0) : 0;
+        if (!forzar && dr.modo === 'crear' && (String(dr.t.titulo || '').trim() || nSubs)) {
             confirmar({
                 tono: 'aviso', icono: 'file-circle-xmark', iconoAceptar: 'xmark',
                 titulo: '¿Descartar la tarea nueva?',
-                texto: 'Todavía no se ha creado. Si sales, se pierde lo que capturaste de <b>' + esc(recortar(dr.t.titulo, 70)) + '</b>.',
+                texto: 'Todavía no se ha creado. Si sales, se pierde lo que capturaste' +
+                    (String(dr.t.titulo || '').trim() ? ' de <b>' + esc(recortar(dr.t.titulo, 70)) + '</b>' : '') +
+                    (nSubs ? ', con ' + plural(nSubs, 'subtarea', 'subtareas') : '') + '.',
                 aceptar: 'Descartar', cancelar: 'Seguir editando',
             }).then(ok => { if (ok === 'si') cerrarDrawer(true); });
             return;
         }
         flushTextos();
+        // Al salir de una tarea ya creada, la subtarea que quedó escrita se guarda.
+        if (!forzar && dr.modo === 'editar') guardarBorradorSubtarea();
         state.dr = null;
         cerrarMenu();
         mostrarDrawer(false);
@@ -2189,6 +3800,31 @@
             control +
             (op.ayuda ? '<div class="seg-campo-ayuda' + (op.ayudaClase ? ' ' + op.ayudaClase : '') + '">' + op.ayuda + '</div>' : '') +
             '</div>';
+    }
+    /** «Otros responsables»: quien más atiende la tarea, además del principal. */
+    function campoOtros(t, dis) {
+        if (!state.conCorresp || !t.responsable) return '';
+        const otros = otrosDe(t);
+        const chips = otros.map((x, i) => '<span class="seg-otro' + (x.responsable_nota ? ' has-nota' : '') + '">' + avatar(personaDe(x), false) +
+            '<span class="seg-otro-txt"><b>' + esc(x.responsable) + '</b>' +
+              ([x.responsable_nombre, x.responsable_tel].filter(Boolean).length ? '<small>' + esc([x.responsable_nombre, x.responsable_tel].filter(Boolean).join(' · ')) + '</small>' : '') +
+              (x.responsable_nota ? '<small class="seg-otro-nota"' + tip('Nota para ' + personaDe(x), x.responsable_nota, { ico: 'note-sticky' }) + '><i class="fas fa-note-sticky"></i><span>' + esc(x.responsable_nota) + '</span></small>' : '') + '</span>' +
+            (dis ? '' : '<button type="button" class="seg-otro-btn" data-dr="otro-nota" data-i="' + i + '" aria-label="' + (x.responsable_nota ? 'Cambiar la nota para ' : 'Agregar una nota para ') + esc(personaDe(x)) + '"' +
+              tip(x.responsable_nota ? 'Cambiar la nota' : 'Agregar una nota', 'Lo que le toca a ' + personaDe(x) + '. Va en su recordatorio.', { ico: 'note-sticky' }) + '><i class="fas fa-' + (x.responsable_nota ? 'pen' : 'note-sticky') + '"></i></button>' +
+              '<button type="button" class="seg-otro-btn seg-otro-x" data-dr="otro-quitar" data-i="' + i + '" aria-label="Quitar a ' + esc(x.responsable) + '"' +
+              tip('Quitar', x.responsable + ' deja de ser responsable.', { ico: 'user-minus' }) + '><i class="fas fa-xmark"></i></button>') + '</span>').join('');
+        const mas = dis || otros.length >= MAX_OTROS ? '' : '<button type="button" class="seg-otro-mas" data-dr="otro-agregar"><i class="fas fa-user-plus"></i>' +
+            (otros.length ? 'Agregar otro' : 'Agregar otro responsable') + '</button>';
+        if (!chips && !mas) return '';
+        return campo('Otros responsables', 'users', '<div class="seg-otros">' + chips + mas + '</div>',
+            { opc: true, full: true, ayuda: otros.length ? 'A cada uno le puedes dejar una nota; el recordatorio por WhatsApp te deja elegir a quién mandarlo.' : 'Si la atienden entre varios.' });
+    }
+    /** Nota para el responsable principal (va en su recordatorio). */
+    function campoNota(t, dis, full) {
+        if (!state.conNota || !t.responsable) return '';
+        return campo('Nota para ' + esc(personaDe(t).split(' ')[0]), 'note-sticky',
+            '<input type="text" class="seg-ctl" data-campo="responsable_nota" placeholder="Lo que le toca; va en su recordatorio" value="' + esc(t.responsable_nota || '') + '" maxlength="' + C.LIMITES.nota + '"' + dis + '>',
+            { opc: true, full });
     }
     /** Botón que abre un menú; se ve como una lista desplegable. */
     function ctlMenu(accion, html, dis, vacio) {
@@ -2238,6 +3874,11 @@
               '<button type="button" class="seg-icon-btn" data-m="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
             '<div class="seg-modal-body seg-gc">' +
               '<p class="seg-gc-intro">Una tarea es algo que alguien tiene que cumplir para una fecha. Bien capturada, cualquiera puede ver <b>qué falta, quién lo atiende y si va a tiempo</b>, sin tener que preguntar.</p>' +
+              (puedeEditar() && window.SeguimientoTutorial
+                ? '<div class="seg-gc-tuto"><i class="fas fa-graduation-cap"></i><span><b>¿Prefieres verlo?</b> El tutorial mueve el cursor por la página y lo hace contigo.</span>' +
+                    '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary" data-segt-abrir="rapida"><i class="fas fa-bolt"></i>Tarea rápida</button>' +
+                    '<button type="button" class="seg-btn seg-btn-sm" data-segt-abrir="subtareas"><i class="fas fa-list-check"></i>Con subtareas</button></div>'
+                : '') +
 
               seccion(1, 'Antes de capturar, junta esta información',
                 '<div class="seg-gc-grid">' +
@@ -2374,17 +4015,17 @@
             '<span class="seg-q-otra' + (otra ? ' is-on' : '') + '"><input type="date" class="seg-ctl" data-campo="fecha_limite" aria-label="Otra fecha" value="' + esc(t.fecha_limite || '') + '"' + dis + '></span>' +
             '</div>', { rec: C.claseDe(t) !== 'diaria', full: true, ayuda: ayudaFecha });
 
-        const quien = campo('¿Quién lo atiende?', 'user', ctlMenu('responsable', t.responsable ? avatar(t.responsable) + esc(t.responsable) : 'Elige o escribe un nombre', dis, !t.responsable), { opc: true });
+        const quien = campo('¿Quién lo atiende?', 'user', ctlMenu('responsable', t.responsable ? avatarT(t) + esc(t.responsable) + (t.responsable_nombre ? '<small class="seg-resp-quien">' + esc(t.responsable_nombre) + '</small>' : '') : 'Elige o escribe un nombre', dis, !t.responsable), { opc: true });
         const prioridad = campo('Prioridad', 'flag', '<div class="seg-q-seg seg-q-prio" role="group" aria-label="Prioridad">' + C.PRIORIDADES.map(p =>
             chip('q-prio', p.clave, prio.clave === p.clave, '<i class="fas fa-flag" style="color:' + p.color + '"></i>' + esc(p.nombre))).join('') + '</div>');
         // El WhatsApp sólo se pide cuando ya hay a quién mandárselo.
         const tel = t.responsable
-            ? campo('WhatsApp de ' + esc(String(t.responsable).split(' ')[0]), 'phone',
+            ? campo('WhatsApp de ' + esc(personaDe(t).split(' ')[0]), 'phone',
                 '<input type="tel" class="seg-ctl" data-campo="responsable_tel" placeholder="10 dígitos" value="' + esc(t.responsable_tel || '') + '" maxlength="30"' + dis + '>',
                 { opc: true, ayuda: 'Para recordarle con un clic.' })
             : '';
 
-        return pista + espacio + '<div class="seg-campos seg-q-campos">' + nombre + area + fecha + quien + prioridad + tel + '</div>';
+        return pista + espacio + '<div class="seg-campos seg-q-campos">' + nombre + area + fecha + quien + prioridad + tel + campoNota(t, dis, false) + campoOtros(t, dis) + '</div>';
     }
 
     /** Lo que ya trae «Más detalles», para verlo sin abrirlo. */
@@ -2430,6 +4071,76 @@
                 { opc: true });
     }
 
+    /* La tarea de un vistazo, hasta arriba (con o sin subtareas): quién, para cuándo,
+       cómo va y qué tan urgente. Estatus y prioridad se cambian aquí mismo;
+       responsable y fecha abren los datos de la tarea en su campo. */
+    function htmlResumenTarea(t, ed) {
+        const h = hoy();
+        const est = C.EST[t.estatus] || C.ESTATUS[0];
+        const prio = C.PRIO[t.prioridad] || C.PRIO.normal;
+        const ck = C.avanceChecklist(t);
+        const sit = C.situacion(t, h);
+        const abierta = C.estaAbierta(t);
+        const otros = otrosDe(t).length;
+        const sd = C.SUBDIR[t.subdireccion];
+        const ficha =(attrs, ico, lbl, valor, sub, clase) =>
+            '<button type="button" class="seg-res-t' + (clase ? ' ' + clase : '') + '"' + attrs + '>' +
+              '<span class="seg-res-l"><i class="fas fa-' + ico + '"></i>' + lbl + '</span>' +
+              '<span class="seg-res-v">' + valor + '</span>' +
+              (sub ? '<small>' + sub + '</small>' : '') + '</button>';
+        const limite = t.fecha_limite
+            ? ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', esc(C.fechaCorta(t.fecha_limite)),
+                abierta ? esc((sit === 'vencida' ? 'Venció ' : 'Vence ') + C.relativo(t.fecha_limite, h)) : '', abierta ? 'is-' + sit : '')
+            : ficha(' data-dr="ver-datos" data-ir="fecha_limite"', 'calendar-check', 'Fecha límite', 'Sin fecha', ed ? 'Clic para ponerla' : '', 'is-vacio');
+        // (Para repartir, las personas se arrastran desde «¿A quién le toca cada subtarea?», junto a la lista.)
+        return '<div class="seg-resumen" role="group" aria-label="Resumen de la tarea">' +
+            (ficha(' data-dr="ver-datos" data-ir="responsable"', 'user', otros ? 'Responsables' : 'Responsable',
+                t.responsable ? avataresT(t) + '<span class="seg-res-nom">' + esc(t.responsable) + '</span>' : 'Sin responsable',
+                t.responsable_nombre ? esc(t.responsable_nombre) + (otros ? ' · +' + otros : '') : otros ? 'y ' + plural(otros, 'persona más', 'personas más') : '',
+                t.responsable ? '' : 'is-vacio')) +
+            limite +
+            ficha(' data-dr="estatus"' + (ed ? '' : ' disabled'), 'circle-half-stroke', 'Estatus',
+                '<span class="seg-sw-dot" style="--c:' + est.color + '"></span>' + esc(est.nombre), '') +
+            ficha(' data-dr="prioridad"' + (ed ? '' : ' disabled'), 'flag', 'Prioridad',
+                '<i class="fas fa-flag" style="color:' + prio.color + '"></i>' + esc(prio.nombre), '') +
+            (ck.total
+                ? '<div class="seg-res-t is-avance">' +
+                    '<span class="seg-res-l"><i class="fas fa-list-check"></i>Avance</span>' +
+                    '<span class="seg-res-v">' + ck.hechos + ' de ' + ck.total + ' <small>' + (ck.total === 1 ? 'subtarea' : 'subtareas') + '</small></span>' +
+                    '<span class="seg-res-bar"><span style="width:' + ck.pct + '%"></span></span></div>'
+                // Sin subtareas no hay avance que medir: en su lugar, a qué área le toca.
+                : ficha(' data-dr="ver-datos" data-ir="subdireccion"', 'sitemap', 'Área',
+                    '<span class="seg-res-nom">' + esc(sd ? sd.corto || sd.nombre : 'Sin área') + '</span>', t.gerencia ? esc(t.gerencia) : '', 'is-area' + (sd ? '' : ' is-vacio'))) +
+            '</div>';
+    }
+
+    /** La cadena de validación por niveles: quién validó, a quién le toca y qué se saltó. */
+    function htmlCadena(t) {
+        if (!t || !Array.isArray(t.cadena) || !t.cadena.length) return '';
+        const ICO = { validada: 'check', pendiente: 'hourglass-half', saltada: 'forward' };
+        const pasos = t.cadena.map((p, i) => {
+            const actual = t.estatus === 'por_validar' && i === t.cadena_paso;
+            const cls = p.estado === 'validada' ? 'is-ok' : actual ? 'is-actual' : p.estado === 'saltada' ? 'is-salto' : 'is-espera';
+            const quien = p.nombre || (p.estado === 'saltada' ? 'Sin titular' : '—');
+            const det = p.estado === 'validada'
+                ? 'Validó ' + (p.por_nombre || p.por || quien) + (p.en ? ' · ' + fechaDe(p.en) : '') +
+                  (p.como === 'suplente' ? ' (suplente)' : p.como === 'director' ? ' (Director)' : '')
+                : actual ? 'Le toca validar'
+                : p.estado === 'saltada' ? (p.motivo || 'Se saltó')
+                : t.estatus === 'por_validar' ? 'Después' : 'No llegó a este nivel';
+            return '<li class="seg-cad-paso ' + cls + '"' + tip(NIVEL_CADENA[p.nivel] || 'Área', (p.area || '') + (p.nota ? ' · «' + p.nota + '»' : ''), { ico: 'sitemap' }) + '>' +
+                '<span class="seg-cad-ico"><i class="fas fa-' + (actual ? 'user-clock' : ICO[p.estado] || 'circle') + '"></i></span>' +
+                '<span class="seg-cad-txt"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(quien) + '</b><em>' + esc(det) + '</em></span></li>';
+        }).join('');
+        return '<div class="seg-cadena"><div class="seg-cadena-t"><i class="fas fa-layer-group"></i>Validación por niveles</div><ol>' + pasos + '</ol></div>';
+    }
+
+    /** La instrucción, a la vista bajo el resumen (se edita en los datos de la tarea). */
+    function htmlResumenDescripcion(t) {
+        const d = String(t.descripcion || '').trim();
+        return d ? '<div class="seg-res-desc"><span class="seg-res-l"><i class="fas fa-align-left"></i>Descripción</span><div class="seg-res-desc-txt" tabindex="0">' + linkify(esc(d)) + '</div></div>' : '';
+    }
+
     /** En el detalle: palomear que ya se hizo, grande y a la vista. */
     function htmlBarraHecho(t, ed) {
         if (t.estatus === 'completada') {
@@ -2437,29 +4148,49 @@
             const quien = t.validada_por ? 'La validó ' + t.validada_por + (cuando ? ' el ' + cuando : '') + '.'
                 : cuando ? 'Se completó el ' + cuando + '.' : 'Ya se completó.';
             const entrega = t.entregada_en || t.entregada_por ? ' ' + textoEntrega(t) : '';
-            return '<div class="seg-barra-hecho is-done"><span class="seg-hecho is-done" aria-hidden="true"><i class="fas fa-check"></i></span>' +
+            return htmlCadena(t) + '<div class="seg-barra-hecho is-done"><span class="seg-hecho is-done" aria-hidden="true"><i class="fas fa-check"></i></span>' +
                 '<div class="seg-barra-txt"><b>' + (t.validada_por ? 'Hecha y validada' : 'Hecha') + '</b><small>' + esc(quien + entrega) + '</small></div>' +
                 (ed && !requiereValidar() ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="completar"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
         }
         if (t.estatus === 'por_validar') {
             const icono = '<span class="seg-hecho is-validar" aria-hidden="true"><i class="fas fa-hourglass-half"></i></span>';
-            if (esAdmin()) {
-                return '<div class="seg-barra-hecho is-validar">' + icono +
-                    '<div class="seg-barra-txt"><b>Entregada · falta tu validación</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small></div>' +
+            const paso = pasoActual(t);
+            const yo = String(usuario().email || '').toLowerCase();
+            if (meToca(t)) {
+                const titulo = !paso ? 'Entregada · falta tu validación'
+                    : String(paso.email || '').toLowerCase() === yo ? 'Entregada · te toca validar (' + (NIVEL_CADENA[paso.nivel] || 'tu nivel') + ')'
+                    : esAdmin() ? 'Entregada · la está validando ' + (paso.nombre || paso.area)
+                    : 'Entregada · puedes validarla como suplente';
+                return htmlCadena(t) + '<div class="seg-barra-hecho is-validar">' + icono +
+                    '<div class="seg-barra-txt"><b>' + esc(titulo) + '</b><small>' + esc(textoEntrega(t)) + ' Revisa las subtareas con sus observaciones y archivos, y la evidencia, antes de validarla.</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                     '<div class="seg-barra-acc">' +
-                      '<button type="button" class="seg-btn seg-btn-sm" data-dr="regresar"' + tip('Regresar para corrección', 'Vuelve a En proceso con tus observaciones como comentario.', { ico: 'reply' }) + '><i class="fas fa-reply"></i>Regresar</button>' +
+                      (state.conIncompleta
+                        ? '<button type="button" class="seg-btn seg-btn-sm seg-btn-incompleta" data-dr="incompleta"' + tip('Incompleta', 'Le avisa en automático a quien la hizo, con tu comentario si escribes uno.', { ico: 'circle-exclamation' }) + '><i class="fas fa-circle-exclamation"></i>Incompleta</button>'
+                        : '<button type="button" class="seg-btn seg-btn-sm" data-dr="regresar"' + tip('Regresar para corrección', 'Vuelve a En proceso con tus observaciones como comentario.', { ico: 'reply' }) + '><i class="fas fa-reply"></i>Regresar</button>') +
                       '<button type="button" class="seg-btn seg-btn-sm seg-btn-validar" data-dr="validar"' + tip('Validar', 'Queda como terminada, con tu nombre y la fecha.', { ico: 'stamp' }) + '><i class="fas fa-stamp"></i>Validar</button>' +
                     '</div></div>';
             }
-            return '<div class="seg-barra-hecho is-validar">' + icono +
-                '<div class="seg-barra-txt"><b>Entregada · espera la validación del Director</b><small>' + esc(textoEntrega(t)) + ' Cuando la valide, quedará como terminada.</small></div>' +
+            return htmlCadena(t) + '<div class="seg-barra-hecho is-validar">' + icono +
+                '<div class="seg-barra-txt"><b>' + esc(paso ? 'Entregada · la está validando ' + (paso.nombre || paso.area) + ' (' + (NIVEL_CADENA[paso.nivel] || 'Área') + ')' : 'Entregada · espera la validación del Director') + '</b><small>' + esc(textoEntrega(t)) + (paso ? ' Pasa sola a cada nivel; cuando la valide el último, quedará como terminada.' : ' Cuando la valide, quedará como terminada.') + '</small>' + (t.entrega_nota ? '<div class="seg-entrega-nota">📝 ' + esc(t.entrega_nota) + '</div>' : '') + '</div>' +
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="retirar"><i class="fas fa-rotate-left"></i>Retirar entrega</button>' : '') + '</div>';
+        }
+        if (t.estatus === 'incompleta') {
+            const cuando = fechaDe(t.incompleta_en);
+            return '<div class="seg-barra-hecho is-incompleta"><i class="fas fa-circle-exclamation" aria-hidden="true"></i>' +
+                '<div class="seg-barra-txt"><b>Incompleta · falta terminarla</b>' +
+                  '<small>' + esc((t.incompleta_por ? 'La marcó ' + t.incompleta_por : 'Se marcó') + (cuando ? ' el ' + cuando : '') + '.') + (t.incompleta_nota ? '' : ' Sin comentario.') + '</small>' +
+                  (t.incompleta_nota ? '<div class="seg-incompleta-nota">💬 ' + esc(t.incompleta_nota) + '</div>' : '') + '</div>' +
+                (ed ? '<div class="seg-barra-acc">' +
+                    (puedeValidar() && state.conIncompleta ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="incompleta"><i class="fas fa-comment-dots"></i>Enviar otro comentario</button>' : '') +
+                    '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary" data-dr="completar"><i class="fas fa-check"></i>' + (requiereValidar() ? 'Ya la completé · entregar' : 'Darla por terminada') + '</button></div>' : '') + '</div>';
         }
         if (t.estatus === 'cancelada') {
             return '<div class="seg-barra-hecho is-cancelada"><i class="fas fa-ban"></i><div class="seg-barra-txt"><b>Cancelada</b><small>Ya no aplica.</small></div>' +
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="reabrir"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
         }
         if (!ed) return '';
+        // Repartida: se entrega sola con la última subtarea (lo de cada quien va abajo).
+        if (seEntregaSola(t)) return '';
         return '<button type="button" class="seg-barra-hecho" data-dr="completar">' +
             '<span class="seg-hecho" aria-hidden="true"><i class="fas fa-check"></i></span>' +
             '<span class="seg-barra-txt"><b>' + (requiereValidar() ? 'Marcar como hecha y entregar' : 'Marcar como hecha') + '</b><small>' +
@@ -2502,10 +4233,13 @@
         const dr = state.dr;
         const el = $('seg-drawer');
         if (!dr || !el) return;
+        // Con una persona agarrada no se repinta (se perdería el arrastre): al soltarla.
+        if (state.agarre) { state.pintarAlSoltar = true; return; }
         const t = tareaDelPanel();
         if (!t) { cerrarDrawer(true); return; }
         const creando = dr.modo === 'crear';
-        const ed = puedeEditar();
+        // Validada: sólo quien valida la cambia (db/seguimiento_cierre.sql); los demás la leen y comentan.
+        const ed = puedeEditar() && !validadaParaMi(t);
         const dis = ed ? '' : ' disabled';
         const h = hoy();
         const est = C.EST[t.estatus] || C.ESTATUS[0];
@@ -2547,15 +4281,17 @@
                 ? '<i class="fas fa-' + sd.icono + '" style="color:' + sd.color + '"></i>' + esc(sd.nombre)
                 : 'Elige a quién le toca', dis, !sd), { req: true, id: 'subdireccion', falta: marcadas.includes('subdireccion') }) +
             campo('Gerencia', 'building', ctlMenu('gerencia', t.gerencia ? esc(t.gerencia) : (sd ? 'Toda la subdirección' : 'Primero elige la subdirección'), dis, !t.gerencia), { opc: true }) +
-            campo('Responsable', 'user', ctlMenu('responsable', t.responsable ? avatar(t.responsable) + esc(t.responsable) : 'Elige del directorio o escribe un nombre', dis, !t.responsable), { opc: true }) +
+            campo('Responsable', 'user', ctlMenu('responsable', t.responsable ? avatarT(t) + esc(t.responsable) + (t.responsable_nombre ? '<small class="seg-resp-quien">' + esc(t.responsable_nombre) + '</small>' : '') : 'Elige del directorio o escribe un nombre', dis, !t.responsable), { opc: true }) +
             campo('WhatsApp del responsable', 'phone',
                 '<input type="tel" class="seg-ctl" data-campo="responsable_tel" placeholder="10 dígitos, ej. 55 1234 5678" value="' + esc(t.responsable_tel || '') + '" maxlength="30"' + dis + '>',
-                { opc: true, ayuda: 'Para mandarle recordatorios con un clic.' });
+                { opc: true, ayuda: 'Para mandarle recordatorios con un clic.' }) +
+            campoNota(t, dis, true) +
+            campoOtros(t, dis);
 
         const paso3 =
             campo('Fecha límite', 'calendar-check',
-                '<input type="date" class="seg-ctl" data-campo="fecha_limite" value="' + esc(t.fecha_limite || '') + '"' + dis + '>',
-                { rec: true, ayuda: ayudaLimite, ayudaClase: claseLimite }) +
+                '<input type="date" class="seg-ctl" data-campo="fecha_limite" value="' + esc(t.fecha_limite || '') + '"' + (puedeCambiarLimite(t) ? dis : ' disabled') + '>',
+                { rec: true, ayuda: puedeCambiarLimite(t) ? ayudaLimite : NO_LIMITE, ayudaClase: puedeCambiarLimite(t) ? claseLimite : '' }) +
             campo('Inicio', 'calendar-plus',
                 '<input type="date" class="seg-ctl" data-campo="fecha_inicio" value="' + esc(t.fecha_inicio || '') + '"' + dis + '>',
                 { opc: true, ayuda: 'Para verla como barra en el cronograma.' }) +
@@ -2575,17 +4311,35 @@
                 '<input type="text" class="seg-ctl" data-campo="etiquetas" placeholder="Separadas por coma, ej. IFT, licencias" value="' + esc((t.etiquetas || []).join(', ')) + '" maxlength="300"' + dis + '>',
                 { opc: true, full: true });
 
+        // Al abrir una tarea, lo primero es su resumen y, si tiene, el cronograma
+        // con la lista compacta de subtareas; los datos quedan plegados (se abren
+        // con un clic). Sin subtareas, agregarlas también es un renglón plegado.
+        const verDatos = Boolean(dr.datos);
+        const hayBorrador = Boolean(dr.ckBorrador && String(dr.ckBorrador.texto || '').trim());
+        const verSubs = creando || (t.checklist || []).length > 0 || Boolean(dr.subsAbiertas) || hayBorrador;
+        const pasos = creando ? '' :
+            paso(1, '¿Qué hay que hacer?', paso1) +
+            paso(2, '¿A quién le toca?', paso2) +
+            paso(3, '¿Para cuándo?', paso3) +
+            paso(4, 'Seguimiento', paso4);
+        const secSubtareas = verSubs
+            ? '<div class="seg-sec seg-sec-subtareas"><div class="seg-sec-h">' + htmlCabeceraSubtareas(t) + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>'
+            : ed ? '<button type="button" class="seg-q-mas seg-subs-btn" data-dr="subs" aria-expanded="false"><i class="fas fa-plus seg-q-mas-chev"></i><span><b>Agregar subtareas</b> <span class="seg-opc">opcional</span>' +
+                '<small>Divide la tarea en pasos, cada uno con sus fechas.</small></span></button>' : '';
+
         // Si se repinta la misma tarea, se conserva el desplazamiento.
         const pintada = dr.id || 'nueva';
         const cuerpoAntes = el.querySelector('.seg-dr-body');
         const arriba = cuerpoAntes && el.dataset.pintada === pintada ? cuerpoAntes.scrollTop : 0;
+        // Nueva o ya creada, la tarea se abre a pantalla completa.
+        el.classList.add('is-completo');
         el.innerHTML =
             '<div class="seg-dr-head">' +
-              '<span class="seg-dr-folio">' + (creando ? 'Nueva tarea' : C.folio(t.folio)) + '</span>' +
-              '<span class="seg-dr-guardado" id="seg-dr-guardado">' + (creando ? '' : esc('Creada por ' + (t.creado_por || '—') + ' · ' + hace(t.creado_en))) + '</span>' +
+              '<span class="seg-dr-folio">' + (creando ? 'Nueva tarea' : C.folio(t)) + '</span>' +
+              '<span class="seg-dr-guardado" id="seg-dr-guardado">' + (creando ? '' : esc([t.creado_por ? 'Creada por ' + t.creado_por : t.creado_en ? 'Creada' : '', hace(t.creado_en)].filter(Boolean).join(t.creado_por ? ' · ' : ' '))) + '</span>' +
               (creando ? '' : '<button type="button" class="seg-btn seg-btn-sm seg-btn-wa" data-dr="whatsapp"' + tipWhatsApp(t) + '><i class="fab fa-whatsapp"></i>Recordar</button>') +
               '<button type="button" class="seg-icon-btn' + (verGuia ? ' is-on' : '') + '" data-dr="guia"' + tip(verGuia ? 'Ocultar la guía' : 'Guía de llenado', 'Pasos sencillos para llenar la tarea.', { ico: 'lightbulb' }) + ' aria-label="Guía de llenado"><i class="far fa-circle-question"></i></button>' +
-              (creando ? '' : '<button type="button" class="seg-icon-btn" data-dr="mas"' + tip('Más opciones', 'Copiar el mensaje, duplicar, cancelar o eliminar.', { ico: 'ellipsis' }) + ' aria-label="Más opciones"><i class="fas fa-ellipsis"></i></button>') +
+              (creando ? '' : '<button type="button" class="seg-icon-btn" data-dr="mas"' + tip('Más opciones', 'Copiar el mensaje, duplicar o cancelar' + (puedeEliminar() ? ' o eliminar.' : '.'), { ico: 'ellipsis' }) + ' aria-label="Más opciones"><i class="fas fa-ellipsis"></i></button>') +
               '<button type="button" class="seg-icon-btn" data-dr="cerrar"' + tip('Cerrar', creando ? 'Lo que no se haya creado se descarta.' : 'Todo se guarda solo.', { kbd: 'Esc' }) + ' aria-label="Cerrar"><i class="fas fa-xmark"></i></button>' +
             '</div>' +
             '<div class="seg-dr-body">' +
@@ -2596,14 +4350,14 @@
                     '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (dr.detalles ? 'Ocultar detalles' : 'Más detalles') + '</b> <span class="seg-opc">opcional</span>' +
                     '<small>' + esc(resumenDetalles(t, dr)) + '</small></span></button>' +
                   (dr.detalles ? '<div class="seg-q-det"><div class="seg-campos seg-q-campos">' + htmlDetallesAlta(t, dis) + '</div>' : '')
-                : tituloCtl + htmlBarraHecho(t, ed) +
-                  paso(1, '¿Qué hay que hacer?', paso1) +
-                  paso(2, '¿A quién le toca?', paso2) +
-                  paso(3, '¿Para cuándo?', paso3) +
-                  paso(4, 'Seguimiento', paso4)) +
+                : tituloCtl + htmlBarraHecho(t, ed) + htmlMiParte(t) +
+                  htmlResumenTarea(t, ed) + (verDatos ? '' : htmlResumenDescripcion(t)) + secSubtareas +
+                  '<button type="button" class="seg-q-mas seg-datos-btn' + (verDatos ? ' is-open' : '') + '" data-dr="datos" aria-expanded="' + (verDatos ? 'true' : 'false') + '">' +
+                    '<i class="fas fa-chevron-right seg-q-mas-chev"></i><span><b>' + (!ed ? (verDatos ? 'Ocultar los datos de la tarea' : 'Ver los datos de la tarea') : verDatos ? 'Ocultar los datos de la tarea' : 'Ver y editar los datos de la tarea') + '</b>' +
+                    '<small>Descripción, área, responsables, fechas, repetición, estatus y referencia.</small></span></button>' +
+                  (verDatos ? '<div class="seg-q-det seg-datos">' + pasos + '</div>' : '')) +
               (creando && !dr.detalles ? '' :
-              '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-list-check"></i>Subtareas <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (ck.total ? ck.hechos + '/' + ck.total : '') + '</span>' +
-                (ck.total ? '<span class="seg-mini-bar"><span style="width:' + ck.pct + '%"></span></span>' : '') + '</div><div id="seg-ck">' + htmlChecklist(t, ed) + '</div></div>' +
+              (creando ? secSubtareas : '') +
               '<div class="seg-sec"><div class="seg-sec-h"><i class="fas fa-paperclip"></i>Evidencias <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (evid.length || '') + '</span></div>' +
                 '<div id="seg-evid">' + (creando ? htmlEvidenciasPendientes() : htmlEvidencias(t, ed)) + '</div></div>') +
               (creando && dr.detalles ? '</div>' : '') +
@@ -2644,6 +4398,9 @@
     const textoDias = n => n === 1 ? '1 día' : n + ' días';
 
     function htmlPlanSubtareas(t, ed) {
+        // Sin ninguna subtarea con fecha no hay nada que dibujar: sólo ocuparía lugar
+        // (para ponérselas están «Ponerle fechas» y «Repartir en el periodo»).
+        if (!C.subtareasConFecha(t).length) return '';
         const p = C.periodoTarea(t);
         if (!t.fecha_limite || !p) {
             return '<div class="seg-ck-plan is-vacio"><i class="fas fa-calendar-plus"></i><div><b>Primero define el periodo de la tarea</b>' +
@@ -2651,46 +4408,112 @@
                 (ed ? '<button type="button" class="seg-btn seg-btn-sm" data-ck-accion="ir-fechas"><i class="fas fa-arrow-up"></i>Poner fechas</button>' : '') + '</div>';
         }
         const h = hoy();
-        const dias = C.diasEntre(p.inicio, p.fin) + 1;
-        const cob = C.diasCubiertos(t);
+        const lista = Array.isArray(t.checklist) ? t.checklist : [];
         const subs = C.subtareasConFecha(t);
+        const sinFecha = lista.length - subs.length;
+        // Lo que se ve: el periodo de la tarea y, si alguna subtarea se sale, también ese tramo.
+        let v0 = p.inicio, v1 = p.fin;
+        subs.forEach(i => { const a = C.inicioSubtarea(i); if (a < v0) v0 = a; if (i.fecha > v1) v1 = i.fecha; });
+        const dias = C.diasEntre(v0, v1) + 1;
+        const diasPeriodo = C.diasEntre(p.inicio, p.fin) + 1;
+        const pos = iso => C.diasEntre(v0, iso);
         const pct = n => (n / dias * 100).toFixed(3) + '%';
-        // Hasta un mes se ve día por día; más largo, sólo inicio y fin.
-        const diaXdia = dias <= 31;
-        const regla = diaXdia
-            ? '<div class="seg-ck-regla" style="grid-template-columns:repeat(' + dias + ',minmax(0,1fr))">' +
+        const cob = C.diasCubiertos(t);
+
+        // Regla: día por día hasta mes y medio; más largo, por meses.
+        let regla = '';
+        if (dias <= 45) {
+            regla = '<div class="seg-ck-pl-dias" style="grid-template-columns:repeat(' + dias + ',minmax(0,1fr))">' +
                 Array.from({ length: dias }, (_, k) => {
-                    const iso = C.sumarDias(p.inicio, k);
-                    const dw = C.deISO(iso).getDay();
-                    return '<span class="' + (dw === 0 || dw === 6 ? 'is-finde' : '') + (iso === h ? ' is-hoy' : '') + '">' + C.deISO(iso).getDate() + '</span>';
-                }).join('') + '</div>'
-            : '<div class="seg-ck-regla is-corta"><span>' + esc(C.fechaCorta(p.inicio)) + '</span><span>' + esc(C.fechaCorta(p.fin)) + '</span></div>';
-        const hoyPos = C.diasEntre(p.inicio, h);
-        const lineaHoy = hoyPos >= 0 && hoyPos < dias ? '<span class="seg-ck-hoy" style="left:calc(' + pct(hoyPos + 0.5) + ' - 1px)"></span>' : '';
-        const carriles = subs.map(i => {
-            const ini = C.inicioSubtarea(i);
-            const s0 = Math.max(0, C.diasEntre(p.inicio, ini));
-            const e0 = Math.min(dias - 1, C.diasEntre(p.inicio, i.fecha));
-            if (e0 < s0) return '';
+                    const iso = C.sumarDias(v0, k);
+                    const d = C.deISO(iso);
+                    const dw = d.getDay();
+                    return '<span class="' + (dw === 0 || dw === 6 ? 'is-finde' : '') + (iso === h ? ' is-hoy' : '') + '">' + d.getDate() + '</span>';
+                }).join('') + '</div>';
+        } else {
+            let cursor = v0;
+            const partes = [];
+            while (cursor <= v1) {
+                const d = C.deISO(cursor);
+                const finMes = C.aISO(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+                const hasta = finMes < v1 ? finMes : v1;
+                const ancho = (C.diasEntre(cursor, hasta) + 1) / dias * 100;
+                const nombre = C.MESES_CORTOS[d.getMonth()] + (d.getMonth() === 0 || !partes.length ? ' ' + String(d.getFullYear()).slice(2) : '');
+                partes.push('<span style="left:' + pct(pos(cursor)) + ';width:' + ancho.toFixed(3) + '%"' + tip(C.MESES_LARGOS[d.getMonth()] + ' ' + d.getFullYear(), '') + '>' + (ancho >= 5 ? esc(nombre) : '') + '</span>');
+                cursor = C.sumarDias(hasta, 1);
+            }
+            regla = '<div class="seg-ck-pl-meses">' + partes.join('') + '</div>';
+        }
+        const hoyPos = pos(h);
+        const lineaHoy = hoyPos >= 0 && hoyPos < dias ? '<span class="seg-ck-pl-hoy" style="left:' + pct(hoyPos + 0.5) + '"></span>' : '';
+        // Fuera del periodo de la tarea: sombreado.
+        const fuera = (p.inicio > v0 ? '<span class="seg-ck-pl-fuera" style="left:0;width:' + pct(pos(p.inicio)) + '"></span>' : '') +
+            (p.fin < v1 ? '<span class="seg-ck-pl-fuera" style="left:' + pct(pos(p.fin) + 1) + ';right:0"></span>' : '');
+        const fondo = fuera + lineaHoy;
+
+        // Cobertura: qué días del periodo tienen subtarea y cuáles quedan sueltos.
+        const cubierto = Array.from({ length: diasPeriodo }, (_, k) => {
+            const iso = C.sumarDias(p.inicio, k);
+            return subs.some(i => C.inicioSubtarea(i) <= iso && iso <= i.fecha);
+        });
+        let tramos = '';
+        for (let k = 0; k < diasPeriodo;) {
+            let j = k;
+            while (j + 1 < diasPeriodo && cubierto[j + 1] === cubierto[k]) j++;
+            const a = C.sumarDias(p.inicio, k), b = C.sumarDias(p.inicio, j);
+            const n = j - k + 1;
+            tramos += '<span class="seg-ck-pl-cob' + (cubierto[k] ? ' is-si' : ' is-no') + '" style="left:' + pct(pos(a)) + ';width:' + pct(n) + '"' +
+                tip(cubierto[k] ? 'Con subtarea' : 'Sin subtarea', C.fechaCorta(a) + (n > 1 ? ' → ' + C.fechaCorta(b) : '') + ' · ' + textoDias(n), { ico: cubierto[k] ? 'check' : 'circle-exclamation' }) + '></span>';
+            k = j + 1;
+        }
+
+        const numero = id => lista.findIndex(x => x.id === id) + 1;
+        const filas = subs.map(i => {
+            const a = C.inicioSubtarea(i);
+            const s0 = pos(a), e0 = pos(i.fecha);
             const atrasada = !i.hecho && i.fecha < h;
-            const fuera = C.subtareaFueraDePeriodo(i, t);
-            return '<div class="seg-ck-carril"><span class="seg-ck-tramo' + (i.hecho ? ' is-done' : atrasada ? ' is-atrasada' : '') + (fuera ? ' is-fuera' : '') + '"' +
-                ' style="left:' + pct(s0) + ';width:' + pct(e0 - s0 + 1) + '"' +
-                tip(i.texto, rangoSubtarea(i) + ' · ' + textoDias(C.diasSubtarea(i)) + ' · ' + (i.hecho ? 'hecha' : atrasada ? 'atrasada' : 'pendiente'), { c: i.hecho ? '#16a34a' : atrasada ? '#dc2626' : '' }) +
-                '>' + esc(i.texto) + '</span></div>';
+            const fueraP = C.subtareaFueraDePeriodo(i, t);
+            const n = C.diasSubtarea(i);
+            const ancho = (e0 - s0 + 1) / dias * 100;
+            const rango = (a === i.fecha ? C.fechaCorta(a) : C.fechaCorta(a) + ' → ' + C.fechaCorta(i.fecha)) + ' · ' + textoDias(n);
+            const estado = i.hecho ? 'hecha' : atrasada ? 'atrasada' : 'pendiente';
+            return '<div class="seg-ck-pl-fila' + (i.hecho ? ' is-done' : atrasada ? ' is-atrasada' : '') + '" data-ck-ir="' + esc(i.id) + '" role="button" tabindex="0"' +
+                tip(i.texto, rango + ' · ' + estado + (fueraP ? ' · fuera del periodo de la tarea' : '') + '. Clic para ir a ella.', { ico: 'list-check' }) + '>' +
+                '<div class="seg-ck-pl-nombre"><span class="seg-ck-pl-n">' + (i.hecho ? '<i class="fas fa-check"></i>' : numero(i.id)) + '</span>' +
+                  '<span class="seg-ck-pl-txt"><b>' + esc(i.texto) + '</b><small>' + (fueraP ? '<i class="fas fa-triangle-exclamation"></i>' : '') + esc([rango].concat(C.asignadosDe(i, t).join(', ') || []).join(' · ')) + '</small></span></div>' +
+                '<div class="seg-ck-pl-track">' + fondo +
+                  '<span class="seg-ck-pl-bar' + (i.hecho ? ' is-done' : atrasada ? ' is-atrasada' : '') + (fueraP ? ' is-fuera' : '') + '" style="left:' + pct(s0) + ';width:' + ancho.toFixed(3) + '%">' +
+                    (ancho >= 9 ? '<span>' + textoDias(n) + '</span>' : '') + '</span></div>' +
+                '</div>';
         }).join('');
+
         return '<div class="seg-ck-plan">' +
-            '<div class="seg-ck-plan-h"><i class="fas fa-calendar-week"></i><div><b>Periodo de la tarea</b>' +
-              '<small>' + esc(C.fechaCorta(p.inicio)) + ' → ' + esc(C.fechaCorta(p.fin)) + ' · ' + textoDias(dias) + '</small></div>' +
-              '<span class="seg-ck-cob' + (cob.cubiertos >= cob.total ? ' is-ok' : '') + '">' + cob.cubiertos + ' de ' + textoDias(cob.total) + ' con subtarea</span></div>' +
-            '<div class="seg-ck-linea">' + regla + '<div class="seg-ck-carriles">' + lineaHoy +
-              (carriles || '<div class="seg-ck-carril-vacio">Las subtareas con fecha aparecen aquí, cada una en su tramo.</div>') + '</div></div>' +
+            '<div class="seg-ck-plan-h"><i class="fas fa-calendar-week"></i><div><b>Así quedan programadas</b>' +
+              '<small>Periodo de la tarea: ' + esc(C.fechaCorta(p.inicio)) + ' → ' + esc(C.fechaCorta(p.fin)) + ' · ' + textoDias(diasPeriodo) + '</small></div>' +
+              '<span class="seg-ck-cob' + (cob.cubiertos >= cob.total ? ' is-ok' : '') + '"' + tip('Días con subtarea', cob.cubiertos >= cob.total ? 'Todo el periodo tiene una subtarea.' : 'Las franjas ámbar de abajo son los días sin subtarea.', { ico: 'calendar-check' }) + '>' +
+                cob.cubiertos + ' de ' + textoDias(cob.total) + ' con subtarea</span>' +
+              (state.dr && state.dr.modo === 'editar' ? '<button type="button" class="seg-btn seg-btn-sm" data-ck-accion="ver-cronograma"' + tip('Ver en el Cronograma', 'Toda la tarea con sus subtareas, de principio a fin, sin cambiar de semana.', { ico: 'chart-gantt' }) + '><i class="fas fa-up-right-and-down-left-from-center"></i>Cronograma</button>' : '') +
+            '</div>' +
+            '<div class="seg-ck-pl">' +
+              '<div class="seg-ck-pl-fila is-cab"><div class="seg-ck-pl-nombre"><small>' + plural(subs.length, 'subtarea con fecha', 'subtareas con fecha') + '</small></div>' +
+                '<div class="seg-ck-pl-track is-regla">' + regla + lineaHoy + '</div></div>' +
+              '<div class="seg-ck-pl-fila is-cob"><div class="seg-ck-pl-nombre"><small>Cobertura del periodo</small></div><div class="seg-ck-pl-track">' + fuera + tramos + lineaHoy + '</div></div>' +
+              (filas || '<div class="seg-ck-pl-vacio">Ponles fechas a las subtareas y aquí se ve cada una en su tramo.</div>') +
+            '</div>' +
+            '<div class="seg-ck-pl-ley">' +
+              '<span><i class="seg-ck-pl-sw"></i>Pendiente</span><span><i class="seg-ck-pl-sw is-done"></i>Hecha</span><span><i class="seg-ck-pl-sw is-atrasada"></i>Atrasada</span>' +
+              '<span><i class="seg-ck-pl-sw is-no"></i>Sin subtarea</span>' + (lineaHoy ? '<span><i class="seg-ck-pl-sw is-hoy"></i>Hoy</span>' : '') +
+              (p.inicio > v0 || p.fin < v1 ? '<span><i class="seg-ck-pl-sw is-fuera"></i>Fuera del periodo</span>' : '') +
+              (sinFecha ? '<span class="seg-ck-pl-sinfecha">' + plural(sinFecha, 'subtarea sin fecha', 'subtareas sin fecha') + ' (no se ven aquí)</span>' : '') +
+            '</div>' +
             '</div>';
     }
 
     function htmlChecklist(t, ed) {
-        const items = Array.isArray(t.checklist) ? t.checklist : [];
-        const rango = (t.fecha_inicio ? ' min="' + esc(t.fecha_inicio) + '"' : '') + (t.fecha_limite ? ' max="' + esc(t.fecha_limite) + '"' : '');
+        const items = C.subtareasVistas(t);
+        // Tarea completada: sus subtareas ya cuentan como hechas; para cambiarlas, se reabre.
+        const cerrada = t.estatus === 'completada';
+        const rango =(t.fecha_inicio ? ' min="' + esc(t.fecha_inicio) + '"' : '') + (t.fecha_limite ? ' max="' + esc(t.fecha_limite) + '"' : '');
         const fecha = (valor, attrs) => '<span class="seg-ck-fecha"><input type="date" value="' + esc(valor || '') + '"' + rango + attrs + '></span>';
         const parFechas = (ini, fin, attrsIni, attrsFin, extra) => '<div class="seg-ck-fechas">' +
             '<div class="seg-ck-f"><span class="seg-ck-f-lbl"><i class="fas fa-play"></i>Inicio</span>' + fecha(ini, attrsIni) + '</div>' +
@@ -2700,37 +4523,349 @@
         const puedeRepartir = ed && sinFecha && t.fecha_inicio && t.fecha_limite && t.fecha_inicio <= t.fecha_limite;
         const nSinFecha = plural(sinFecha, 'subtarea sin fecha', 'subtareas sin fecha');
         const sug = C.sugerirFechasSubtarea(t);
+        // Lo escrito y no guardado se conserva aunque el panel se repinte.
+        const dr = state.dr || {};
+        const bor = dr.ckBorrador || {};
+        const conFechas = Boolean(dr.ckFechas);
+        const compactas = dr.modo === 'editar';
+        const abiertas = dr.ckEditar || [];
+        const h = hoy();
+        const asignable = puedeRepartirSubs(t);
         const filas = items.map((i, k) => {
+            const quien = htmlQuien(i, t, asignable);
+            const mia = !i.hecho && C.asignadosDe(i, t).some(soyYo) ? ' is-mia' : '';
             const fuera = C.subtareaFueraDePeriodo(i, t);
             const dur = C.diasSubtarea(i);
             const etiqueta = i.fecha
                 ? '<span class="seg-ck-dur' + (fuera ? ' is-fuera' : '') + '">' + (fuera ? '<i class="fas fa-triangle-exclamation"></i>Fuera del periodo · ' : '') + textoDias(dur) + '</span>'
                 : '<span class="seg-ck-dur is-sin">Sin fecha</span>';
-            return '<div class="seg-ck-item' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + '" data-ck="' + esc(i.id) + '">' +
-                '<div class="seg-ck-fila">' +
-                  '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed ? '' : ' disabled') + '>' +
-                  '<span class="seg-ck-num">' + (k + 1) + '</span>' +
-                  '<input type="text" value="' + esc(i.texto) + '" data-ck-accion="texto" maxlength="300" aria-label="Subtarea"' + (ed ? '' : ' disabled') + '>' +
+            const ajena = ed && !cerrada && !puedeMarcar(i, t);
+            const marcar = '<input type="checkbox" ' + (i.hecho ? 'checked ' : '') + 'data-ck-accion="marcar" aria-label="Hecho"' + (ed && !cerrada && !ajena ? '' : ' disabled') +
+                (ajena ? tip('Le toca a ' + C.asignadosDe(i, t).join(', '), 'Sólo esa persona (o quien valida) la entrega.', { ico: 'lock' }) : '') + '>' +
+                '<span class="seg-ck-num">' + (k + 1) + '</span>';
+            // En una tarea ya creada, cada subtarea es un renglón: nombre, fechas y
+            // días. Con un clic se abre para editarla (fechas, observaciones, archivos).
+            if (compactas && !abiertas.includes(i.id)) {
+                const nArch = (i.archivos || []).length;
+                const conObs = String(i.obs || '').trim();
+                const atrasada = !i.hecho && i.fecha && i.fecha < h;
+                return '<div class="seg-ck-item is-compacta' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + (atrasada ? ' is-atrasada' : '') + mia + '" data-ck="' + esc(i.id) + '">' +
+                    '<div class="seg-ck-fila">' + marcar +
+                      '<button type="button" class="seg-ck-resumen" data-ck-accion="expandir" aria-expanded="false"' +
+                        tip(ed ? 'Abrir para editar' : 'Ver el detalle', ed ? 'Nombre, fechas, observaciones y archivos.' : 'Fechas, observaciones y archivos.', { ico: ed ? 'pen' : 'eye' }) + '>' +
+                        '<span class="seg-ck-r-txt">' + esc(i.texto) + '</span>' +
+                        (conObs || nArch ? '<span class="seg-ck-r-obs"><i class="fas fa-' + (nArch ? 'paperclip' : 'comment-dots') + '"></i>' + (nArch || '') + '</span>' : '') +
+                        (i.fecha ? '<span class="seg-ck-r-fecha">' + (atrasada ? '<i class="fas fa-triangle-exclamation"></i>' : '') + esc(rangoSubtarea(i)) + '</span>' : '') +
+                        etiqueta +
+                        '<i class="fas fa-chevron-down seg-ck-r-chev" aria-hidden="true"></i>' +
+                      '</button>' + quien +
+                    '</div>' + htmlRegreso(i) + '</div>';
+            }
+            return '<div class="seg-ck-item' + (i.hecho ? ' is-done' : '') + (fuera ? ' is-fuera' : '') + (compactas ? ' is-abierta-ed' : '') + mia + '" data-ck="' + esc(i.id) + '">' +
+                '<div class="seg-ck-fila">' + marcar +
+                  '<input type="text" value="' + esc(i.texto) + '" data-ck-accion="texto" maxlength="300" aria-label="Subtarea"' + (ed ? '' : ' disabled') + '>' + quien +
                   (ed ? '<button type="button" class="seg-icon-btn" data-ck-accion="borrar"' + tip('Quitar subtarea') + ' aria-label="Quitar subtarea"><i class="fas fa-xmark"></i></button>' : '') +
-                '</div>' +
+                  (compactas ? '<button type="button" class="seg-icon-btn seg-ck-contraer" data-ck-accion="contraer"' + tip('Cerrar', 'Vuelve a dejarla en un renglón.', { ico: 'chevron-up' }) + ' aria-label="Cerrar la subtarea"><i class="fas fa-chevron-up"></i></button>' : '') +
+                '</div>' + htmlRegreso(i) +
                 (ed ? parFechas(C.inicioSubtarea(i), i.fecha, ' data-ck-accion="inicio" aria-label="Inicio de la subtarea"', ' data-ck-accion="fin" aria-label="Fin de la subtarea"', etiqueta)
                     : '<div class="seg-ck-fechas is-lectura"><i class="far fa-calendar"></i>' + (i.fecha ? esc(rangoSubtarea(i)) + ' · ' + textoDias(dur) : 'Sin fecha') + '</div>') +
                 htmlCkObs(i, ed) +
                 '</div>';
         }).join('');
         return htmlPlanSubtareas(t, ed) +
+            (filas && asignable ? '<div class="seg-ck-equipo"><div class="seg-ck-equipo-t"><b>¿A quién le toca cada subtarea?</b>' +
+                '<small>Arrastra a la persona a su subtarea, o tócala para elegir. ' + (dr.modo === 'crear' ? 'Se le avisa al crear la tarea.' : 'Se le avisa en automático.') + '</small></div>' +
+                '<div class="seg-ck-equipo-l">' + C.personasDe(t).map(p => chipPersona(p, items.filter(i => C.asignadosDe(i, t).includes(p)).length)).join('') + '</div></div>' : '') +
             (filas ? '<div class="seg-ck-lista">' + filas + '</div>' : '') +
-            (ed ? '<div class="seg-ck-new">' +
+            (ed ? '<div class="seg-ck-new' + (bor.texto ? ' has-borrador' : '') + '">' +
                     '<div class="seg-ck-new-h"><i class="fas fa-plus"></i>Nueva subtarea</div>' +
-                    '<input type="text" class="seg-ck-new-txt" id="seg-ck-nuevo" maxlength="300" placeholder="¿Qué paso sigue? Ej. Levantamiento en sitio" aria-label="Nueva subtarea">' +
-                    parFechas(sug.inicio, sug.fin, ' id="seg-ck-nueva-ini" aria-label="Inicio de la nueva subtarea"', ' id="seg-ck-nueva-fin" aria-label="Fin de la nueva subtarea"',
-                        '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary seg-ck-add" data-ck-accion="agregar"><i class="fas fa-plus"></i>Agregar</button>') +
-                    '<div class="seg-ck-new-ayuda">' + (sug.inicio ? 'Te propusimos el día siguiente a la última subtarea. Cámbialo si dura más de un día.' : 'Las fechas son opcionales; si las pones, la subtarea aparece en el cronograma.') + ' También puedes agregarla con Enter.</div>' +
+                    '<div class="seg-ck-new-fila">' +
+                      '<input type="text" class="seg-ck-new-txt" id="seg-ck-nuevo" maxlength="300" value="' + esc(bor.texto || '') + '" enterkeyhint="done" autocomplete="off" ' +
+                        'placeholder="Escribe el paso y presiona Enter. Ej. Levantamiento en sitio" aria-label="Nueva subtarea">' +
+                      '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary seg-ck-add" data-ck-accion="agregar"><i class="fas fa-check"></i>Guardar</button>' +
+                    '</div>' +
+                    (conFechas
+                        ? parFechas(bor.ini != null ? bor.ini : sug.inicio, bor.fin != null ? bor.fin : sug.fin,
+                            ' id="seg-ck-nueva-ini" aria-label="Inicio de la nueva subtarea"', ' id="seg-ck-nueva-fin" aria-label="Fin de la nueva subtarea"',
+                            '<button type="button" class="seg-link seg-ck-sin-fechas" data-ck-accion="sin-fechas">Sin fechas</button>')
+                        : '') +
+                    '<div class="seg-ck-new-ayuda">' +
+                      (bor.texto ? '<span class="seg-ck-borrador"><i class="fas fa-circle-exclamation"></i>Falta guardarla: presiona Enter o «Guardar».</span> ' : '') +
+                      (conFechas ? '' : '<button type="button" class="seg-link seg-ck-con-fechas" data-ck-accion="con-fechas"><i class="far fa-calendar-plus"></i>Ponerle fechas</button><span aria-hidden="true"> · </span>') +
+                      '¿Ya tienes la lista? Pégala aquí y se agrega una subtarea por renglón.</div>' +
                   '</div>' +
                   (puedeRepartir ? '<button type="button" class="seg-ck-repartir" data-ck-accion="repartir"' +
                       tip('Repartir en el periodo', 'Les pone fechas a las ' + nSinFecha + ': divide el periodo del ' + C.fechaCorta(t.fecha_inicio) + ' al ' + C.fechaCorta(t.fecha_limite) + ' en tramos seguidos, uno por subtarea.', { ico: 'calendar-days' }) +
-                      '><i class="fas fa-wand-magic-sparkles"></i>Repartir ' + nSinFecha + ' en el periodo</button>' : '')
+                      '><i class="fas fa-wand-magic-sparkles"></i>Repartir ' + nSinFecha + ' en el periodo</button>' : '') +
+                  // Asistente: cuánto dura cada paso y el sistema pone las fechas, uno tras otro.
+                  (items.filter(i => !i.hecho).length && !cerrada
+                    ? '<button type="button" class="seg-ck-asistente" data-ck-accion="asistente"><span class="seg-ck-asis-ico"><i class="fas fa-calendar-week"></i></span>' +
+                        '<span><b>Asistente de fechas</b><small>Dime cuánto dura cada paso y yo les pongo inicio y fin, uno tras otro' + (t.fecha_limite ? ', dentro del plazo' : '') + '.</small></span>' +
+                        '<i class="fas fa-chevron-right"></i></button>'
+                    : '')
                 : (items.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin subtareas.</div>'));
+    }
+
+    /* La fecha límite la mueve quien valida o quien creó la tarea; las Diarias, cualquiera
+       (db/seguimiento_mejoras.sql: la base lo exige igual). */
+    const NO_LIMITE = 'Sólo el Director, quien valida o quien creó la tarea puede cambiar la fecha límite.';
+    /** Ya validada y no la puedo validar: sólo lectura (y comentarios). */
+    const validadaParaMi = t => Boolean(t && t.estatus === 'completada' && state.conValidacion && requiereValidar());
+    const puedeCambiarLimite = t => !state.conMejoras || !t || !t.id || !buscar(t.id) || puedeValidar() || C.claseDe(t) === 'diaria'
+        || String(t.creado_por_email || '').toLowerCase() === usuario().email;
+
+    /* ---------- Cada quien entrega su subtarea (db/seguimiento_entrega_subtareas.sql) ---------- */
+    const conEntregaSub = t => Boolean(state.conEntregaSub && state.dr && state.dr.modo === 'editar' && t && repartible(t));
+    const tieneCuenta = p => !state.conCuenta || state.conCuenta.has(normal(p));
+    /** Repartida y sin poder validar: la tarea no se entrega a mano, sino con la última subtarea. */
+    const seEntregaSola = t => Boolean(state.conEntregaSub && t && !puedeValidar() && C.estaAbierta(t)
+        && !['por_validar', 'completada'].includes(t.estatus) && C.repartoDe(t).length);
+    /** ¿Puedo palomear (o despalomear) esta subtarea? La de otro, sólo quien valida. */
+    function puedeMarcar(i, t) {
+        if (!state.conEntregaSub || puedeValidar()) return true;
+        const quienes = C.asignadosDe(i, t);
+        return !quienes.length || quienes.some(soyYo) || !quienes.some(tieneCuenta);
+    }
+    /** Lo que me toca en esta tarea: { total, faltan, otros } o null si no me toca nada. */
+    function miParte(t) {
+        if (!state.conEntregaSub || !t) return null;
+        const reparto = C.repartoDe(t);
+        const mio = reparto.filter(x => soyYo(x.persona));
+        if (!mio.length) return null;
+        return { total: mio.reduce((n, x) => n + x.total, 0), faltan: [...new Set(mio.flatMap(x => x.faltan))], otros: reparto.filter(x => !soyYo(x.persona) && x.faltan.length) };
+    }
+
+    /** Arriba de la tarea: cómo va lo mío; a quien valida, cómo va cada quien. */
+    function htmlMiParte(t) {
+        if (!state.conEntregaSub || !C.estaAbierta(t) || t.estatus === 'por_validar') return '';
+        const mp = miParte(t);
+        const quienes = x => x.map(o => nombreCorto(o.persona) + ' (' + o.faltan.length + ')').join(', ');
+        if (mp && !mp.faltan.length) {
+            return '<div class="seg-mi-parte is-ok"><i class="fas fa-circle-check" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+                '<b>Ya entregaste lo tuyo</b><small>' + (mp.otros.length ? 'Falta: ' + esc(quienes(mp.otros)) + '. Cuando terminen, la tarea se entrega sola para validar.' : 'Ya están todas.') + '</small></div></div>';
+        }
+        if (mp) {
+            return '<div class="seg-mi-parte"><i class="fas fa-hand-point-right" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+                '<b>Te ' + (mp.faltan.length === 1 ? 'toca 1 subtarea' : 'tocan ' + mp.faltan.length + ' subtareas') + (mp.total > mp.faltan.length ? ' (de ' + mp.total + ')' : '') + '</b>' +
+                '<small>' + esc(mp.faltan.map(i => i.texto).slice(0, 3).join(' · ') + (mp.faltan.length > 3 ? '…' : '')) + '. Palomea cada una al terminarla: se le avisa a quien valida.</small></div></div>';
+        }
+        const reparto = C.repartoDe(t);
+        if (!reparto.length || !puedeValidar()) return '';
+        const listos = reparto.filter(x => !x.faltan.length).map(x => nombreCorto(x.persona));
+        const faltan = reparto.filter(x => x.faltan.length);
+        return '<div class="seg-mi-parte is-info"><i class="fas fa-users" aria-hidden="true"></i><div class="seg-mi-parte-txt">' +
+            '<b>' + (faltan.length ? 'Falta: ' + esc(quienes(faltan)) : 'Todos entregaron lo suyo') + '</b>' +
+            (listos.length ? '<small>Ya entregaron: ' + esc(listos.join(', ')) + '</small>' : '') + '</div></div>';
+    }
+
+    /** Bajo la subtarea, si quien valida la regresó: qué falta. */
+    function htmlRegreso(i) {
+        const r = i && !i.hecho && i.regreso;
+        if (!r || typeof r !== 'object') return '';
+        return '<div class="seg-ck-regreso"><i class="fas fa-reply" aria-hidden="true"></i><span>' + esc((r.por ? r.por + ' la regresó' : 'La regresaron') + (r.nota ? ': ' + r.nota : '.')) + '</span></div>';
+    }
+
+    /* Al palomear una subtarea repartida: la mía, con nota y evidencia; la de
+       otro, sólo quien valida (y al quitarle la palomita, la regresa con su
+       comentario). Devuelve true si ya se encargó; false si sigue como siempre. */
+    function marcarSubtarea(t, cid, el) {
+        const item = t && (t.checklist || []).find(i => i.id === cid);
+        if (!item || !conEntregaSub(t)) return false;
+        const quienes = C.asignadosDe(item, t);
+        if (!quienes.length) return false;
+        const mia = quienes.some(soyYo);
+        el.checked = Boolean(item.hecho);   // lo decide el diálogo
+        if (!puedeMarcar(item, t)) { toast('«' + recortar(item.texto, 40) + '» le toca a ' + quienes.join(', ') + ': sólo esa persona (o quien valida) la entrega.', 'error'); return true; }
+        if (!item.hecho && mia) entregarSubtarea(t, item);
+        else if (!item.hecho) cambiarSubtarea(t, item, { hecho: true }, 'Marcaste «' + recortar(item.texto, 40) + '» como hecha.');
+        else if (mia) retirarSubtarea(t, item);
+        else regresarSubtarea(t, item, quienes);
+        return true;
+    }
+
+    async function cambiarSubtarea(t, item, cambio, aviso, extra) {
+        const actual = buscar(t.id);
+        if (!actual) return false;
+        const items = (actual.checklist || []).map(i => (i.id !== item.id ? i : Object.assign({}, i, cambio)));
+        estadoSubtareas('guardando');
+        const antes = actual.estatus;
+        const patch = { checklist: items };
+        // Si con ésta quedan todas, la base la entrega sola: va con su cadena de validación.
+        if (cambio.hecho && items.length && items.every(i => i.hecho) && !['por_validar', 'completada'].includes(actual.estatus)
+            && state.conCadena && !esAdmin() && C.claseDe(actual) !== 'diaria') {
+            const cad = await cadenaPara(actual);
+            if (cad) patch.cadena = cad;
+        }
+        const ok = await actualizar(t.id, patch, { bitacora: false, sinPintar: true });
+        estadoSubtareas(ok ? 'ok' : 'error');
+        if (!ok) { repintarChecklist(); return false; }
+        if (extra) bitacora(t.id, extra.accion, extra.detalle);
+        if (window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+        const ahora = buscar(t.id).estatus;
+        toast(ahora === 'por_validar' && antes !== 'por_validar' ? 'Con ésa quedaron todas: la tarea pasó a «Por validar» y ya se le avisó a quien valida.'
+            : antes === 'por_validar' && ahora !== 'por_validar' ? aviso + ' La tarea volvió a «En proceso».' : aviso, 'ok');
+        pintarDrawerSi(t.id, true);
+        return true;
+    }
+
+    async function entregarSubtarea(t, item) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'box-archive', iconoAceptar: 'paper-plane',
+            titulo: 'Entregar tu subtarea',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>». Se le avisa a quien valida. Si tienes la evidencia, adjúntala.',
+            tarjeta: '<label class="seg-cf-archivos"><input type="file" id="seg-cf-arch" accept="' + ACEPTA + '" multiple>' +
+                '<span class="seg-btn seg-btn-sm"><i class="fas fa-paperclip"></i>Adjuntar evidencia</span><small>Opcional · PDF, Word, Excel o imagen</small></label>',
+            campo: { placeholder: '¿Qué se hizo? (opcional)', etiqueta: 'Nota de la entrega' },
+            aceptar: 'Entregar', cancelar: 'Cancelar',
+        });
+        if (ok !== 'si') return;
+        const nota = String(ultimoCampo || '').trim().slice(0, 1000);
+        const files = ultimosArchivos;
+        let nuevos = [];
+        if (files.length) {
+            const validos = await filtrarArchivos(files, { existentes: (item.archivos || []).map(a => ({ nombre: a.nombre, tam: a.tam })), max: C.LIMITES.archivosPorSubtarea, donde: 'La subtarea' });
+            nuevos = validos.length ? await subirArchivos(t, validos) : [];
+        }
+        const actual = ((buscar(t.id) || t).checklist || []).find(i => i.id === item.id) || item;
+        const obs = [String(actual.obs || '').trim(), nota].filter(Boolean).join('\n');
+        const cambio = Object.assign({ hecho: true }, obs ? { obs } : {}, nuevos.length ? { archivos: (actual.archivos || []).concat(nuevos) } : {});
+        const hecho = await cambiarSubtarea(t, item, cambio, 'Entregaste «' + recortar(item.texto, 40) + '». Ya se le avisó a quien valida.', { accion: 'subentrega', detalle: { subtarea: item.texto, nota } });
+        if (!hecho && nuevos.length) sb().then(c => c.storage.from(BUCKET).remove(nuevos.map(n => n.path))).catch(() => {});
+    }
+
+    async function retirarSubtarea(t, item) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'rotate-left', iconoAceptar: 'rotate-left', titulo: '¿Retirar tu entrega?',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>» vuelve a quedar pendiente.' + (t.estatus === 'por_validar' ? ' La tarea deja de estar «Por validar».' : ''),
+            aceptar: 'Retirar entrega', cancelar: 'Dejarla entregada',
+        });
+        if (ok !== 'si') return;
+        cambiarSubtarea(t, item, { hecho: false }, 'Retiraste la entrega de «' + recortar(item.texto, 40) + '».', { accion: 'subretiro', detalle: { subtarea: item.texto } });
+    }
+
+    async function regresarSubtarea(t, item, quienes) {
+        const ok = await confirmar({
+            tono: 'aviso', icono: 'reply', iconoAceptar: 'reply', titulo: 'Regresar la subtarea',
+            texto: '«<b>' + esc(recortar(item.texto, 90)) + '</b>» vuelve a <b>' + esc(quienes.join(', ')) + '</b>, con tu comentario. A los demás no les afecta.' +
+                (t.estatus === 'por_validar' ? ' La tarea vuelve a «En proceso».' : ''),
+            campo: { placeholder: '¿Qué falta o qué hay que corregir? (opcional)', etiqueta: 'Comentario para ' + quienes.join(', ') },
+            aceptar: 'Regresar', cancelar: 'Cancelar',
+        });
+        if (ok !== 'si') return;
+        const nota = String(ultimoCampo || '').trim().slice(0, 1000);
+        const hecho = await cambiarSubtarea(t, item, { hecho: false, regreso: nota ? { nota } : {} },
+            'Se le regresó «' + recortar(item.texto, 40) + '» a ' + quienes.join(', ') + '.', { accion: 'subregreso', detalle: { subtarea: item.texto, a: quienes.join(', '), nota } });
+        if (hecho && nota) comentarEn(t, '↩ «' + item.texto + '» regresada a ' + quienes.join(', ') + ': ' + nota);
+    }
+
+    /** A quién le toca la subtarea, en su renglón (y «Asignar» si todavía no es de nadie). */
+    function htmlQuien(i, t, asignable) {
+        const lista = C.asignadosDe(i, t);
+        if (!lista.length && !asignable) return '';
+        // Ya entregada: quién y cuándo.
+        if (i.hecho && lista.length && i.entregado_por) {
+            const cuando = i.entregado_en ? C.fechaCorta(C.aISO(new Date(i.entregado_en))).replace(/ \d{2}$/, '') : '';
+            return '<span class="seg-ck-quien is-entregada"' + tip('Entregada por ' + i.entregado_por, (cuando ? 'El ' + fechaDe(i.entregado_en) + '. ' : '') + 'Le tocaba a ' + lista.join(', ') + '.', { ico: 'circle-check' }) + '>' +
+                '<i class="fas fa-circle-check"></i><span class="seg-ck-q-nom">' + esc((soyYo(i.entregado_por) ? 'La entregaste' : 'Entregó ' + nombreCorto(i.entregado_por)) + (cuando ? ' · ' + cuando : '')) + '</span></span>';
+        }
+        const txt = !lista.length ? 'Asignar' : lista.some(soyYo) ? 'Te toca a ti' + (lista.length > 1 ? ' y ' + (lista.length - 1) + ' más' : '')
+            : lista.length === 1 ? lista[0] : plural(lista.length, 'persona', 'personas');
+        const dentro = (lista.length ? '<span class="seg-avatares">' + lista.slice(0, 3).map(p => avatar(p)).join('') + '</span>' : '<i class="fas fa-user-plus"></i>') +
+            '<span class="seg-ck-q-nom">' + esc(txt) + '</span>';
+        const globo = tip(lista.length ? 'Le toca a ' + lista.join(', ') : 'Asignar la subtarea', asignable ? 'Clic para cambiar a quién le toca.' : '', { ico: 'user' });
+        return asignable
+            ? '<button type="button" class="seg-ck-quien' + (lista.length ? '' : ' is-vacio') + '" data-ck-accion="asignar"' + globo + ' aria-label="' + esc(lista.length ? 'Le toca a ' + lista.join(', ') + '. Cambiar' : 'Asignar la subtarea') + '">' + dentro + '</button>'
+            : '<span class="seg-ck-quien"' + globo + '>' + dentro + '</span>';
+    }
+
+    /** Desde la subtarea: a quién le toca (se marcan y desmarcan). */
+    function menuQuien(anchor, cid) {
+        const t = tareaDelPanel();
+        const item = t && (t.checklist || []).find(i => i.id === cid);
+        if (!item || !puedeRepartirSubs(t)) return;
+        const lista = C.asignadosDe(item, t);
+        abrirMenu(anchor, {
+            titulo: '¿A quién le toca?', ancho: 250,
+            items: C.personasDe(t).map(p => ({ valor: p, texto: p, avatar: p, sel: lista.includes(p), sub: soyYo(p) ? 'Tú' : '' })),
+            alElegir: p => asignarA(cid, p, !lista.includes(p)),
+        });
+    }
+    /** Desde la persona: cuáles le tocan. */
+    function menuDePersona(anchor, persona) {
+        const t = tareaDelPanel();
+        if (!t || !puedeRepartirSubs(t)) return;
+        abrirMenu(anchor, {
+            titulo: 'Le toca a ' + persona, ancho: 280,
+            items: (t.checklist || []).map((i, k) => ({ valor: i.id, texto: (k + 1) + '. ' + i.texto, sel: C.asignadosDe(i, t).includes(persona), sub: i.hecho ? 'Ya está hecha' : '' })),
+            alElegir: (cid, it) => asignarA(cid, persona, !it.sel),
+        });
+    }
+
+    /* Pone (o quita) a una persona en una subtarea. Se ve al momento, pero se
+       guarda a los 2.5 s de la última: así, repartir varias seguidas es un solo
+       aviso por persona, y «Deshacer» alcanza a detenerlo. */
+    const ESPERA_REPARTO = 2500;
+    function asignarA(cid, persona, poner) {
+        const dr = state.dr;
+        const t = tareaDelPanel();
+        const item = t && (t.checklist || []).find(i => i.id === cid);
+        if (!dr || !item || !puedeRepartirSubs(t)) return;
+        if (C.asignadosDe(item, t).some(n => C.normalizar(n) === C.normalizar(persona)) === Boolean(poner)) {
+            if (poner) toast('«' + recortar(item.texto, 40) + '» ya le toca a ' + persona + '.', 'info');
+            return;
+        }
+        t.checklist = C.asignarSubtarea(t, cid, persona, poner);
+        if (dr.modo !== 'crear') {
+            const id = dr.id;
+            const pend = state.drTimers.reparto || (state.drTimers.reparto = { cambios: new Map(), log: new Map() });
+            clearTimeout(pend.timer);
+            pend.cambios.set(cid, t.checklist.find(i => i.id === cid).resp || []);
+            pend.log.set(cid + '|' + persona, poner ? persona + ' → «' + item.texto + '»' : '');
+            pend.fn = () => {
+                delete state.drTimers.reparto;
+                const tt = buscar(id);
+                if (!tt) return;
+                // Sobre lo que haya ahora: mientras tanto pudo llegar un cambio de alguien más.
+                const items = (tt.checklist || []).map(i => {
+                    if (!i || !pend.cambios.has(i.id)) return i;
+                    const n = Object.assign({}, i, { resp: pend.cambios.get(i.id) });
+                    if (!n.resp.length) delete n.resp;
+                    return n;
+                });
+                tt.checklist = items;
+                const marca = e => { if (state.dr && state.dr.id === id) estadoSubtareas(e); };
+                marca('guardando');
+                actualizar(id, { checklist: items }, { bitacora: false, sinPintar: true }).then(ok => {
+                    marca(ok ? 'ok' : 'error');
+                    if (!ok) return;
+                    const hechos = [...pend.log.values()].filter(Boolean);
+                    if (hechos.length) bitacora(id, 'reparto', { lista: hechos.slice(0, 20) });
+                    if (window.AifaPush && typeof window.AifaPush.despachar === 'function') window.AifaPush.despachar().catch(() => {});
+                });
+            };
+            // Si ya se está arrastrando a alguien más, se espera a que lo suelte.
+            let vueltas = 0;
+            const alTerminar = () => {
+                if (state.arrastra && vueltas++ < 12) pend.timer = setTimeout(alTerminar, 800);
+                else pend.fn();
+            };
+            pend.timer = setTimeout(alTerminar, ESPERA_REPARTO);
+        }
+        repintarChecklist();
+        const fila = document.querySelector('#seg-ck .seg-ck-lista [data-ck="' + cssEsc(cid) + '"]');
+        if (fila && poner) { fila.classList.add('is-nueva'); setTimeout(() => fila.classList.remove('is-nueva'), 1800); }
+        const que = '«' + recortar(item.texto, 40) + '»';
+        const idT = dr.id;
+        // Si ya se cerró la tarea, «Deshacer» la corrige directo en la base.
+        const deshacer = () => {
+            if (state.dr && state.dr.id === idT) { asignarA(cid, persona, !poner); return; }
+            const tt = idT && buscar(idT);
+            if (tt) actualizar(idT, { checklist: C.asignarSubtarea(tt, cid, persona, !poner) }, { bitacora: false, silencioso: true });
+        };
+        toast(!poner ? que + ' ya no le toca a ' + persona + '.'
+            : soyYo(persona) ? 'Te toca ' + que + '.'
+            : 'A ' + persona + ' le toca ' + que + '.' + (item.hecho ? '' : dr.modo === 'crear' ? ' Se le avisa al crear la tarea.' : ' Se le avisa en un momento.'),
+        'ok', { texto: 'Deshacer', fn: deshacer });
     }
 
     /* Observaciones y archivos de una subtarea: cómo se hizo, con su respaldo
@@ -2766,6 +4901,16 @@
     }
 
     /** Guarda la observación de una subtarea sin volver a pintar el panel (se está escribiendo). */
+    function guardarTextoSubtarea(cid, valor) {
+        const t = tareaDelPanel();
+        if (!state.dr || !t) return;
+        const texto = String(valor || '').trim().slice(0, C.LIMITES.titulo);
+        const actual = (t.checklist || []).find(i => i.id === cid);
+        // Vacío no se guarda: se queda el nombre que tenía.
+        if (!actual || !texto || actual.texto === texto) return;
+        guardarChecklist((t.checklist || []).map(i => (i.id !== cid ? i : Object.assign({}, i, { texto }))), false, { sinRepintar: true });
+    }
+
     function guardarObsSubtarea(cid, valor) {
         const dr = state.dr;
         const t = tareaDelPanel();
@@ -2776,7 +4921,10 @@
         const items = (t.checklist || []).map(i => i.id !== cid ? i : Object.assign({}, i, { obs }));
         if (dr.modo === 'crear') { dr.t.checklist = items; return; }
         t.checklist = items;
-        actualizar(dr.id, { checklist: items }, { bitacora: false, sinPintar: true });
+        estadoSubtareas('guardando');
+        const id = dr.id;
+        actualizar(id, { checklist: items }, { bitacora: false, sinPintar: true })
+            .then(ok => { if (state.dr && state.dr.id === id) estadoSubtareas(ok ? 'ok' : 'error'); });
     }
 
     async function subirArchivosSubtarea(cid, files) {
@@ -2846,29 +4994,64 @@
     }
 
     /** Agrega la subtarea del renglón «Nueva subtarea» con sus fechas. */
-    function agregarSubtarea() {
+    function agregarSubtarea(opts) {
+        const o = opts || {};
+        const dr = state.dr;
+        if (!dr) return false;
         const input = $('seg-ck-nuevo');
-        const texto = input ? input.value.trim().slice(0, C.LIMITES.titulo) : '';
-        if (!texto) { if (input) input.focus(); return; }
+        const bor = dr.ckBorrador || {};
+        const texto = String(input ? input.value : bor.texto || '').trim().slice(0, C.LIMITES.titulo);
+        if (!texto) { if (input && !o.silencioso) input.focus(); return false; }
         if ((tareaDelPanel().checklist || []).length >= C.LIMITES.subtareas) {
             toast('Una tarea admite hasta ' + C.LIMITES.subtareas + ' subtareas. Si hay más pasos, divídela en otra tarea.', 'error');
-            return;
+            return false;
         }
-        const ini = ($('seg-ck-nueva-ini') || {}).value || '';
-        const fin = ($('seg-ck-nueva-fin') || {}).value || '';
+        // Las fechas sólo si se pidieron («Ponerle fechas»); si no, se reparten después.
+        const leer = (id, v) => { const el = $(id); return el ? el.value : (v || ''); };
+        const ini = dr.ckFechas ? leer('seg-ck-nueva-ini', bor.ini) : '';
+        const fin = dr.ckFechas ? leer('seg-ck-nueva-fin', bor.fin) : '';
         let item = { id: C.idCorto(), texto, hecho: false };
         if (ini || fin) {
             item = C.ajustarFechasSubtarea(item, 'inicio', ini || fin);
             item = C.ajustarFechasSubtarea(item, 'fin', fin || ini);
         }
+        dr.ckBorrador = {};
+        if (input) input.value = '';
         const t = tareaDelPanel();
-        guardarChecklist((t.checklist || []).concat(item), true);
+        guardarChecklist((t.checklist || []).concat(item), !o.silencioso);
+        if (o.silencioso) return true;
         // Se queda donde estaba: la nueva aparece justo arriba del renglón para
         // agregar, se ilumina un momento y el cursor sigue listo para la siguiente.
         const nueva = document.querySelector('#seg-ck [data-ck="' + cssEsc(item.id) + '"]');
         if (nueva) { nueva.classList.add('is-nueva'); setTimeout(() => nueva.classList.remove('is-nueva'), 1800); }
         const caja = document.querySelector('#seg-ck .seg-ck-new');
         if (caja && typeof caja.scrollIntoView === 'function') caja.scrollIntoView({ block: 'nearest' });
+        return true;
+    }
+
+    /** Una lista pegada: cada renglón es una subtarea (sin fechas; se reparten después). */
+    function agregarVariasSubtareas(lineas) {
+        const t = tareaDelPanel();
+        if (!t || !lineas.length) return;
+        const actuales = t.checklist || [];
+        const cupo = Math.max(0, C.LIMITES.subtareas - actuales.length);
+        const nuevas = lineas.slice(0, cupo).map(texto => ({ id: C.idCorto(), texto, hecho: false }));
+        if (!nuevas.length) { toast('Una tarea admite hasta ' + C.LIMITES.subtareas + ' subtareas.', 'error'); return; }
+        guardarChecklist(actuales.concat(nuevas), true);
+        toast('Se agregaron ' + plural(nuevas.length, 'subtarea', 'subtareas') + '.' +
+            (nuevas.length < lineas.length ? ' Las demás no caben: el máximo es ' + C.LIMITES.subtareas + '.' : ''), nuevas.length < lineas.length ? 'error' : 'ok');
+    }
+
+    /** Antes de cerrar o crear: lo escrito en «Nueva subtarea» se guarda, no se pierde. */
+    function guardarBorradorSubtarea() {
+        const dr = state.dr;
+        const input = $('seg-ck-nuevo');
+        if (dr && input) dr.ckBorrador = Object.assign({}, dr.ckBorrador, { texto: input.value });
+        const texto = dr && dr.ckBorrador && String(dr.ckBorrador.texto || '').trim();
+        if (!texto || !puedeEditar()) return false;
+        const ok = agregarSubtarea({ silencioso: true });
+        if (ok) toast('Se guardó la subtarea «' + recortar(texto, 50) + '», que estaba escrita.', 'ok');
+        return ok;
     }
 
     const htmlZonaArchivos = (txt) => '<div class="seg-drop" data-dr="subir" id="seg-drop" role="button" tabindex="0">' +
@@ -2969,7 +5152,7 @@
         const evid = t.evidencias || [];
         return (evid.length ? '<div class="seg-evid-list">' + evid.map((ev, i) =>
             '<div class="seg-evid" data-ev="' + i + '"' + tip(ev.nombre, abreEnPestana(ev.tipo) ? 'Clic para abrirla en otra pestaña.' : 'Clic para descargarla.', { ico: C.datosArchivo(ev.tipo).icono }) + '>' + iconoArch(ev.tipo) +
-            '<div><b>' + esc(ev.nombre) + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small></div>' +
+            '<div><b>' + esc(ev.nombre) + (ev.entrega ? ' <span class="seg-tag is-label seg-evid-entrega">De la entrega</span>' : '') + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small></div>' +
             (ed ? '<button type="button" class="seg-icon-btn" data-ev-borrar="' + i + '"' + tip('Quitar evidencia', 'Se borra el archivo de la tarea.') + ' aria-label="Quitar evidencia"><i class="fas fa-trash"></i></button>' : '') + '</div>').join('') + '</div>' : '') +
             (ed ? htmlZonaArchivos('Arrastra aquí o haz clic · PDF, Word, Excel o imagen hasta 25 MB')
                 : (evid.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin evidencias.</div>'));
@@ -3004,7 +5187,7 @@
 
     function iconoActividad(a) {
         return { creo: 'plus', cambio: 'pen', whatsapp: 'paper-plane', evidencia: 'paperclip', evidencia_borrada: 'trash', recurrencia: 'repeat',
-            entrego: 'share-from-square', valido: 'stamp', regreso: 'reply', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
+            entrego: 'share-from-square', valido: 'stamp', valido_paso: 'stamp', regreso: 'reply', incompleta: 'circle-exclamation', reparto: 'user-check', subentrega: 'share-from-square', subregreso: 'reply', subretiro: 'rotate-left', archivo_subtarea: 'paperclip', archivo_subtarea_borrado: 'trash' }[a] || 'circle';
     }
     function textoActividad(a) {
         const d = a.detalle || {};
@@ -3016,7 +5199,13 @@
             case 'evidencia_borrada': return 'quitó la evidencia ' + esc(d.nombre || '');
             case 'entrego': return 'entregó la tarea para que el Director la valide';
             case 'valido': return 'validó la tarea: queda como <b>terminada</b>';
+            case 'valido_paso': return 'validó su nivel' + (d.nivel ? ' (' + esc(d.nivel) + ')' : '') + (d.sigue ? '; ahora la revisa <b>' + esc(d.sigue) + '</b>' : '');
             case 'regreso': return 'la regresó para corrección' + (d.motivo ? ': «' + esc(d.motivo) + '»' : '');
+            case 'reparto': return 'repartió subtareas: ' + esc((d.lista || []).join('; '));
+            case 'subentrega': return 'entregó su subtarea «' + esc(d.subtarea || '') + '»' + (d.nota ? ': «' + esc(d.nota) + '»' : '');
+            case 'subretiro': return 'retiró la entrega de «' + esc(d.subtarea || '') + '»';
+            case 'subregreso': return 'le regresó a ' + esc(d.a || 'su responsable') + ' la subtarea «' + esc(d.subtarea || '') + '»' + (d.nota ? ': «' + esc(d.nota) + '»' : '');
+            case 'incompleta': return 'la marcó como <b>incompleta</b>' + (d.motivo ? ': «' + esc(d.motivo) + '»' : '');
             case 'archivo_subtarea': return 'adjuntó ' + esc((d.nombres || []).join(', ')) + ' a la subtarea «' + esc(d.subtarea || '') + '»';
             case 'archivo_subtarea_borrado': return 'quitó ' + esc(d.nombre || 'un archivo') + ' de la subtarea «' + esc(d.subtarea || '') + '»';
             case 'recurrencia': return 'completó y programó la siguiente para el ' + esc(C.fechaLarga(d.fecha)) + (d.folio ? ' (' + esc(d.folio) + ')' : '');
@@ -3135,6 +5324,155 @@
     }
 
     /** Cambio de una propiedad desde un menú del panel. */
+    /* ---------- Asistente de fechas de las subtareas ----------
+       Se dice cuánto dura cada paso (o se reparte parejo en el plazo) y el sistema
+       pone inicio y fin, uno tras otro, con o sin fines de semana. Se ve en una
+       línea de tiempo antes de aplicarlo y avisa si se pasa del plazo. */
+    function abrirAsistenteFechas() {
+        const t = tareaDelPanel();
+        const m = $('seg-modal');
+        if (!t || !m) return;
+        const todos = (t.checklist || []).filter(i => i && !i.hecho);
+        if (!todos.length) { toast('Primero agrega las subtareas (los pasos).', 'info'); return; }
+        const hayConFecha = todos.some(i => i.fecha);
+        const h = hoy();
+        const inicio = t.fecha_inicio || (t.fecha_limite && t.fecha_limite < h ? t.fecha_limite : h);
+        const a = state.asis = { id: t.id || null, inicio, habiles: true, todas: !hayConFecha, durs: {} };
+        repartirParejoAsistente();
+        // Las que ya tienen fecha conservan lo que duran.
+        todos.forEach(i => { if (i.fecha) a.durs[i.id] = C.diasSubtarea(i) || 1; });
+        m.hidden = false;
+        pintarAsistente();
+    }
+    function pasosAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        return (t && t.checklist || []).filter(i => i && !i.hecho && (a.todas || !i.fecha));
+    }
+    function repartirParejoAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        const pasos = pasosAsistente();
+        const total = t.fecha_limite && t.fecha_limite >= a.inicio ? C.diasDisponibles(a.inicio, t.fecha_limite, a.habiles) : pasos.length * 2;
+        C.duracionesParejas(pasos.length, total).forEach((d, k) => { a.durs[pasos[k].id] = d; });
+    }
+    function planAsistente() {
+        const t = tareaDelPanel();
+        const a = state.asis;
+        const pasos = pasosAsistente();
+        const r = C.planearSubtareas(t.checklist || [], { inicio: a.inicio, habiles: a.habiles, cuales: pasos.map(i => i.id), duraciones: pasos.map(i => a.durs[i.id] || 1) });
+        return { t, pasos, items: r.items, fin: r.fin, porId: new Map(r.items.map(i => [i.id, i])) };
+    }
+    function pintarAsistente() {
+        const m = $('seg-modal');
+        const a = state.asis;
+        if (!m || !a) return;
+        const { t, pasos, porId, fin } = planAsistente();
+        const lim = t.fecha_limite || null;
+        const sobra = lim && fin ? C.diasEntre(fin, lim) : null;
+        const disp = lim && lim >= a.inicio ? C.diasDisponibles(a.inicio, lim, a.habiles) : 0;
+        const usados = pasos.reduce((s, i) => s + (a.durs[i.id] || 1), 0);
+        // Línea de tiempo: del inicio al fin del plan o al plazo, lo que llegue más lejos.
+        const hasta = lim && lim > (fin || a.inicio) ? lim : (fin || a.inicio);
+        const dias = C.diasEntre(a.inicio, hasta) + 1;
+        const pct = iso => (C.diasEntre(a.inicio, iso) / dias * 100).toFixed(2) + '%';
+        const ancho = (x, y) => ((C.diasEntre(x, y) + 1) / dias * 100).toFixed(2) + '%';
+        const colores = ['#0d2152', '#3b6e8f', '#0f766e', '#b7791f', '#1565c0', '#7a4f0e'];
+        const regla = dias <= 45 ? '<div class="seg-asis-dias" style="grid-template-columns:repeat(' + dias + ',1fr)">' +
+            Array.from({ length: dias }, (_, k) => { const iso = C.sumarDias(a.inicio, k); return '<span class="' + (C.esFinde(iso) ? 'is-finde' : '') + (iso === lim ? ' is-lim' : '') + '">' + C.deISO(iso).getDate() + '</span>'; }).join('') + '</div>' : '';
+        const fecha = iso => C.fechaCorta(iso).replace(/ \d{4}$/, '');
+        const filas = pasos.map((i, k) => {
+            const p = porId.get(i.id) || {};
+            const ini = p.fecha_inicio || p.fecha;
+            const d = a.durs[i.id] || 1;
+            const fuera = lim && p.fecha > lim;
+            return '<div class="seg-asis-fila' + (fuera ? ' is-fuera' : '') + '" style="--c:' + colores[k % colores.length] + '">' +
+                '<span class="seg-asis-n">' + (k + 1) + '</span>' +
+                '<span class="seg-asis-nom" title="' + esc(i.texto) + '">' + esc(i.texto) + '</span>' +
+                '<span class="seg-asis-dur" role="group" aria-label="Duración de ' + esc(i.texto) + '">' +
+                  '<button type="button" data-asis="menos" data-id="' + esc(i.id) + '" aria-label="Un día menos"' + (d <= 1 ? ' disabled' : '') + '>−</button>' +
+                  '<input type="number" min="1" max="365" value="' + d + '" data-asis-dur="' + esc(i.id) + '" aria-label="Días">' +
+                  '<button type="button" data-asis="mas" data-id="' + esc(i.id) + '" aria-label="Un día más">+</button>' +
+                  '<small>' + (d === 1 ? 'día' : 'días') + (a.habiles ? ' háb.' : '') + '</small></span>' +
+                '<span class="seg-asis-rango">' + esc(fecha(ini)) + (ini !== p.fecha ? ' → ' + esc(fecha(p.fecha)) : '') + (fuera ? ' <i class="fas fa-triangle-exclamation" title="Se pasa del plazo"></i>' : '') + '</span>' +
+                '<span class="seg-asis-pista"><i style="left:' + pct(ini) + ';width:' + ancho(ini, p.fecha) + '"></i></span>' +
+                '</div>';
+        }).join('');
+        const estado = !lim ? '<span class="is-info"><i class="fas fa-circle-info"></i>La tarea no tiene fecha límite: se le pondrá el ' + esc(C.fechaLarga(fin)) + ', cuando termina el último paso.</span>'
+            : sobra >= 0 ? '<span class="is-ok"><i class="fas fa-circle-check"></i>Termina el ' + esc(C.fechaLarga(fin)) + (sobra ? ' · ' + plural(sobra, 'día', 'días') + ' antes del plazo' : ' · justo en el plazo') + '.</span>'
+            : '<span class="is-mal"><i class="fas fa-triangle-exclamation"></i>Se pasa ' + plural(-sobra, 'día', 'días') + ' del plazo (' + esc(C.fechaLarga(lim)) + ').</span>' +
+              '<button type="button" class="seg-btn seg-btn-sm" data-asis="parejo"><i class="fas fa-compress"></i>Que quepa en el plazo</button>';
+        m.innerHTML = '<div class="seg-modal-box seg-asis" id="seg-asis" role="dialog" aria-modal="true" aria-labelledby="seg-asis-t">' +
+            '<div class="seg-modal-head"><span class="seg-asis-ico"><i class="fas fa-calendar-week"></i></span><h3 id="seg-asis-t">Asistente de fechas<small>Cuánto dura cada paso; yo pongo inicio y fin, uno tras otro.</small></h3>' +
+              '<button type="button" class="seg-icon-btn" data-asis="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+            '<div class="seg-modal-body">' +
+              '<div class="seg-asis-ctl">' +
+                '<label class="seg-asis-campo"><span>Empieza el</span><input type="date" data-asis-inicio value="' + esc(a.inicio) + '"' + (lim ? ' max="' + esc(lim) + '"' : '') + '></label>' +
+                '<label class="seg-asis-sw"><input type="checkbox" data-asis-habiles' + (a.habiles ? ' checked' : '') + '><span></span>Sólo días hábiles<small>lunes a viernes</small></label>' +
+                (lim ? '<div class="seg-asis-plazo"><i class="fas fa-flag-checkered"></i><span>Plazo: <b>' + esc(fecha(lim)) + '</b><small>' + plural(disp, a.habiles ? 'día hábil' : 'día', a.habiles ? 'días hábiles' : 'días') + ' · usas ' + usados + '</small></span>' +
+                    '<button type="button" class="seg-btn seg-btn-sm" data-asis="parejo"' + tip('Repartir parejo', 'Divide el plazo entre los pasos, lo más parejo posible.', { ico: 'scale-balanced' }) + '><i class="fas fa-scale-balanced"></i>Repartir parejo</button></div>' : '') +
+              '</div>' +
+              (state.asis && (t.checklist || []).some(i => i && !i.hecho && i.fecha) ? '<label class="seg-asis-todas"><input type="checkbox" data-asis-todas' + (a.todas ? ' checked' : '') + '> Cambiar también las que ya tienen fecha</label>' : '') +
+              '<div class="seg-asis-tl">' + regla +
+                '<div class="seg-asis-lista">' + (filas || '<p class="seg-vacio-mini">Todas tus subtareas ya tienen fecha.</p>') + '</div></div>' +
+              '<div class="seg-asis-estado">' + (pasos.length ? estado : '') + '</div>' +
+            '</div>' +
+            '<div class="seg-dup-foot"><button type="button" class="seg-btn" data-asis="cerrar">Cancelar</button>' +
+              '<button type="button" class="seg-btn seg-btn-primary" data-asis="aplicar"' + (pasos.length ? '' : ' disabled') + '><i class="fas fa-calendar-check"></i>Poner fechas</button></div>' +
+            '</div>';
+        const box = m.querySelector('#seg-asis');
+        box.addEventListener('click', clicAsistente);
+        box.addEventListener('change', cambioAsistente);
+    }
+    function cerrarAsistente() {
+        state.asis = null;
+        const m = $('seg-modal');
+        if (m) { m.hidden = true; m.innerHTML = ''; }
+    }
+    function clicAsistente(e) {
+        const b = e.target.closest('[data-asis]');
+        const a = state.asis;
+        if (!b || !a) return;
+        const acc = b.dataset.asis;
+        if (acc === 'cerrar') { cerrarAsistente(); return; }
+        if (acc === 'menos' || acc === 'mas') {
+            a.durs[b.dataset.id] = Math.max(1, Math.min(365, (a.durs[b.dataset.id] || 1) + (acc === 'mas' ? 1 : -1)));
+            pintarAsistente();
+            return;
+        }
+        if (acc === 'parejo') { repartirParejoAsistente(); pintarAsistente(); return; }
+        if (acc === 'aplicar') aplicarAsistente();
+    }
+    function cambioAsistente(e) {
+        const a = state.asis;
+        if (!a) return;
+        const el = e.target;
+        if (el.matches('[data-asis-dur]')) a.durs[el.dataset.asisDur] = Math.max(1, Math.min(365, Math.round(+el.value || 1)));
+        else if (el.matches('[data-asis-inicio]') && el.value) a.inicio = el.value;
+        else if (el.matches('[data-asis-habiles]')) a.habiles = el.checked;
+        else if (el.matches('[data-asis-todas]')) a.todas = el.checked;
+        else return;
+        pintarAsistente();
+    }
+    function aplicarAsistente() {
+        const a = state.asis;
+        const { t, items, fin, pasos } = planAsistente();
+        if (!pasos.length || !fin) { cerrarAsistente(); return; }
+        cerrarAsistente();
+        const dr = state.dr;
+        // La tarea toma su inicio y, si no tenía, su fecha límite.
+        const patch = {};
+        const primero = items.filter(i => pasos.some(p => p.id === i.id)).map(i => i.fecha_inicio || i.fecha).sort()[0];
+        if (!t.fecha_inicio || (primero && primero < t.fecha_inicio)) patch.fecha_inicio = primero || a.inicio;
+        if (!t.fecha_limite) patch.fecha_limite = fin;
+        if (dr && dr.modo === 'crear') { Object.assign(dr.t, patch); dr.t.checklist = items; pintarDrawer(); }
+        else {
+            guardarChecklist(items);
+            if (Object.keys(patch).length && t.id) actualizar(t.id, patch, { bitacora: true });
+        }
+        toast('Listo: ' + plural(pasos.length, 'paso', 'pasos') + ' con fechas, del ' + C.fechaCorta(primero || a.inicio) + ' al ' + C.fechaCorta(fin) + '.', 'ok');
+    }
+
     function cambiarDesdePanel(patch) {
         const dr = state.dr;
         if (!dr) return;
@@ -3152,6 +5490,9 @@
         if (!dr || dr.modo !== 'crear') return;
         const ti = $('seg-dr-titulo');
         if (ti) dr.t.titulo = ti.value;
+        // Lo escrito en las subtareas (y la que quedó sin guardar) va con la tarea.
+        flushTextos();
+        guardarBorradorSubtarea();
         document.querySelectorAll('#seg-drawer [data-campo]').forEach(i => {
             if (i.dataset.campo !== 'titulo') dr.t[i.dataset.campo] = valorCampo(i.dataset.campo, i.value);
         });
@@ -3188,34 +5529,165 @@
         destellar(nueva.id);
         if (pendientes.length) await subirEvidencias(pendientes);
         if (o.otra) {
-            toast('Tarea ' + C.folio(nueva.folio) + ' creada. Captura la siguiente.', 'ok', { texto: 'Abrirla', fn: () => abrirTarea(nueva.id) });
+            toast('Tarea ' + C.folio(nueva) + ' creada. Captura la siguiente.', 'ok', { texto: 'Abrirla', fn: () => abrirTarea(nueva.id) });
             state.dr = null;
             nuevaTarea(sigue);
             return;
         }
-        toast('Tarea ' + C.folio(nueva.folio) + ' creada.', 'ok');
+        toast('Tarea ' + C.folio(nueva) + ' creada.', 'ok');
     }
 
     /* ---------- Subtareas ---------- */
-    function guardarChecklist(items, enfocarNuevo) {
+    function guardarChecklist(items, enfocarNuevo, opts) {
+        const o = opts || {};
         const dr = state.dr;
         if (!dr) return;
         if (dr.modo === 'crear') dr.t.checklist = items;
         else {
             const t = buscar(dr.id);
             if (t) t.checklist = items;
-            actualizar(dr.id, { checklist: items }, { bitacora: false, sinPintar: true });
+            estadoSubtareas('guardando');
+            const id = dr.id;
+            actualizar(id, { checklist: items }, { bitacora: false, sinPintar: true })
+                .then(ok => { if (state.dr && state.dr.id === id) estadoSubtareas(ok ? 'ok' : 'error'); });
         }
-        repintarChecklist(enfocarNuevo);
+        // Al escribir en una subtarea no se repinta: el cursor sigue donde estaba.
+        if (o.sinRepintar) pintarCabeceraSubtareas();
+        else repintarChecklist(enfocarNuevo);
+    }
+
+    /** Qué campo de las subtareas tiene el cursor (para devolverlo tras repintar). */
+    function campoEnfocado(cont) {
+        let el = document.activeElement;
+        if (!el || !cont.contains(el)) return null;
+        // El campo de fecha visible es un texto junto al <input type="date"> real.
+        if (el.classList.contains('fecha-ddmm-texto') && el.parentElement) el = el.parentElement.querySelector('input[type="date"]') || el;
+        const fila = el.closest('[data-ck]');
+        return {
+            id: el.id || '', ck: fila ? fila.dataset.ck : '', acc: el.dataset ? el.dataset.ckAccion || '' : '',
+            fecha: el.type === 'date', pos: typeof el.selectionStart === 'number' ? el.selectionStart : null,
+        };
+    }
+    function volverAlCampo(f) {
+        let el = f.id ? $(f.id) : (f.ck && f.acc ? document.querySelector('#seg-ck [data-ck="' + cssEsc(f.ck) + '"] [data-ck-accion="' + f.acc + '"]') : null);
+        if (!el) return;
+        if (f.fecha && el.parentElement) el = el.parentElement.querySelector('.fecha-ddmm-texto') || el;
+        if (document.activeElement === el) return;
+        try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+        if (typeof el.setSelectionRange === 'function' && el.value != null) {
+            const n = f.pos != null && !f.fecha ? Math.min(f.pos, el.value.length) : el.value.length;
+            try { el.setSelectionRange(n, n); } catch (_) { /* sin soporte */ }
+        }
+    }
+
+    /** Cronograma: muestra u oculta los nombres de las barras, sin perder el desplazamiento. */
+    function alternarTextosGantt() {
+        state.gantt.textos = state.gantt.textos === false;
+        guardarPrefs();
+        renderTodo();   // pintarVista conserva la fecha que se estaba viendo
+        toast(state.gantt.textos ? 'Nombres visibles en el cronograma.' : 'Nombres ocultos: pasa el cursor sobre un bloque para verlo.', 'info');
+    }
+
+    /** Desde el plan: lleva a la subtarea en la lista y la ilumina. */
+    function irASubtarea(cid) {
+        // En la lista compacta, la subtarea elegida se abre para editarla.
+        const dr = state.dr;
+        if (dr && dr.modo === 'editar' && !(dr.ckEditar || []).includes(cid)) {
+            dr.ckEditar = (dr.ckEditar || []).concat(cid);
+            repintarChecklist();
+            state.ckMovio = true;   // que el repintado no regrese la vista
+        }
+        const fila = document.querySelector('#seg-ck .seg-ck-lista [data-ck="' + cssEsc(cid) + '"]');
+        if (!fila) return;
+        if (typeof fila.scrollIntoView === 'function') fila.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        fila.classList.add('is-nueva');
+        setTimeout(() => fila.classList.remove('is-nueva'), 1800);
+        const txt = fila.querySelector('input[data-ck-accion="texto"]');
+        if (txt && !txt.disabled) { try { txt.focus({ preventScroll: true }); } catch (_) { /* nada */ } }
+    }
+
+    /** El Cronograma con toda la tarea y sus subtareas, de principio a fin. */
+    function verCronogramaDe(id) {
+        if (!id || !buscar(id)) return;
+        flushTextos();
+        guardarBorradorSubtarea();
+        cerrarDrawer(true);
+        state.vista = 'cronograma';
+        state.gantt.escala = 'todo';
+        state.gantt.foco = id;
+        state.gantt.cerradas.delete(id);
+        guardarPrefs();
+        renderTodo();
+        const raiz = $('seg-body');
+        if (raiz && typeof raiz.scrollIntoView === 'function') raiz.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+
+    /** Encabezado de «Subtareas»: avance y si ya quedó guardado. */
+    function htmlCabeceraSubtareas(t) {
+        const ck = C.avanceChecklist(t);
+        const dr = state.dr || {};
+        const est = dr.modo === 'crear'
+            ? ((t.checklist || []).length ? '<span class="seg-ck-estado"><i class="fas fa-circle-info"></i>Se guardan al crear la tarea</span>' : '')
+            : dr.ckEstado === 'guardando' ? '<span class="seg-ck-estado"><i class="fas fa-circle-notch fa-spin"></i>Guardando…</span>'
+            : dr.ckEstado === 'error' ? '<span class="seg-ck-estado is-error"><i class="fas fa-triangle-exclamation"></i>No se guardó: revisa tu conexión</span>'
+            : dr.ckEstado === 'ok' ? '<span class="seg-ck-estado is-ok"><i class="fas fa-check"></i>Guardado</span>' : '';
+        return '<i class="fas fa-list-check"></i>Subtareas <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (ck.total ? ck.hechos + '/' + ck.total : '') + '</span>' +
+            (ck.total ? '<span class="seg-mini-bar"><span style="width:' + ck.pct + '%"></span></span>' : '') + est;
+    }
+    function pintarCabeceraSubtareas() {
+        const t = tareaDelPanel();
+        const cont = $('seg-ck');
+        const h = cont && cont.parentElement.querySelector('.seg-sec-h');
+        if (h && t) h.innerHTML = htmlCabeceraSubtareas(t);
+        // El avance del resumen va con las subtareas.
+        const res = document.querySelector('#seg-drawer .seg-resumen');
+        if (res && t && state.agarre) state.pintarAlSoltar = true;
+        else if (res && t) res.outerHTML = htmlResumenTarea(t, puedeEditar());
+    }
+
+    /** Abre los datos de la tarea (plegados cuando hay subtareas) y lleva al campo. */
+    function verDatosTarea(campo) {
+        const dr = state.dr;
+        if (!dr) return;
+        if (dr.modo === 'editar' && !dr.datos) { flushTextos(); dr.datos = true; pintarDrawer(); }
+        const sel = ['responsable', 'subdireccion'].includes(campo) ? '#seg-drawer [data-dr="' + campo + '"]'
+            : campo ? '#seg-drawer [data-campo="' + campo + '"]' : '#seg-drawer .seg-datos';
+        const el = document.querySelector(sel);
+        if (!el) return;
+        const visible = (el.closest('.fecha-ddmm') && el.closest('.fecha-ddmm').querySelector('.fecha-ddmm-texto')) || el;
+        state.ckMovio = true;
+        if (typeof visible.scrollIntoView === 'function') visible.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        try { visible.focus({ preventScroll: true }); } catch (_) { /* nada */ }
+    }
+    function estadoSubtareas(e) {
+        if (!state.dr) return;
+        state.dr.ckEstado = e;
+        pintarCabeceraSubtareas();
     }
 
     function repintarChecklist(enfocarNuevo) {
         const t = tareaDelPanel();
         const cont = $('seg-ck');
+        // Se repinta sin mover la vista: cambiar una fecha abajo no te sube al principio.
+        const cuerpo = document.querySelector('#seg-drawer .seg-dr-body');
+        const arriba = cuerpo ? cuerpo.scrollTop : 0;
+        // Y sin perder el campo en el que se está: al teclear una fecha completa se
+        // guarda en ese momento, y el cursor debe seguir ahí (no saltar al inicio).
+        const foco = !enfocarNuevo && cont ? campoEnfocado(cont) : null;
+        // Lo que se esté escribiendo en «Nueva subtarea» pasa al borrador antes de repintar.
+        const input = $('seg-ck-nuevo');
+        if (input && state.dr) state.dr.ckBorrador = Object.assign({}, state.dr.ckBorrador, { texto: input.value });
         if (cont && t) cont.innerHTML = htmlChecklist(t, puedeEditar());
-        const ck = C.avanceChecklist(t);
-        const h = cont && cont.parentElement.querySelector('.seg-sec-h');
-        if (h) h.innerHTML = '<i class="fas fa-list-check"></i>Subtareas <span class="seg-opc">opcional</span><span class="seg-sec-n">' + (ck.total ? ck.hechos + '/' + ck.total : '') + '</span>' + (ck.total ? '<span class="seg-mini-bar"><span style="width:' + ck.pct + '%"></span></span>' : '');
+        pintarCabeceraSubtareas();
+        if (cuerpo) {
+            cuerpo.scrollTop = arriba;
+            const fijar = () => { if (Math.abs(cuerpo.scrollTop - arriba) > 2 && !state.ckMovio) cuerpo.scrollTop = arriba; };
+            state.ckMovio = false;
+            (window.requestAnimationFrame || setTimeout)(fijar);
+            setTimeout(fijar, 60);
+            setTimeout(fijar, 200);
+        }
+        if (foco) setTimeout(() => volverAlCampo(foco), 0);
         if (enfocarNuevo) {
             const nuevo = $('seg-ck-nuevo');
             if (nuevo) { try { nuevo.focus({ preventScroll: true }); } catch (_) { nuevo.focus(); } }
@@ -3224,11 +5696,36 @@
 
     /* ---------- Evidencias ---------- */
     /** Sube archivos a la carpeta de la tarea; devuelve sus datos para guardarlos. */
-    async function subirArchivos(t, files) {
+    /* Fotos más ligeras: una foto de teléfono pesa 3 a 6 MB; a 1920 px y en
+       JPEG queda en unos cientos de KB y se sigue leyendo bien. Si no se puede
+       (o no sale más chica), se sube tal cual. Los PDF no se tocan. */
+    async function reducirImagen(f) {
+        if (!f || !/^image\/(jpeg|png|webp)$/i.test(f.type || '') || f.size < 500 * 1024) return f;
+        if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return f;
+        try {
+            const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
+            const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+            const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return f;
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(bmp, 0, 0, w, h);
+            if (bmp.close) bmp.close();
+            const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+            if (!blob || blob.size >= f.size) return f;
+            return new File([blob], String(f.name || 'foto').replace(/\.(png|webp|jpe?g)$/i, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+        } catch (_) { return f; }
+    }
+
+    async function subirArchivos(t, files, opts) {
+        const o = opts || {};
         const c = await sb();
         if (!t || !c) return [];
         const nuevas = [];
-        for (const f of Array.from(files || [])) {
+        for (let f of Array.from(files || [])) {
+            f = await reducirImagen(f);
             const mal = problemaArchivo(f);
             if (mal) { toast(f.name + ': ' + mal, 'error'); continue; }
             const ext = extArchivo(f);
@@ -3236,7 +5733,8 @@
             toast('Subiendo ' + f.name + '…', 'info');
             const { error } = await c.storage.from(BUCKET).upload(path, f, { contentType: C.datosArchivo(ext).mime, upsert: false });
             if (error) { toast(f.name + ': ' + (/mime|type/i.test(errTxt(error)) ? 'la base todavía no acepta este tipo de archivo (falta correr db/seguimiento_validacion.sql).' : errTxt(error)), 'error'); continue; }
-            nuevas.push({ path, nombre: String(f.name).slice(0, C.LIMITES.nombreArchivo), tipo: ext, tam: f.size, subido_por: usuario().nombre, subido_en: new Date().toISOString() });
+            nuevas.push(Object.assign({ path, nombre: String(f.name).slice(0, C.LIMITES.nombreArchivo), tipo: ext, tam: f.size, subido_por: usuario().nombre, subido_en: new Date().toISOString() },
+                o.entrega ? { entrega: true } : {}));
         }
         return nuevas;
     }
@@ -3317,11 +5815,12 @@
         if (!t) return;
         nuevaTarea({
             titulo: t.titulo + ' (copia)', descripcion: t.descripcion || '', tipo: t.tipo, subdireccion: t.subdireccion, clase: C.claseDe(t),
-            gerencia: t.gerencia || '', prioridad: t.prioridad, responsable: t.responsable || '', responsable_num: t.responsable_num || null,
+            gerencia: t.gerencia || '', prioridad: t.prioridad, responsable: t.responsable || '', responsable_num: t.responsable_num || null, responsable_nombre: t.responsable_nombre || null,
+            corresponsables: otrosDe(t).map(x => Object.assign({}, x)), responsable_nota: t.responsable_nota || null, responsable_email: t.responsable_email || null,
             responsable_tel: t.responsable_tel || '', fecha_inicio: t.fecha_inicio, fecha_limite: t.fecha_limite,
             recurrencia: t.recurrencia, aviso_dias: t.aviso_dias, referencia: t.referencia || '', etiquetas: (t.etiquetas || []).slice(),
             checklist: (t.checklist || []).map(i => Object.assign({ id: C.idCorto(), texto: i.texto, hecho: false },
-                i.fecha_inicio ? { fecha_inicio: i.fecha_inicio } : {}, i.fecha ? { fecha: i.fecha } : {})),
+                i.fecha_inicio ? { fecha_inicio: i.fecha_inicio } : {}, i.fecha ? { fecha: i.fecha } : {}, Array.isArray(i.resp) && i.resp.length ? { resp: i.resp.slice() } : {})),
         });
     }
 
@@ -3333,6 +5832,200 @@
         if (!s) return '';
         if (s.includes('@')) return s;
         return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '.') + '@aifa.operaciones';
+    }
+
+    /* ==========================================================================
+       Historial (db/seguimiento_auditoria.sql): la huella que deja la base de
+       cada alta, cambio y eliminación de tareas. Sólo lo ve un admin.
+       ========================================================================== */
+    const HIST_PAG = 150;
+    const HIST_ACCION = {
+        alta: { verbo: 'dio de alta', ico: 'circle-plus', nombre: 'Altas' },
+        cambio: { verbo: 'modificó', ico: 'pen', nombre: 'Cambios' },
+        eliminacion: { verbo: 'eliminó', ico: 'trash-can', nombre: 'Eliminadas' },
+    };
+    const HIST_CAMPO = Object.assign({}, CAMPO_NOMBRE, {
+        descripcion: 'Descripción', referencia: 'Referencia', etiquetas: 'Etiquetas', checklist: 'Subtareas', evidencias: 'Evidencias',
+        responsable_tel: 'WhatsApp del responsable', responsable_num: 'No. de empleado del responsable', responsable_nombre: 'Quién ocupa el cargo',
+        responsable_nota: 'Nota para el responsable', corresponsables: 'Otros responsables', aviso_dias: 'Avisar antes (días)',
+        ultimo_recordatorio: 'Recordatorio por WhatsApp', completada_en: 'Cerrada el', entregada_en: 'Entregada el', entregada_por: 'Entregada por',
+        validada_en: 'Validada el', validada_por: 'Validada por', incompleta_nota: 'Qué falta', incompleta_por: 'Incompleta según', incompleta_en: 'Incompleta desde', siguiente_id: 'Siguiente ocurrencia', tarea_origen: 'Tarea de origen',
+        creado_por: 'Creada por', creado_por_email: 'Correo de quien la creó', folio: 'Folio',
+    });
+
+    /** El folio de un renglón del Historial: el que guardó la base o el de su tarea. */
+    const folioHist = r => r.folio_clave || C.folio(buscar(r.tarea_id) || r.foto || { folio: r.folio });
+
+    function abrirHistorial() {
+        if (!esAdmin()) return;
+        const m = $('seg-modal');
+        m.hidden = false;
+        state.hist = { filtro: 'todo', q: '', filas: [], hayMas: false, abiertos: new Set(), error: null, sinTabla: false, cargando: true };
+        m.innerHTML = '<div class="seg-modal-box seg-hist-box" role="dialog" aria-modal="true" aria-labelledby="seg-hist-t">' +
+            '<div class="seg-modal-head"><i class="fas fa-clock-rotate-left" style="color:var(--seg-accent)"></i><h3 id="seg-hist-t">Historial de tareas</h3>' +
+            '<button type="button" class="seg-icon-btn" data-m="cerrar" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>' +
+            '<div class="seg-modal-body">' +
+              '<p class="seg-hist-intro"><i class="fas fa-shield-halved"></i>Quién dio de alta, modificó o eliminó cada tarea, y cuándo. Lo registra la base de datos: nadie lo puede editar ni borrar, y lo eliminado conserva cómo estaba.</p>' +
+              '<div class="seg-hist-barra"><div class="seg-q-seg" role="group" aria-label="Qué mostrar" id="seg-hist-filtros"></div>' +
+                '<label class="seg-hist-buscar"><i class="fas fa-magnifying-glass"></i><input id="seg-hist-q" type="search" placeholder="Folio, tarea o persona…" autocomplete="off" aria-label="Buscar en el historial"></label></div>' +
+              '<div id="seg-hist-lista"><div class="seg-skel"></div></div>' +
+            '</div></div>';
+        cargarHistorial();
+        setTimeout(() => $('seg-hist-q')?.focus(), 50);
+    }
+
+    async function cargarHistorial(mas) {
+        const h = state.hist;
+        if (!h) return;
+        h.cargando = true;
+        if (!mas) { h.filas = []; pintarHistorial(); }
+        const c = await sb();
+        const desde = mas ? h.filas.length : 0;
+        let q = c.from('seguimiento_auditoria').select('*');
+        if (h.filtro !== 'todo') q = q.eq('accion', h.filtro);
+        const { data, error } = await q.order('creado_en', { ascending: false }).range(desde, desde + HIST_PAG - 1);
+        if (state.hist !== h) return;
+        h.cargando = false;
+        if (error) {
+            h.error = errTxt(error);
+            h.sinTabla = /42P01|PGRST205|does not exist|Could not find the table/i.test(h.error + ' ' + String(error.code || ''));
+        } else {
+            h.error = null;
+            h.filas = (mas ? h.filas : []).concat(data || []);
+            h.hayMas = (data || []).length === HIST_PAG;
+        }
+        pintarHistorial();
+    }
+
+    /** Lo que cambió en las subtareas, en palabras. */
+    function difSubtareas(de, a) {
+        const antes = new Map((Array.isArray(de) ? de : []).filter(Boolean).map(i => [i.id, i]));
+        const ahora = Array.isArray(a) ? a.filter(Boolean) : [];
+        const ids = new Set(ahora.map(i => i.id));
+        const q = t => '«' + recortar(t, 40) + '»';
+        const out = [];
+        ahora.forEach(i => {
+            const x = antes.get(i.id);
+            if (!x) { out.push('agregó ' + q(i.texto)); return; }
+            if (!x.hecho && i.hecho) out.push('palomeó ' + q(i.texto));
+            else if (x.hecho && !i.hecho) out.push('desmarcó ' + q(i.texto));
+            if (x.texto !== i.texto) out.push('renombró ' + q(x.texto) + ' a ' + q(i.texto));
+            if ((x.fecha || '') !== (i.fecha || '') || (x.fecha_inicio || '') !== (i.fecha_inicio || '')) out.push('cambió las fechas de ' + q(i.texto));
+            if ((x.obs || '') !== (i.obs || '')) out.push('anotó en ' + q(i.texto));
+            const ra = (x.resp || []).join(', '), rb = (i.resp || []).join(', ');
+            if (ra !== rb) out.push(rb ? 'asignó ' + q(i.texto) + ' a ' + rb : 'dejó sin asignar ' + q(i.texto));
+            const na = (x.archivos || []).length, nb = (i.archivos || []).length;
+            if (na !== nb) out.push((nb > na ? 'adjuntó ' : 'quitó ') + plural(Math.abs(nb - na), 'archivo', 'archivos') + ' en ' + q(i.texto));
+        });
+        antes.forEach(x => { if (!ids.has(x.id)) out.push('quitó ' + q(x.texto)); });
+        return out.length ? out : ['cambió el orden'];
+    }
+
+    function valorHist(k, v) {
+        if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '—';
+        if (k === 'evidencias') return plural(v.length, 'archivo', 'archivos');
+        if (k === 'corresponsables') return C.corresponsablesDe({ corresponsables: v }).map(x => x.responsable).join(', ') || '—';
+        if (k === 'etiquetas') return Array.isArray(v) ? v.join(', ') : String(v);
+        if (k === 'siguiente_id' || k === 'tarea_origen') return 'registrada';
+        if (/_en$/.test(k) || k === 'ultimo_recordatorio') {
+            const d = new Date(v);
+            return isNaN(d) ? String(v) : d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
+        }
+        if (typeof v === 'object') return recortar(JSON.stringify(v), 80);
+        if (k === 'descripcion' || k === 'responsable_nota') return '«' + recortar(v, 90) + '»';
+        return C.etiquetaValor(k, v);
+    }
+
+    function htmlCambiosHist(cambios) {
+        const ks = Object.keys(cambios || {}).filter(k => k.charAt(0) !== '_');
+        if (!ks.length) return '';
+        return '<ul class="seg-hist-cambios">' + ks.map(k => {
+            const c = cambios[k] || {};
+            let txt;
+            if (k === 'checklist') txt = difSubtareas(c.de, c.a).map(esc).join('; ');
+            else if (k === 'evidencias') {
+                const nom = l => (Array.isArray(l) ? l : []).map(x => x && (x.nombre || x.path)).filter(Boolean);
+                const de = nom(c.de), a = nom(c.a);
+                const mas = a.filter(x => !de.includes(x)), menos = de.filter(x => !a.includes(x));
+                txt = [mas.length ? 'subió ' + mas.map(x => '«' + esc(x) + '»').join(', ') : '', menos.length ? 'quitó ' + menos.map(x => '«' + esc(x) + '»').join(', ') : '']
+                    .filter(Boolean).join('; ') || esc(valorHist(k, c.de)) + ' → ' + esc(valorHist(k, c.a));
+            } else txt = '<span class="seg-hist-de">' + esc(valorHist(k, c.de)) + '</span><i class="fas fa-arrow-right-long"></i><span class="seg-hist-a">' + esc(valorHist(k, c.a)) + '</span>';
+            return '<li><b>' + esc(HIST_CAMPO[k] || k) + '</b>' + txt + '</li>';
+        }).join('') + '</ul>';
+    }
+
+    /** Cómo estaba una tarea eliminada. */
+    function htmlFotoHist(f) {
+        if (!f) return '';
+        const sd = C.SUBDIR[f.subdireccion];
+        const subs = Array.isArray(f.checklist) ? f.checklist : [];
+        const resp = [f.responsable].concat(C.corresponsablesDe(f).map(x => x.responsable)).filter(Boolean).join(', ');
+        const dato = (lbl, v) => (v ? '<div><span>' + lbl + '</span><b>' + esc(v) + '</b></div>' : '');
+        return '<div class="seg-hist-foto">' +
+            dato('Subdirección', sd ? sd.nombre : f.subdireccion) + dato('Gerencia', f.gerencia) + dato('Responsable', resp) +
+            dato('Estatus', (C.EST[f.estatus] || {}).nombre || f.estatus) + dato('Prioridad', (C.PRIO[f.prioridad] || {}).nombre || f.prioridad) +
+            dato('Inicio', f.fecha_inicio ? C.fechaLarga(f.fecha_inicio) : '') + dato('Fecha límite', f.fecha_limite ? C.fechaLarga(f.fecha_limite) : '') +
+            dato('Referencia', f.referencia) +
+            dato('Subtareas', subs.length ? subs.length + ' (' + subs.filter(i => i && i.hecho).length + ' hechas): ' + subs.map(i => i && i.texto).filter(Boolean).join(' · ') : '') +
+            dato('Evidencias', (f.evidencias || []).length ? (f.evidencias || []).map(x => x && x.nombre).filter(Boolean).join(', ') : '') +
+            dato('Creada', [f.creado_por, f.creado_en ? new Date(f.creado_en).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · ')) +
+            (f.descripcion ? '<p>' + esc(recortar(f.descripcion, 400)) + '</p>' : '') +
+            '</div>';
+    }
+
+    function pintarHistorial() {
+        const h = state.hist;
+        const cont = $('seg-hist-lista');
+        if (!h || !cont) return;
+        const fil = $('seg-hist-filtros');
+        if (fil) {
+            fil.innerHTML = [['todo', 'Todo', 'list']].concat(Object.keys(HIST_ACCION).map(k => [k, HIST_ACCION[k].nombre, HIST_ACCION[k].ico]))
+                .map(([k, n, ico]) => '<button type="button" class="seg-qchip' + (h.filtro === k ? ' is-on' : '') + '" data-hist-f="' + k + '" aria-pressed="' + (h.filtro === k) + '"><i class="fas fa-' + ico + '"></i>' + n + '</button>').join('');
+        }
+        if (h.sinTabla) {
+            cont.innerHTML = '<div class="seg-acc-aviso"><i class="fas fa-database"></i><div><b>Falta un paso en la base.</b> Corre <code>db/seguimiento_auditoria.sql</code> en Supabase (SQL Editor → Run). ' +
+                'Desde ese momento queda la huella de cada alta, cambio y eliminación; las tareas que ya existen quedan registradas con su alta.</div></div>';
+            return;
+        }
+        if (h.error) { cont.innerHTML = '<div class="seg-vacio-mini">No se pudo leer el historial: ' + esc(h.error) + '</div>'; return; }
+        if (h.cargando && !h.filas.length) { cont.innerHTML = '<div class="seg-skel"></div>'; return; }
+        const q = C.normalizar(h.q);
+        const lista = h.filas.filter(r => !q || q.split(/\s+/).every(p => C.normalizar([folioHist(r), C.folio(r.folio), r.titulo, r.usuario_nombre, r.usuario_email].join(' ')).includes(p)));
+        if (!lista.length) {
+            cont.innerHTML = '<div class="seg-vacio-mini">' + (h.filas.length ? 'Nada coincide con «' + esc(h.q) + '» en lo cargado.' : 'Todavía no hay movimientos.') + '</div>' +
+                (h.hayMas ? '<button type="button" class="seg-btn seg-btn-sm seg-hist-mas" data-hist-mas>Cargar más antiguos</button>' : '');
+            return;
+        }
+        const hoyIso = hoy();
+        const diaDe = r => { const d = new Date(r.creado_en); return isNaN(d) ? '' : C.aISO(d); };
+        const titDia = iso => (iso === hoyIso ? 'Hoy' : iso === C.sumarDias(hoyIso, -1) ? 'Ayer' : C.fechaLarga(iso));
+        let previo = null;
+        cont.innerHTML = lista.map(r => {
+            const a = HIST_ACCION[r.accion] || HIST_ACCION.cambio;
+            const dia = diaDe(r);
+            const cab = dia !== previo ? '<div class="seg-hist-dia">' + esc(titDia(dia)) + '</div>' : '';
+            previo = dia;
+            const quien = r.usuario_nombre || (r.usuario_email ? r.usuario_email.split('@')[0] : 'Alguien');
+            const sd = C.SUBDIR[r.subdireccion];
+            const hora = new Date(r.creado_en).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+            const abierto = h.abiertos.has(String(r.id));
+            const existe = Boolean(buscar(r.tarea_id));
+            return cab + '<div class="seg-hist-item is-' + esc(r.accion) + '">' +
+                '<span class="seg-hist-ico"><i class="fas fa-' + a.ico + '"></i></span>' +
+                '<div class="seg-hist-txt">' +
+                  '<div class="seg-hist-linea"><b>' + esc(quien) + '</b> ' + a.verbo + ' ' +
+                    '<span class="seg-hist-tarea">' + esc(folioHist(r)) + ' · ' + esc(r.titulo || '') + '</span></div>' +
+                  (r.accion === 'cambio' ? htmlCambiosHist(r.cambios) : '') +
+                  (r.cambios && r.cambios._nota ? '<div class="seg-hist-nota">' + esc(r.cambios._nota) + '</div>' : '') +
+                  (r.accion === 'eliminacion' && abierto ? htmlFotoHist(r.foto) : '') +
+                  '<small>' + esc(hora) + (r.usuario_email ? ' · ' + esc(r.usuario_email) : '') + (sd ? ' · ' + esc(sd.corto) : '') + '</small>' +
+                '</div>' +
+                (r.accion === 'eliminacion' && r.foto
+                    ? '<button type="button" class="seg-btn seg-btn-sm" data-hist-ver="' + esc(r.id) + '" aria-expanded="' + abierto + '"><i class="fas fa-' + (abierto ? 'chevron-up' : 'eye') + '"></i>' + (abierto ? 'Ocultar' : 'Cómo estaba') + '</button>'
+                    : existe ? '<button type="button" class="seg-btn seg-btn-sm" data-hist-abrir="' + esc(r.tarea_id) + '"><i class="fas fa-up-right-from-square"></i>Abrir</button>' : '') +
+                '</div>';
+        }).join('') +
+            (h.hayMas ? '<button type="button" class="seg-btn seg-btn-sm seg-hist-mas" data-hist-mas' + (h.cargando ? ' disabled' : '') + '>' + (h.cargando ? 'Cargando…' : 'Cargar más antiguos') + '</button>' : '');
     }
 
     function abrirAcceso() {
@@ -3355,9 +6048,11 @@
             '<div class="seg-acc-sugs" id="seg-acc-sugs" role="listbox" aria-label="Cuentas de la plataforma" hidden></div>' +
             '<div class="seg-acc-hint" id="seg-acc-hint" hidden></div>' +
             '<div class="seg-acc-ayuda">' +
-              '<div><b>Área</b> · <b>Toda la Dirección</b>: ve todo (Director, staff) · <b>Subdirección (toda)</b>: el subdirector ve y trabaja todo lo de su subdirección · ' +
+              '<div><b>Área</b> · <b>Toda la Dirección</b>: ve todo (Director y su equipo) · <b>Subdirección (toda)</b>: el subdirector ve y trabaja todo lo de su subdirección · ' +
               '<b>Una gerencia</b>: el gerente ve y trabaja lo de su gerencia y lo que es de toda su subdirección; nada de las otras gerencias.</div>' +
               '<div><b>Rol</b> · <b>Admin</b>: ve todo y administra este acceso · <b>Editor</b>: crea y edita · <b>Lector</b>: consulta y comenta. Es el mismo usuario con el que entra a la plataforma.</div>' +
+              '<div><b>Valida</b> · Lo que se entrega como hecho queda <b>Por validar</b> hasta que alguien que valida lo revisa: el <b>Director</b> (admin) siempre, y los <b>editores</b> con esta casilla, ' +
+              'sólo lo de su área. Validar lo da por terminado; regresarlo lo devuelve con observaciones.</div>' +
             '</div></div></div>';
         cargarAcceso();
         setTimeout(() => $('seg-acc-user')?.focus(), 50);
@@ -3402,12 +6097,26 @@
 
     async function cargarAcceso() {
         const c = await sb();
-        const [{ data, error }] = await Promise.all([c.from('seguimiento_acceso').select('*').order('creado_en'), cargarDirectorio()]);
+        const [{ data, error }, , est, pend] = await Promise.all([
+            c.from('seguimiento_acceso').select('*').order('creado_en'), cargarDirectorio(),
+            // Estado de cada cuenta en la plataforma (db/seguimiento_acceso_bajas.sql).
+            Promise.resolve(c.rpc('seguimiento_acceso_estado')).catch(e => ({ error: e })),
+            // Quién tiene el módulo marcado en Usuarios pero no está aquí (db/seguimiento_acceso_alta.sql).
+            Promise.resolve(c.rpc('seguimiento_pendientes_acceso')).catch(e => ({ error: e })),
+        ]);
+        const pendientes = pend && !pend.error && Array.isArray(pend.data) ? pend.data : [];
         const cont = $('seg-acc-lista');
         if (!cont) return;
         if (error) { cont.innerHTML = '<div class="seg-vacio-mini">No se pudo leer: ' + esc(errTxt(error)) + '</div>'; return; }
-        const filas = data || [];
+        const conEstado = Boolean(est && !est.error && Array.isArray(est.data));
+        const estadoDe = new Map(conEstado ? est.data.map(x => [String(x.email || '').toLowerCase(), x.estado]) : []);
+        // Las cuentas dadas de baja en Administración de usuarios ya no se listan.
+        const yoEmail = usuario().email;
+        const bajas = (data || []).filter(a => estadoDe.get(a.email) === 'baja' && a.email !== yoEmail);
+        const filas = (data || []).filter(a => !bajas.includes(a));
         const conArea = !filas.length || filas.some(a => 'subdireccion' in a);
+        // Casilla «Valida»: con db/seguimiento_validadores.sql existe la columna.
+        const conValidadores = filas.some(a => 'puede_validar' in a);
         const yo = usuario().email;
         const sugerencias = [];
         const filasHtml = filas.map(a => {
@@ -3421,23 +6130,80 @@
                     ? '<select disabled aria-label="Área"' + tip('Admin ve todo', 'Un admin ve y administra toda la Dirección, sin importar su área.', { ico: 'user-shield' }) + '><option>Toda la Dirección</option></select>'
                     : '<select data-acc-area="' + esc(a.email) + '" aria-label="Área de ' + esc(a.nombre || a.email) + '">' + opcionesArea(a.subdireccion, a.gerencia) + '</select>';
             return '<div class="seg-acc-row">' + avatar(a.nombre || a.email) +
-                '<div style="min-width:0"><b>' + esc(a.nombre || a.email.split('@')[0]) + (esYo ? ' <span class="seg-tag is-label"' + tip('Esta es tu cuenta', 'No puedes quitarte el acceso ni cambiar tu rol.') + '>Tú</span>' : '') + '</b><small>' + esc(a.email) + '</small>' +
+                '<div style="min-width:0"><b>' + esc(a.nombre || a.email.split('@')[0]) + (esYo ? ' <span class="seg-tag is-label"' + tip('Esta es tu cuenta', 'No puedes quitarte el acceso ni cambiar tu rol.') + '>Tú</span>' : '') +
+                  (estadoDe.get(a.email) === 'sin_cuenta' ? ' <span class="seg-tag is-label seg-acc-sincuenta"' + tip('Sin cuenta en la plataforma', 'Este correo no tiene usuario: no podrá entrar hasta que se le dé de alta en Administración de usuarios.', { ico: 'circle-question' }) + '>Sin cuenta</span>' : '') +
+                  '</b><small>' + esc(a.email) + '</small>' +
                 (sug ? '<span class="seg-acc-sug"><i class="fas fa-wand-magic-sparkles"></i>Según Colaboradores: <b>' + esc(textoArea(sug)) + '</b> · ' + esc(sug.motivo) +
                     '<button type="button" class="seg-link" data-acc-aplicar="' + esc(a.email) + '" data-sd="' + esc(sug.subdireccion) + '" data-ger="' + esc(sug.gerencia || '') + '">Asignar</button></span>' : '') +
                 '</div>' + area +
                 '<select data-acc-rol="' + esc(a.email) + '"' + (esYo ? ' disabled' : '') + ' aria-label="Rol">' +
                 ['admin', 'editor', 'lector'].map(r => '<option value="' + r + '"' + (a.rol === r ? ' selected' : '') + '>' + r.charAt(0).toUpperCase() + r.slice(1) + '</option>').join('') + '</select>' +
+                casillaValida(a, conValidadores) +
                 (esYo ? '<span></span>' : '<button type="button" class="seg-icon-btn" data-acc-quitar="' + esc(a.email) + '"' + tip('Quitar acceso', 'Deja de ver el módulo en cuanto vuelva a entrar.') + ' aria-label="Quitar acceso"><i class="fas fa-user-minus"></i></button>') +
                 '</div>';
         }).join('');
-        state.acceso = Object.assign(state.acceso, { filas, conArea, sugerencias });
+        state.acceso = Object.assign(state.acceso, { filas, conArea, sugerencias, conValidadores, bajas, pendientes });
         const add = $('seg-acc-area');
         if (add) add.disabled = !conArea;
         cont.innerHTML =
+            (pendientes.length ? '<div class="seg-acc-bar is-pend"><i class="fas fa-user-clock"></i><span><b>' +
+                plural(pendientes.length, 'persona tiene', 'personas tienen') + ' Seguimiento marcado en Usuarios pero no está aquí</b>: entran y no ven nada. Toca su nombre para darle acceso: ' +
+                pendientes.map((p, i) => '<button type="button" class="seg-chip-pend" data-acc-pend="' + i + '">' + esc(p.nombre || String(p.email).split('@')[0]) + '</button>').join(' ') +
+                '</span></div>' : '') +
             (conArea ? '' : '<div class="seg-acc-aviso"><i class="fas fa-database"></i><div><b>Falta un paso en la base para separar por áreas.</b> Corre <code>db/seguimiento_alcance_por_area.sql</code> en Supabase (SQL Editor → Run). Mientras tanto, todos ven toda la Dirección.</div></div>') +
+            (bajas.length ? '<div class="seg-acc-bar is-bajas"><i class="fas fa-user-slash"></i><span>' + plural(bajas.length, 'cuenta dada de baja ya no se muestra', 'cuentas dadas de baja ya no se muestran') +
+                ': ' + esc(bajas.map(a => a.nombre || a.email.split('@')[0]).join(', ')) + '. Ya no entran a la plataforma.</span>' +
+                '<button type="button" class="seg-btn seg-btn-sm" data-m="limpiar-bajas"' + tip('Quitarles el acceso', 'Las borra de esta lista también en la base. Si alguna se reactiva, se le vuelve a dar acceso.', { ico: 'user-minus' }) + '><i class="fas fa-user-minus"></i>Quitarles el acceso</button></div>' : '') +
+            (conEstado || !filas.length ? '' : '<div class="seg-acc-aviso"><i class="fas fa-user-slash"></i><div><b>Para ocultar aquí a quien se dio de baja</b> en Administración de usuarios, corre <code>db/seguimiento_acceso_bajas.sql</code> en Supabase (SQL Editor → Run).</div></div>') +
+            (conValidadores || !filas.length ? '' : '<div class="seg-acc-aviso"><i class="fas fa-stamp"></i><div><b>Para que alguien más valide las tareas</b> (además del Director), corre <code>db/seguimiento_validadores.sql</code> en Supabase (SQL Editor → Run). Después aparece la casilla «Valida» en cada cuenta.</div></div>') +
             (sugerencias.length ? '<div class="seg-acc-bar"><i class="fas fa-wand-magic-sparkles"></i><span>' + plural(sugerencias.length, 'cuenta sin área tiene', 'cuentas sin área tienen') + ' su área en Colaboradores.</span>' +
                 '<button type="button" class="seg-btn seg-btn-sm" data-m="completar"><i class="fas fa-check-double"></i>Asignar ' + (sugerencias.length === 1 ? 'la sugerida' : 'las ' + sugerencias.length) + '</button></div>' : '') +
             (filasHtml || '<div class="seg-vacio-mini">Nadie todavía.</div>');
+    }
+
+    /** La casilla «Valida» de una cuenta: el admin siempre valida; un lector, nunca. */
+    function casillaValida(a, conValidadores) {
+        const nombre = a.nombre || a.email.split('@')[0];
+        if (a.rol === 'admin') {
+            return '<label class="seg-acc-valida is-fija"' + tip('Valida siempre', 'Un admin (el Director) valida todas las tareas entregadas.', { ico: 'stamp' }) + '>' +
+                '<input type="checkbox" checked disabled aria-label="' + esc(nombre) + ' valida tareas"><span><i class="fas fa-stamp"></i>Valida</span></label>';
+        }
+        if (!conValidadores) {
+            return '<label class="seg-acc-valida is-off"' + tip('Falta preparar la base', 'Corre db/seguimiento_validadores.sql en Supabase para marcar quién más valida.', { ico: 'database' }) + '>' +
+                '<input type="checkbox" disabled aria-label="Valida (falta preparar la base)"><span><i class="fas fa-stamp"></i>Valida</span></label>';
+        }
+        if (a.rol !== 'editor') {
+            return '<label class="seg-acc-valida is-off"' + tip('Un lector no valida', 'Para validar, primero cámbialo a Editor.', { ico: 'eye' }) + '>' +
+                '<input type="checkbox" disabled aria-label="Valida (sólo editores)"><span><i class="fas fa-stamp"></i>Valida</span></label>';
+        }
+        const on = a.puede_validar === true;
+        return '<label class="seg-acc-valida' + (on ? ' is-on' : '') + '"' +
+            tip(on ? 'Valida las tareas de su área' : 'No valida', on ? 'Puede dar por terminadas (o regresar) las tareas entregadas de su área. Clic para quitárselo.'
+                : 'Clic para que también valide las tareas entregadas de su área, además del Director.', { ico: 'stamp' }) + '>' +
+            '<input type="checkbox" data-acc-valida="' + esc(a.email) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(nombre) + ' valida tareas de su área">' +
+            '<span><i class="fas fa-stamp"></i>Valida</span></label>';
+    }
+
+    /** Quita de Acceso a las cuentas que se dieron de baja en la plataforma. */
+    async function limpiarBajas() {
+        const lista = (state.acceso && state.acceso.bajas) || [];
+        if (!lista.length) return;
+        const ok = await confirmar({
+            tono: 'peligro', icono: 'user-slash', iconoAceptar: 'user-minus',
+            titulo: lista.length === 1 ? '¿Quitarle el acceso a la cuenta dada de baja?' : '¿Quitarles el acceso a las ' + lista.length + ' cuentas dadas de baja?',
+            texto: 'Ya no entran a la plataforma; con esto tampoco quedan en la lista de Seguimiento. Sus tareas y comentarios no se tocan.',
+            lista: lista.map(a => ({ ico: 'user', txt: esc((a.nombre || a.email.split('@')[0]) + ' · ' + a.email) })),
+            aceptar: 'Quitar acceso',
+        });
+        if (ok !== 'si') return;
+        const c = await sb();
+        let fallas = 0;
+        for (const a of lista) {
+            const r = await c.from('seguimiento_acceso').delete().eq('email', a.email);
+            if (r && r.error) fallas++;
+        }
+        toast(fallas ? 'No se pudo quitar ' + plural(fallas, 'cuenta', 'cuentas') + '.' : 'Listo: ' + plural(lista.length, 'cuenta dada de baja quitada', 'cuentas dadas de baja quitadas') + ' de Acceso.', fallas ? 'error' : 'ok');
+        cargarAcceso();
     }
 
     async function guardarArea(email, area, silencio) {
@@ -3583,6 +6349,18 @@
     }
 
     /* Al escribir una cuenta nueva se propone su área según Colaboradores. */
+    /** Toca a una persona pendiente: se llenan usuario y nombre, y se sugiere su área. */
+    function elegirPendiente(i) {
+        const p = (state.acceso.pendientes || [])[i];
+        if (!p || !$('seg-acc-user')) return;
+        $('seg-acc-user').value = String(p.email || '');
+        $('seg-acc-nombre').value = p.nombre || '';
+        state.acceso.areaTocada = false;
+        cerrarSugCuentas();
+        sugerirAreaNueva();
+        $('seg-acc-rol')?.focus();
+    }
+
     function sugerirAreaNueva() {
         const hint = $('seg-acc-hint');
         const sel = $('seg-acc-area');
@@ -3625,7 +6403,7 @@
        quien lo descarga y los filtros activos (subdirección, búsqueda…).
        ========================================================================== */
     const REP_LOGO = 'images/aifa-logo.png';
-    const REP_TONO = { rojo: '#dc2626', ambar: '#d97706', verde: '#16a34a', azul: '#2563eb', cian: '#0891b2', gris: '#64748b' };
+    const REP_TONO = { rojo: '#dc2626', ambar: '#d97706', verde: '#16a34a', azul: '#2b77b8', cian: '#0e7f96', gris: '#64748b' };
     const REP_TONO_SUAVE = { rojo: '#fef2f2', ambar: '#fffbeb', verde: '#f0fdf4', azul: '#eff6ff', cian: '#ecfeff', gris: '#f1f5f9' };
     const REP_MAX_FILAS = 40;   // en el PDF; el Excel lleva todo
 
@@ -3702,16 +6480,16 @@
     const REP_CSS =
         '.rp{width:736px;font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;font-size:10.5px;line-height:1.42;background:#fff}' +
         '.rp *{box-sizing:border-box}' +
-        '.rp-head{background:linear-gradient(120deg,#1e1b4b 0%,#312e81 45%,#4f46e5 100%);color:#fff;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:18px}' +
+        '.rp-head{background:linear-gradient(120deg,#0b1b33 0%,#12304f 50%,#0f766e 100%);color:#fff;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:18px}' +
         '.rp-brand{display:flex;gap:14px;align-items:center;min-width:0}' +
         '.rp-logo{width:58px;height:58px;border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;padding:6px;flex:none}' +
         '.rp-logo img{max-width:100%;max-height:100%}' +
-        '.rp-head small{display:block;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#c7d2fe;font-weight:700}' +
+        '.rp-head small{display:block;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#bfd3f2;font-weight:700}' +
         '.rp-head h1{margin:4px 0 2px;font-size:21px;font-weight:800;letter-spacing:-.01em;line-height:1.15}' +
-        '.rp-head p{margin:0;color:#e0e7ff;font-size:10.5px}' +
+        '.rp-head p{margin:0;color:#dbe7f5;font-size:10.5px}' +
         '.rp-meta{display:flex;flex-direction:column;gap:5px;width:230px;flex:none}' +
         '.rp-meta div{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:5px 9px}' +
-        '.rp-meta span{display:block;font-size:7.5px;letter-spacing:.12em;text-transform:uppercase;color:#c7d2fe;font-weight:800}' +
+        '.rp-meta span{display:block;font-size:7.5px;letter-spacing:.12em;text-transform:uppercase;color:#bfd3f2;font-weight:800}' +
         '.rp-meta b{font-size:10px;font-weight:700}' +
         '.rp-grupo{margin-top:14px}' +
         '.rp-grupo-h{display:flex;align-items:center;gap:8px;font-size:8.5px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;color:#64748b;margin:0 0 6px}' +
@@ -3725,8 +6503,8 @@
         '.rp-box{border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-top:14px;background:#fff;page-break-inside:avoid}' +
         '.rp-box.is-dest{background:#f8fafc}' +
         '.rp h2{font-size:11.5px;font-weight:800;color:#1e1b4b;margin:0 0 9px;display:flex;align-items:center;gap:8px}' +
-        '.rp h2 .n{display:inline-block;line-height:13px;font-size:8.5px;color:#fff;background:#4f46e5;border-radius:999px;padding:0 7px;font-weight:700}' +
-        '.rp h2 .n.r{background:#dc2626}.rp h2 .n.c{background:#0891b2}.rp h2 .n.v{background:#16a34a}.rp h2 .n.a{background:#d97706}' +
+        '.rp h2 .n{display:inline-block;line-height:13px;font-size:8.5px;color:#fff;background:#12304f;border-radius:999px;padding:0 7px;font-weight:700}' +
+        '.rp h2 .n.r{background:#dc2626}.rp h2 .n.c{background:#0e7f96}.rp h2 .n.v{background:#16a34a}.rp h2 .n.a{background:#d97706}' +
         '.rp-dest{list-style:none;margin:0;padding:0}' +
         '.rp-dest li{display:flex;gap:9px;align-items:flex-start;font-size:10.5px;padding:3px 0}' +
         '.rp-dest i{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none;margin-top:5px}' +
@@ -3747,7 +6525,7 @@
         '.rp-sec{margin-top:12px;padding-top:5px}' +
         '.rp .nw{white-space:nowrap}' +
         '.rp table{width:100%;border-collapse:collapse;font-size:9.5px}' +
-        '.rp th{background:#eef2ff;color:#312e81;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:6px 7px;font-weight:800}' +
+        '.rp th{background:#e8f1f9;color:#12304f;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;text-align:left;padding:6px 7px;font-weight:800}' +
         '.rp th:first-child{border-radius:7px 0 0 7px}.rp th:last-child{border-radius:0 7px 7px 0}' +
         '.rp td{padding:6px 7px;border-bottom:1px solid #eef0f4;vertical-align:top}' +
         '.rp tr{page-break-inside:avoid}' +
@@ -3782,7 +6560,7 @@
             const a = s.abiertas - s.vencidas;
             const w = n => (n / maxSd * 100).toFixed(1) + '%';
             return '<div class="rp-sd-f"><span class="rp-sd-n" style="--c:' + s.color + '"><i></i>' + esc(s.corto) + '</span>' +
-                '<span class="rp-barra"><i style="width:' + w(s.vencidas) + ';background:#dc2626"></i><i style="width:' + w(a) + ';background:#6366f1"></i><i style="width:' + w(s.porValidar) + ';background:#06b6d4"></i></span>' +
+                '<span class="rp-barra"><i style="width:' + w(s.vencidas) + ';background:#dc2626"></i><i style="width:' + w(a) + ';background:#1f5f99"></i><i style="width:' + w(s.porValidar) + ';background:#0e7f96"></i></span>' +
                 '<span class="rp-sd-v"><b>' + s.abiertas + '</b> abiertas' + (s.terminadas ? ' · ' + s.terminadas + ' ✓' : '') + '</span></div>';
         };
 
@@ -3792,25 +6570,25 @@
             '<td class="num">' + repDias(p.diasPromedio) + '</td><td class="num">' + p.abiertas + '</td>' +
             '<td class="num">' + (p.vencidas ? pill(String(p.vencidas), 'rojo') : '0') + '</td><td class="num">' + (p.porValidar ? pill(String(p.porValidar), 'cian') : '0') + '</td></tr>');
 
-        const venc = corta(rep.vencidas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td>' +
+        const venc = corta(rep.vencidas).map(x => '<tr><td class="folio">' + C.folio(x.tarea) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td>' +
             '<td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill(repDias(x.atraso) + ' de atraso', 'rojo') + '</td></tr>');
-        const pv = corta(rep.porValidar).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.entregada_por || x.tarea.responsable || '—') + '</td>' +
+        const pv = corta(rep.porValidar).map(x => '<tr><td class="folio">' + C.folio(x.tarea) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.entregada_por || x.tarea.responsable || '—') + '</td>' +
             '<td class="num">' + repFecha(repDia(x.tarea.entregada_en)) + '</td><td class="num">' + pill(x.esperando == null ? 'Entregada' : x.esperando === 0 ? 'Hoy' : repDias(x.esperando) + ' esperando', 'cian') + '</td></tr>');
         const term = corta(rep.terminadas).map(x => {
             const res = resultadoTerminada(x);
             const t = x.tarea;
-            return '<tr><td class="folio">' + C.folio(t.folio) + '</td><td>' + tarea(t) + '</td>' +
-                '<td>' + esc(t.responsable || 'Sin responsable') + (t.entregada_por && C.normalizar(t.entregada_por) !== C.normalizar(t.responsable) ? '<span class="sub">Entregó ' + esc(nombreCorto(t.entregada_por)) + '</span>' : '') + '</td>' +
+            return '<tr><td class="folio">' + C.folio(t) + '</td><td>' + tarea(t) + '</td>' +
+                '<td>' + esc(responsablesTxt(t) || 'Sin responsable') + (t.entregada_por && C.normalizar(t.entregada_por) !== C.normalizar(t.responsable) ? '<span class="sub">Entregó ' + esc(nombreCorto(t.entregada_por)) + '</span>' : '') + '</td>' +
                 '<td class="num">' + repFecha(x.inicio) + '<span class="sub">→ ' + repFecha(x.fin) + '</span></td>' +
                 '<td class="num"><b>' + repDias(x.dias) + '</b></td>' +
                 '<td class="nw">' + esc(t.validada_por ? nombreCorto(t.validada_por) : '—') + (x.validacion != null ? '<span class="sub">' + (x.validacion === 0 ? 'el mismo día' : 'en ' + repDias(x.validacion)) + '</span>' : '') + '</td>' +
                 '<td>' + pill(res.txt, res.tono) + '</td></tr>';
         });
-        const prox = corta(rep.proximas).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td>' +
+        const prox = corta(rep.proximas).map(x => '<tr><td class="folio">' + C.folio(x.tarea) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td>' +
             '<td>' + esc((C.EST[x.tarea.estatus] || {}).nombre || '') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td>' +
             '<td class="num">' + pill(x.dias === 0 ? 'Vence hoy' : 'Faltan ' + repDias(x.dias), x.dias <= 3 ? 'ambar' : 'azul') + '</td></tr>');
-        const ren = corta(rep.renovaciones).map(x => '<tr><td class="folio">' + C.folio(x.tarea.folio) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc((C.TIPO[x.tarea.tipo] || {}).nombre || '') + '</td>' +
-            '<td>' + esc(x.tarea.responsable || 'Sin responsable') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill('Faltan ' + repDias(x.dias), x.dias <= 30 ? 'ambar' : 'azul') + '</td></tr>');
+        const ren = corta(rep.renovaciones).map(x => '<tr><td class="folio">' + C.folio(x.tarea) + '</td><td>' + tarea(x.tarea) + '</td><td>' + esc((C.TIPO[x.tarea.tipo] || {}).nombre || '') + '</td>' +
+            '<td>' + esc(responsablesTxt(x.tarea) || 'Sin responsable') + '</td><td class="num">' + repFecha(x.tarea.fecha_limite) + '</td><td class="num">' + pill('Faltan ' + repDias(x.dias), x.dias <= 30 ? 'ambar' : 'azul') + '</td></tr>');
 
         return '<div class="rp">' +
             '<header class="rp-head"><div class="rp-brand">' + (logoUrl ? '<div class="rp-logo"><img src="' + esc(logoUrl) + '" alt="AIFA"></div>' : '') +
@@ -3820,16 +6598,16 @@
               '<div><span>Alcance</span><b>' + esc(rep.meta.alcance) + '</b></div></div></header>' +
 
             '<div class="rp-grupo"><div class="rp-grupo-h">Hoy, al corte</div><div class="rp-kpis">' +
-              kpi('Abiertas', k.abiertas, k.porVencer ? k.porVencer + ' por vencer' : 'En trabajo', '#4f46e5') +
+              kpi('Abiertas', k.abiertas, k.porVencer ? k.porVencer + ' por vencer' : 'En trabajo', '#12304f') +
               kpi('Vencidas', k.vencidas, k.vencidas ? 'Requieren atención' : 'Nada vencido', k.vencidas ? '#dc2626' : '#16a34a') +
-              kpi('Por validar', k.porValidar, 'Esperan al Director', '#0891b2') +
+              kpi('Por validar', k.porValidar, 'Esperan al Director', '#0e7f96') +
               kpi('Avance general', repPct(k.avance), k.total + ' tareas en total', '#16a34a') +
             '</div></div>' +
             '<div class="rp-grupo"><div class="rp-grupo-h">En el periodo · ' + esc(rep.periodo.nombre.toLowerCase()) + '</div><div class="rp-kpis">' +
-              kpi('Nuevas', k.nuevas, 'Se registraron', '#2563eb') +
+              kpi('Nuevas', k.nuevas, 'Se registraron', '#2b77b8') +
               kpi('Terminadas', k.terminadas, k.entregadas + ' entregadas', '#16a34a') +
-              kpi('A tiempo', repPct(k.aTiempoPct), k.conFecha ? k.aTiempo + ' de ' + k.conFecha + ' con fecha' : 'Sin cierres con fecha', '#0891b2') +
-              kpi('Tiempo de atención', k.diasPromedio == null ? '—' : k.diasPromedio, 'Promedio por tarea', '#7c3aed', 'días') +
+              kpi('A tiempo', repPct(k.aTiempoPct), k.conFecha ? k.aTiempo + ' de ' + k.conFecha + ' con fecha' : 'Sin cierres con fecha', '#0e7f96') +
+              kpi('Tiempo de atención', k.diasPromedio == null ? '—' : k.diasPromedio, 'Promedio por tarea', '#0f766e', 'días') +
               kpi('Validación', k.validacionPromedio == null ? '—' : k.validacionPromedio, 'Promedio del Director', '#d97706', 'días') +
             '</div></div>' +
 
@@ -3841,7 +6619,7 @@
                 '<div class="rp-ley">' + rep.estatus.map(e => '<div style="--c:' + e.color + '"><i></i>' + esc(e.nombre) + '<b>' + e.n + '</b></div>').join('') + '</div></div></section>' +
               '<section class="rp-box"><h2>Por subdirección</h2>' +
                 (sds.length ? '<div class="rp-sd">' + sds.map(barraSd).join('') + '</div>' +
-                  '<div class="rp-ley2"><span><i style="background:#dc2626"></i>Vencidas</span><span><i style="background:#6366f1"></i>Abiertas</span><span><i style="background:#06b6d4"></i>Por validar</span><span>✓ terminadas en el periodo</span></div>'
+                  '<div class="rp-ley2"><span><i style="background:#dc2626"></i>Vencidas</span><span><i style="background:#1f5f99"></i>Abiertas</span><span><i style="background:#0e7f96"></i>Por validar</span><span>✓ terminadas en el periodo</span></div>'
                   : '<div class="vacio">Sin tareas en el alcance.</div>') + '</section>' +
             '</div>' +
 
@@ -3916,7 +6694,7 @@
                 filas: rep.terminadas.map(x => {
                     const res = resultadoTerminada(x);
                     const t = x.tarea;
-                    return { tono: res.tono, celdas: [C.folio(t.folio), t.titulo, sd(t), t.gerencia || '', t.responsable || '', t.entregada_por || '', t.validada_por || '',
+                    return { tono: res.tono, celdas: [C.folio(t), t.titulo, sd(t), t.gerencia || '', responsablesTxt(t), t.entregada_por || '', t.validada_por || '',
                         x.inicio, x.fin, x.validada, t.fecha_limite || null, x.dias, x.validacion, res.txt] };
                 }),
             },
@@ -3928,7 +6706,7 @@
                     .map(t => {
                         const ck = C.avanceChecklist(t);
                         const n = C.diasEntre(rep.hoy, t.fecha_limite);
-                        return { tono: tonoSit(t), celdas: [C.folio(t.folio), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', sd(t), t.gerencia || '', t.responsable || '',
+                        return { tono: tonoSit(t), celdas: [C.folio(t), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', sd(t), t.gerencia || '', responsablesTxt(t),
                             est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_limite || null, sit(t), n, ck.total ? ck.hechos + '/' + ck.total : '', archivos(t)] };
                     }),
             },
@@ -3936,7 +6714,7 @@
                 nombre: 'Por validar', titulo: 'Esperan la validación del Director', tonoCol: 7,
                 columnas: [c('Folio', 11), c('Tarea', 46), c('Subdirección', 32), c('Responsable', 26), c('Entregó', 24), c('Entregada', 12, 'fecha'),
                     c('Fecha límite', 12, 'fecha'), c('Días esperando', 12, 'num')],
-                filas: rep.porValidar.map(x => ({ tono: 'cian', celdas: [C.folio(x.tarea.folio), x.tarea.titulo, sd(x.tarea), x.tarea.responsable || '', x.tarea.entregada_por || '',
+                filas: rep.porValidar.map(x => ({ tono: 'cian', celdas: [C.folio(x.tarea), x.tarea.titulo, sd(x.tarea), responsablesTxt(x.tarea), x.tarea.entregada_por || '',
                     repDia(x.tarea.entregada_en), x.tarea.fecha_limite || null, x.esperando] })),
             },
             {
@@ -3949,8 +6727,8 @@
                 filas: C.ordenar(rep.lista, 'fecha_limite', true).map(t => {
                     const ck = C.avanceChecklist(t);
                     const f = t.estatus === 'completada' ? C.fichaTerminada(t) : null;
-                    return { tono: tonoSit(t), celdas: [C.folio(t.folio), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', (C.TIPO[t.tipo] || {}).nombre || t.tipo,
-                        sd(t), t.gerencia || '', t.responsable || '', est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_inicio || null, t.fecha_limite || null, sit(t),
+                    return { tono: tonoSit(t), celdas: [C.folio(t), t.titulo, C.claseDe(t) === 'diaria' ? 'Diarias' : 'Agenda', (C.TIPO[t.tipo] || {}).nombre || t.tipo,
+                        sd(t), t.gerencia || '', responsablesTxt(t), est(t), (C.PRIO[t.prioridad] || {}).nombre || t.prioridad, t.fecha_inicio || null, t.fecha_limite || null, sit(t),
                         t.entregada_por || '', repDia(t.entregada_en), t.validada_por || '', repDia(t.validada_en) || (t.estatus === 'completada' ? repDia(t.completada_en) : null),
                         f ? f.dias : null, C.seRepite(t) ? C.nombreRecurrencia(t) : '', t.referencia || '', ck.total ? ck.hechos + '/' + ck.total : '',
                         state.nComent.get(t.id) || 0, archivos(t), t.creado_por || '', repDia(t.creado_en), t.descripcion || ''] };
@@ -4275,9 +7053,12 @@
     }
 
     async function descargarResumen(formato, boton) {
-        const rep = armarReporte(state.reporte);
         if (boton) boton.disabled = true;
         try {
+            // Un periodo de hace más de un año necesita también las cerradas viejas.
+            const p = C.rangoPeriodo(state.reporte.periodo, hoy(), state.reporte.desde, state.reporte.hasta);
+            if (!p.desde || p.desde < corteHistorial()) await asegurarHistorial();
+            const rep = armarReporte(state.reporte);
             const ok = formato === 'pdf' ? await exportarPDF(rep) : await exportarExcel(rep);
             if (ok) { const m = $('seg-modal'); m.hidden = true; m.innerHTML = ''; }
         } finally {
@@ -4290,7 +7071,7 @@
        ========================================================================== */
     function abrirFiltros(anchor) {
         const f = state.filtros;
-        const responsables = [...new Set(state.tareas.map(t => String(t.responsable || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+        const responsables = [...new Set(state.tareas.flatMap(t => todosResp(t).map(x => String(x.responsable || '').trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
         const opt = (grupo, valor, texto, color, on, icono) =>
             '<button type="button" class="seg-opt' + (on ? ' is-on' : '') + '" data-fg="' + grupo + '" data-fv="' + esc(valor) + '" style="--c:' + (color || 'var(--seg-accent)') + '">' +
             (icono ? '<i class="fas fa-' + icono + '"></i>' : '') + esc(texto) + '</button>';
@@ -4323,10 +7104,54 @@
     /* ==========================================================================
        Eventos
        ========================================================================== */
+    /* En el teléfono: la barra de abajo. */
+    function clicNavMovil(e) {
+        const b = e.target.closest('[data-mov]');
+        if (!b) return;
+        const m = b.dataset.mov;
+        if (m === 'nueva') { if (puedeEditar()) nuevaTarea(); else toast('Tu acceso a Seguimiento es de solo consulta.', 'info'); return; }
+        if (m === 'mas') { menuMasMovil(b); return; }
+        const tab = document.querySelector('#seg-views .seg-view[data-vista="' + m + '"]');
+        if (tab) tab.click();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function menuMasMovil(anchor) {
+        const dia = enDiarias();
+        const vistas = dia ? [] : VISTAS.filter(v => !['lista', 'tablero', 'cronograma'].includes(v.clave))
+            .map(v => ({ valor: 'vista:' + v.clave, texto: v.nombre, icono: v.icono, sel: state.vista === v.clave }));
+        const botones = [['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-tutorial', 'Tutorial', 'graduation-cap'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
+            ['seg-btn-historial', 'Historial', 'clock-rotate-left'], ['seg-btn-acceso', 'Quién puede ver Seguimiento', 'user-lock']]
+            .filter(([id]) => $(id) && !$(id).hidden)
+            .map(([id, texto, icono]) => ({ valor: 'btn:' + id, texto, icono }));
+        abrirMenu(anchor, {
+            titulo: 'Más', ancho: 260,
+            items: vistas.concat(vistas.length && botones.length ? [{ sep: true }] : [], botones),
+            alElegir: v => {
+                if (v.startsWith('vista:')) { const tab = document.querySelector('#seg-views .seg-view[data-vista="' + v.slice(6) + '"]'); if (tab) tab.click(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+                else if (v.startsWith('btn:')) { const btn = $(v.slice(4)); if (btn) btn.click(); }
+            },
+        });
+    }
+    function pintarNavMovil() {
+        const nav = $('seg-nav-movil');
+        if (!nav) return;
+        const dia = enDiarias();
+        nav.classList.toggle('is-diarias', dia);
+        nav.querySelectorAll('[data-mov]').forEach(b => {
+            const m = b.dataset.mov;
+            if (['lista', 'tablero', 'cronograma'].includes(m)) b.classList.toggle('is-on', !dia && state.vista === m);
+            if (m === 'mas') b.classList.toggle('is-on', !dia && ['calendario', 'resumen'].includes(state.vista));
+            if (m === 'nueva') b.hidden = !puedeEditar();
+        });
+    }
+
     function conectarEsqueleto() {
+        $('seg-nav-movil')?.addEventListener('click', clicNavMovil);
         $('seg-btn-nueva').addEventListener('click', () => nuevaTarea());
         $('seg-btn-guia').addEventListener('click', abrirGuiaCompleta);
         $('seg-btn-acceso').addEventListener('click', abrirAcceso);
+        $('seg-btn-historial')?.addEventListener('click', abrirHistorial);
+        $('seg-btn-avisos')?.addEventListener('click', e => menuAvisos(e.currentTarget));
         $('seg-btn-resumen').addEventListener('click', abrirResumen);
         $('seg-views').addEventListener('click', e => {
             const b = e.target.closest('[data-vista]');
@@ -4351,6 +7176,8 @@
             state.filtros.verCerradas = !state.filtros.verCerradas;
             guardarPrefs();
             renderTodo();
+            // Al ver las cerradas, también las de hace más de un año.
+            if (state.filtros.verCerradas) asegurarHistorial();
         });
         $('seg-kpis').addEventListener('click', e => { const k = e.target.closest('[data-kpi]'); if (k) clicKpi(k.dataset.kpi); });
         $('seg-espacios').addEventListener('click', e => { const b = e.target.closest('[data-espacio]'); if (b) cambiarEspacio(b.dataset.espacio); });
@@ -4442,7 +7269,7 @@
                 if (t) alternarHecha(t);
                 return;
             case 'dia-op': return menuDia(el);
-            case 'estatus': return t && menuEstatus(el, t, v => v !== t.estatus && actualizar(id, { estatus: v }));
+            case 'estatus': return t && menuEstatus(el, t, v => (v !== t.estatus || (v === 'incompleta' && puedeValidar())) && actualizar(id, { estatus: v }));
             case 'prioridad': return t && menuPrioridad(el, t, v => v !== t.prioridad && actualizar(id, { prioridad: v }));
             case 'fecha': return t && menuFecha(el, t, 'fecha_limite', v => actualizar(id, { fecha_limite: v }));
             case 'responsable': return t && menuResponsable(el, t, p => actualizar(id, patchResponsable(t, p)));
@@ -4498,6 +7325,19 @@
                 renderTodo();
                 return;
             case 'gantt-escala': state.gantt.escala = el.dataset.escala; state.gantt.inicio = null; guardarPrefs(); renderTodo(); return;
+            case 'gantt-enfocar':
+                if (!id) return;
+                state.gantt.foco = id; state.gantt.escala = 'todo'; state.gantt.cerradas.delete(id);
+                guardarPrefs(); renderTodo();
+                return;
+            case 'gantt-textos': alternarTextosGantt(); return;
+            case 'gantt-foco-quitar': state.gantt.foco = null; renderTodo(); return;
+            case 'gantt-zoom': {
+                const i = ZOOMS_GANTT.indexOf(ZOOMS_GANTT.includes(state.gantt.zoom) ? state.gantt.zoom : 1);
+                state.gantt.zoom = ZOOMS_GANTT[Math.max(0, Math.min(ZOOMS_GANTT.length - 1, i + +el.dataset.n))];
+                guardarPrefs(); renderTodo();
+                return;
+            }
             case 'sd': state.filtros.subdirecciones = [el.dataset.sd]; state.vista = 'lista'; guardarPrefs(); renderTodo(); window.scrollTo({ top: 0, behavior: 'smooth' }); return;
             case 'quitar-filtros': limpiarFiltros(); return;
             case 'nueva': return nuevaTarea();
@@ -4512,7 +7352,9 @@
         d.addEventListener('click', e => {
             const dupEnVivo = e.target.closest('#seg-dr-dup [data-dup-id]');
             if (dupEnVivo) { abrirTarea(dupEnVivo.dataset.dupId); return; }
-            const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
+            const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="asistente"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
+                '[data-ck-accion="con-fechas"], [data-ck-accion="sin-fechas"], [data-ck-accion="ver-cronograma"], [data-ck-ir], ' +
+                '[data-ck-accion="expandir"], [data-ck-accion="contraer"], [data-ck-accion="asignar"], [data-ck-accion="persona"], ' +
                 '[data-ck-accion="obs-abrir"], [data-ck-accion="adjuntar"], [data-ck-accion="archivo-quitar"], [data-ck-file], [data-ev], [data-ev-borrar], [data-coment-borrar]');
             if (!b) return;
             const ckId = b.closest('[data-ck]') && b.closest('[data-ck]').dataset.ck;
@@ -4523,6 +7365,8 @@
                 document.querySelector('#seg-ck [data-ck="' + cssEsc(ckId) + '"] .seg-ck-obs-txt')?.focus();
                 return;
             }
+            if (b.dataset.ckAccion === 'asignar') { menuQuien(b, ckId); return; }
+            if (b.dataset.ckAccion === 'persona') { menuDePersona(b, b.dataset.persona); return; }
             if (b.dataset.ckAccion === 'adjuntar') { state.subirA = ckId; $('seg-file').click(); return; }
             if (b.dataset.ckAccion === 'archivo-quitar') { e.stopPropagation(); quitarArchivoSubtarea(ckId, +b.dataset.k); return; }
             if (b.dataset.ckFile != null) {
@@ -4533,13 +7377,23 @@
             if (b.dataset.evBorrar != null) { e.stopPropagation(); borrarEvidencia(+b.dataset.evBorrar); return; }
             if (b.dataset.comentBorrar) { borrarComentario(b.dataset.comentBorrar); return; }
             if (b.dataset.ckAccion === 'agregar') { agregarSubtarea(); return; }
-            if (b.dataset.ckAccion === 'ir-fechas') {
-                const campo = document.querySelector('#seg-drawer [data-campo="fecha_inicio"]');
-                const visible = campo && (campo.closest('.fecha-ddmm')?.querySelector('.fecha-ddmm-texto') || campo);
-                if (visible) {
-                    if (typeof visible.scrollIntoView === 'function') visible.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                    visible.focus();
-                }
+            if (b.dataset.ckIr) { irASubtarea(b.dataset.ckIr); return; }
+            if (b.dataset.ckAccion === 'ver-cronograma') { verCronogramaDe(state.dr && state.dr.id); return; }
+            if (b.dataset.ckAccion === 'con-fechas' || b.dataset.ckAccion === 'sin-fechas') {
+                state.dr.ckFechas = b.dataset.ckAccion === 'con-fechas';
+                if (!state.dr.ckFechas && state.dr.ckBorrador) { delete state.dr.ckBorrador.ini; delete state.dr.ckBorrador.fin; }
+                repintarChecklist(true);
+                return;
+            }
+            if (b.dataset.ckAccion === 'ir-fechas') { verDatosTarea('fecha_inicio'); return; }
+            if (b.dataset.ckAccion === 'expandir' || b.dataset.ckAccion === 'contraer') {
+                const dr = state.dr;
+                const abiertas = (dr.ckEditar || []).filter(x => x !== ckId);
+                dr.ckEditar = b.dataset.ckAccion === 'expandir' ? abiertas.concat(ckId) : abiertas;
+                repintarChecklist();
+                const fila = document.querySelector('#seg-ck [data-ck="' + cssEsc(ckId) + '"]');
+                const ir = fila && fila.querySelector(b.dataset.ckAccion === 'expandir' ? 'input[data-ck-accion="texto"]' : '.seg-ck-resumen');
+                if (ir) setTimeout(() => { try { ir.focus({ preventScroll: true }); } catch (_) { /* nada */ } }, 0);
                 return;
             }
             if (b.dataset.ckAccion === 'repartir') {
@@ -4547,11 +7401,26 @@
                 guardarChecklist(C.repartirSubtareas(t.checklist || [], t.fecha_inicio, t.fecha_limite));
                 return;
             }
+            if (b.dataset.ckAccion === 'asistente') { abrirAsistenteFechas(); return; }
             if (b.dataset.ckAccion === 'borrar') { quitarSubtarea(ckId); return; }
             if (b.dataset.ev != null) { abrirEvidencia(+b.dataset.ev); return; }
             accionPanel(b.dataset.dr, b);
         });
         d.addEventListener('input', e => {
+            if (e.target.id === 'seg-ck-nuevo') {
+                state.dr.ckBorrador = Object.assign({}, state.dr.ckBorrador, { texto: e.target.value });
+                return;
+            }
+            // El nombre de una subtarea se guarda solo al dejar de escribir.
+            if (e.target.dataset.ckAccion === 'texto') {
+                const cid = e.target.closest('[data-ck]').dataset.ck;
+                const el = e.target;
+                const p = state.drTimers['ck:' + cid] || (state.drTimers['ck:' + cid] = {});
+                clearTimeout(p.timer);
+                p.fn = () => { delete state.drTimers['ck:' + cid]; guardarTextoSubtarea(cid, el.value); };
+                p.timer = setTimeout(p.fn, 700);
+                return;
+            }
             if (e.target.dataset.ckAccion === 'obs') {
                 const cid = e.target.closest('[data-ck]').dataset.ck;
                 const el = e.target;
@@ -4595,16 +7464,41 @@
                 const ini = $('seg-ck-nueva-ini'), fin = $('seg-ck-nueva-fin');
                 if (el === ini && ini.value && (!fin.value || fin.value < ini.value)) fin.value = ini.value;
                 if (el === fin && fin.value && ini.value > fin.value) ini.value = fin.value;
+                state.dr.ckBorrador = Object.assign({}, state.dr.ckBorrador, { ini: ini.value, fin: fin.value });
                 return;
             }
-            if (el.dataset.ckAccion === 'marcar' || el.dataset.ckAccion === 'texto') {
+            if (el.dataset.ckAccion === 'texto') {
+                const cid = el.closest('[data-ck]').dataset.ck;
+                const p = state.drTimers['ck:' + cid];
+                if (p) clearTimeout(p.timer);
+                delete state.drTimers['ck:' + cid];
+                guardarTextoSubtarea(cid, el.value);
+                return;
+            }
+            if (el.dataset.ckAccion === 'marcar') {
                 const t = tareaDelPanel();
                 const cid = el.closest('[data-ck]').dataset.ck;
-                guardarChecklist((t.checklist || []).map(i => i.id !== cid ? i
-                    : Object.assign({}, i, el.dataset.ckAccion === 'marcar' ? { hecho: el.checked } : { texto: el.value.trim() || i.texto })));
+                if (marcarSubtarea(t, cid, el)) return;
+                guardarChecklist((t.checklist || []).map(i => i.id !== cid ? i : Object.assign({}, i, { hecho: el.checked })));
             }
         });
+        d.addEventListener('wheel', () => { state.ckMovio = true; }, { passive: true });
+        d.addEventListener('touchmove', () => { state.ckMovio = true; }, { passive: true });
+        // Pegar una lista en «Nueva subtarea»: una subtarea por renglón.
+        d.addEventListener('paste', e => {
+            if (e.target.id !== 'seg-ck-nuevo') return;
+            const datos = e.clipboardData || window.clipboardData;
+            const lineas = C.lineasDeLista(datos ? datos.getData('text') : '', C.LIMITES.titulo);
+            if (lineas.length < 2) return;
+            e.preventDefault();
+            agregarVariasSubtareas(lineas);
+        });
         d.addEventListener('focusout', e => {
+            if (e.target.dataset && e.target.dataset.ckAccion === 'texto') {
+                const p = state.drTimers['ck:' + e.target.closest('[data-ck]').dataset.ck];
+                if (p && p.fn) { clearTimeout(p.timer); p.fn(); }
+                return;
+            }
             if (e.target.dataset && e.target.dataset.ckAccion === 'obs') {
                 const p = state.drTimers['obs:' + e.target.closest('[data-ck]').dataset.ck];
                 if (p && p.fn) { clearTimeout(p.timer); p.fn(); }
@@ -4619,6 +7513,15 @@
                 agregarSubtarea();
                 return;
             }
+            if (e.target.matches && e.target.matches('[data-persona], .seg-res-t.is-equipo') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); return; }
+            if (e.target.dataset && e.target.dataset.ckIr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); irASubtarea(e.target.dataset.ckIr); return; }
+            // Enter en una subtarea: queda guardada y el cursor pasa a la nueva.
+            if (e.target.dataset && e.target.dataset.ckAccion === 'texto' && e.key === 'Enter') {
+                e.preventDefault();
+                const nuevo = $('seg-ck-nuevo');
+                if (nuevo) nuevo.focus(); else e.target.blur();
+                return;
+            }
             if (e.target.id === 'seg-dr-titulo' && e.key === 'Enter') {
                 e.preventDefault();
                 if (state.dr && state.dr.modo === 'crear' && (e.ctrlKey || e.metaKey)) crearDesdePanel();
@@ -4628,7 +7531,45 @@
             if (e.target.id === 'seg-composer' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviarComentario(); return; }
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && state.dr && state.dr.modo === 'crear') { e.preventDefault(); crearDesdePanel(); }
         });
-        d.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('#seg-drop'); if (z) { e.preventDefault(); z.classList.add('is-over'); } });
+        // Arrastrar a un responsable a su subtarea.
+        const destino = e => state.arrastra && e.target.closest ? e.target.closest('#seg-ck .seg-ck-lista [data-ck]') : null;
+        const sinDestino = salvo => d.querySelectorAll('.seg-ck-item.is-soltar').forEach(x => { if (x !== salvo) x.classList.remove('is-soltar'); });
+        // Desde que se agarra a la persona hasta que se suelta, el panel no se repinta.
+        const soltar = () => {
+            state.agarre = false;
+            if (state.pintarAlSoltar) { state.pintarAlSoltar = false; pintarDrawer(); }
+        };
+        const finArrastre = () => { state.arrastra = null; d.classList.remove('is-repartiendo'); sinDestino(); soltar(); };
+        d.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('[data-persona]')) state.agarre = true; });
+        // Un clic suelta después de abrir su menú; y si el dedo sólo desplazó la pantalla, también.
+        ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, () => {
+            if (state.agarre) setTimeout(() => { if (!state.arrastra) soltar(); }, 0);
+        }));
+        d.addEventListener('dragstart', e => {
+            const p = e.target.closest && e.target.closest('[data-persona]');
+            if (!p) return;
+            state.arrastra = p.dataset.persona;
+            state.agarre = true;
+            e.dataTransfer.effectAllowed = 'copy';
+            e.dataTransfer.setData('text/plain', state.arrastra);
+            d.classList.add('is-repartiendo');
+        });
+        d.addEventListener('dragend', finArrastre);
+        d.addEventListener('dragover', e => {
+            const f = destino(e);
+            sinDestino(f);
+            if (f) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; f.classList.add('is-soltar'); }
+        });
+        d.addEventListener('drop', e => {
+            const f = destino(e);
+            if (!state.arrastra) return;
+            // Soltar el nombre sobre un campo de texto no debe escribirlo ahí.
+            e.preventDefault();
+            const persona = state.arrastra;
+            finArrastre();
+            if (f) asignarA(f.dataset.ck, persona, true);
+        });
+        d.addEventListener('dragover', e => { const z = !state.arrastra && e.target.closest && e.target.closest('#seg-drop'); if (z) { e.preventDefault(); z.classList.add('is-over'); } });
         d.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('#seg-drop'); if (z) z.classList.remove('is-over'); });
         d.addEventListener('drop', e => {
             const z = e.target.closest && e.target.closest('#seg-drop');
@@ -4656,6 +7597,31 @@
             if (e.target === e.currentTarget) cerrarConfirmar(false);
         });
         $('seg-modal').addEventListener('click', e => {
+            if (state.entrega) {
+                const be = e.target.closest('[data-ent]');
+                if (e.target === e.currentTarget || (be && be.dataset.ent === 'cancelar')) { terminarEntrega(false); return; }
+                if (be && be.dataset.ent === 'entregar') { confirmarEntrega(); return; }
+                if (be && be.dataset.ent === 'archivo') { $('seg-ent-file')?.click(); return; }
+                const q = e.target.closest('[data-ent-quitar]');
+                if (q) {
+                    const a = state.entrega.archivos.splice(+q.dataset.entQuitar, 1)[0];
+                    if (a && a.url && URL.revokeObjectURL) URL.revokeObjectURL(a.url);
+                    pintarEntrega();
+                }
+                return;
+            }
+            const hf = e.target.closest('[data-hist-f]');
+            if (hf && state.hist) { state.hist.filtro = hf.dataset.histF; cargarHistorial(); return; }
+            const hv = e.target.closest('[data-hist-ver]');
+            if (hv && state.hist) {
+                const k = hv.dataset.histVer;
+                if (state.hist.abiertos.has(k)) state.hist.abiertos.delete(k); else state.hist.abiertos.add(k);
+                pintarHistorial();
+                return;
+            }
+            if (e.target.closest('[data-hist-mas]') && state.hist) { cargarHistorial(true); return; }
+            const ha = e.target.closest('[data-hist-abrir]');
+            if (ha) { const m = $('seg-modal'); m.hidden = true; m.innerHTML = ''; state.hist = null; abrirTarea(ha.dataset.histAbrir); return; }
             const opRep = e.target.closest('[data-rep]');
             if (opRep && state.reporte) {
                 state.reporte[opRep.dataset.rep] = opRep.dataset.rv;
@@ -4670,11 +7636,14 @@
             if (resolverDuplicado && (e.target === e.currentTarget || e.target.closest('[data-m="cerrar"]'))) { terminarDuplicado('cancelar'); return; }
             if (e.target.closest('[data-m="nueva"]')) { e.currentTarget.hidden = true; e.currentTarget.innerHTML = ''; nuevaTarea(); return; }
             if (e.target === e.currentTarget || e.target.closest('[data-m="cerrar"]')) { e.currentTarget.hidden = true; e.currentTarget.innerHTML = ''; return; }
+            const pend = e.target.closest('[data-acc-pend]');
+            if (pend) { elegirPendiente(+pend.dataset.accPend); return; }
             const cuenta = e.target.closest('[data-acc-cuenta]');
             if (cuenta) { elegirCuenta(+cuenta.dataset.accCuenta); return; }
             if (!e.target.closest('.seg-acc-add, #seg-acc-sugs')) cerrarSugCuentas();
             if (e.target.closest('[data-m="agregar"]')) { agregarAcceso(); return; }
             if (e.target.closest('[data-m="completar"]')) { completarAreas(); return; }
+            if (e.target.closest('[data-m="limpiar-bajas"]')) { limpiarBajas(); return; }
             if (e.target.closest('[data-m="usar-sugerida"]')) { const h = $('seg-acc-hint'); if (h && $('seg-acc-area')) { $('seg-acc-area').value = h.dataset.valor || ''; state.acceso.areaTocada = false; sugerirAreaNueva(); } return; }
             const ap = e.target.closest('[data-acc-aplicar]');
             if (ap) { guardarArea(ap.dataset.accAplicar, { subdireccion: ap.dataset.sd, gerencia: ap.dataset.ger }).then(ok => ok && cargarAcceso()); return; }
@@ -4691,10 +7660,23 @@
             }
         });
         $('seg-modal').addEventListener('change', e => {
+            if (e.target.id === 'seg-ent-file') { agregarArchivosEntrega(e.target.files); e.target.value = ''; return; }
             if (e.target.dataset.repF && state.reporte) { state.reporte[e.target.dataset.repF] = e.target.value; pintarResumenOpciones(); return; }
             if (e.target.id === 'seg-acc-area') { state.acceso.areaTocada = true; sugerirAreaNueva(); return; }
             const ar = e.target.closest('[data-acc-area]');
             if (ar) { guardarArea(ar.dataset.accArea, leerArea(ar.value)).then(ok => ok && cargarAcceso()); return; }
+            const v = e.target.closest('[data-acc-valida]');
+            if (v) {
+                const email = v.dataset.accValida;
+                const si = v.checked;
+                sb().then(c => c.from('seguimiento_acceso').update({ puede_validar: si }).eq('email', email)).then(r => {
+                    if (r.error) { v.checked = !si; toast('No se cambió: ' + errTxt(r.error), 'error'); return; }
+                    toast(si ? email.split('@')[0] + ' ya puede validar las tareas de su área. Se aplica cuando vuelva a entrar.'
+                        : email.split('@')[0] + ' ya no valida tareas.', 'ok');
+                    cargarAcceso();
+                });
+                return;
+            }
             const s = e.target.closest('[data-acc-rol]');
             if (!s) return;
             sb().then(c => c.from('seguimiento_acceso').update({ rol: s.value }).eq('email', s.dataset.accRol)).then(r => {
@@ -4704,6 +7686,12 @@
         });
         let tSugerir = 0;
         $('seg-modal').addEventListener('input', e => {
+            if (e.target.id === 'seg-ent-nota' && state.entrega) {
+                clearTimeout(state.entrega.tPrev);
+                state.entrega.tPrev = setTimeout(pintarEntrega, 250);
+                return;
+            }
+            if (e.target.id === 'seg-hist-q' && state.hist) { state.hist.q = e.target.value; pintarHistorial(); return; }
             if (e.target.id !== 'seg-acc-user' && e.target.id !== 'seg-acc-nombre') return;
             state.acceso.q = e.target.value;
             state.acceso.sugIdx = -1;
@@ -4746,12 +7734,16 @@
                 const sd = C.SUBDIR[el.dataset.v];
                 const patch = { subdireccion: el.dataset.v };
                 if (t.gerencia && sd && !sd.gerencias.includes(t.gerencia)) patch.gerencia = null;
-                return cambiarDesdePanel(patch);
+                cambiarDesdePanel(patch);
+                return autoSubdirector();
             }
             case 'q-fecha': return cambiarDesdePanel({ fecha_limite: t.fecha_limite === el.dataset.v ? null : el.dataset.v });
             case 'q-prio': return cambiarDesdePanel({ prioridad: el.dataset.v });
             case 'q-clase': return cambiarDesdePanel({ clase: el.dataset.v });
             case 'detalles': dr.detalles = !dr.detalles; pintarDrawer(); return;
+            case 'datos': flushTextos(); dr.datos = !dr.datos; pintarDrawer(); return;
+            case 'ver-datos': return verDatosTarea(el.dataset.ir);
+            case 'subs': dr.subsAbiertas = true; pintarDrawer(); $('seg-ck-nuevo')?.focus(); return;
             case 'pista-ok': state.guiaOculta = true; guardarPrefs(); pintarDrawer(); return;
             case 'whatsapp': return recordar(t.id, el);
             case 'estatus': return menuEstatus(el, t, v => cambiarDesdePanel({ estatus: v }));
@@ -4763,6 +7755,7 @@
                     const patch = { subdireccion: v };
                     if (t.gerencia && sd && !sd.gerencias.includes(t.gerencia)) patch.gerencia = null;
                     cambiarDesdePanel(patch);
+                    autoSubdirector();
                 });
             case 'gerencia': {
                 const sd = C.SUBDIR[t.subdireccion];
@@ -4778,6 +7771,9 @@
                 });
             }
             case 'responsable': return menuResponsable(el, t, p => cambiarDesdePanel(patchResponsable(t, p)));
+            case 'otro-agregar': return menuResponsable(el, t, p => agregarOtro(t, p), { otro: true });
+            case 'otro-quitar': return cambiarDesdePanel({ corresponsables: otrosDe(t).filter((_, i) => i !== +el.dataset.i) });
+            case 'otro-nota': return notaDeOtro(el, t, +el.dataset.i);
             case 'clase':
                 return menuSimple(el, '¿En qué espacio va?', C.CLASES.map(x => ({ valor: x.clave, texto: x.nombre, sub: x.ayuda, icono: x.icono })), C.claseDe(t), v => {
                     if (v === C.claseDe(t)) return;
@@ -4789,6 +7785,7 @@
             case 'completar': return alternarHecha(t);
             case 'validar': return validarTarea(t);
             case 'regresar': return regresarTarea(t);
+            case 'incompleta': return marcarIncompleta(t);
             case 'retirar': return retirarEntrega(t);
             case 'reabrir': return actualizar(t.id, { estatus: 'pendiente' });
             case 'aviso':
@@ -4817,7 +7814,7 @@
                     { valor: 'duplicar', texto: 'Duplicar tarea', icono: 'clone' },
                 ];
                 if (puedeEditar() && C.estaAbierta(t)) items.push({ valor: 'cancelar', texto: 'Marcar como cancelada', icono: 'ban' });
-                if (esAdmin()) items.push({ sep: true }, { valor: 'eliminar', texto: 'Eliminar definitivamente', icono: 'trash', peligro: true });
+                if (puedeEliminar()) items.push({ sep: true }, { valor: 'eliminar', texto: 'Eliminar definitivamente', icono: 'trash', peligro: true });
                 return abrirMenu(el, {
                     items, ancho: 240,
                     alElegir: v => {
@@ -4979,7 +7976,7 @@
             if (resolverConfirmar) { cerrarConfirmar(false); e.preventDefault(); return; }
             if (state.menu) { cerrarMenu(); e.preventDefault(); return; }
             const m = $('seg-modal');
-            if (m && !m.hidden) { if (resolverDuplicado) terminarDuplicado('cancelar'); else { m.hidden = true; m.innerHTML = ''; } return; }
+            if (m && !m.hidden) { if (state.entrega) terminarEntrega(false); else if (resolverDuplicado) terminarDuplicado('cancelar'); else { m.hidden = true; m.innerHTML = ''; } return; }
             if (state.dr) {
                 // Con un comentario o descripción a medio escribir, Esc sólo sale del campo.
                 const a = document.activeElement;
@@ -4993,6 +7990,7 @@
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
         if (state.dr || document.querySelector('.modal.show')) return;
         if (e.key === '/') { e.preventDefault(); $('seg-q')?.focus(); }
+        if ((e.key === 't' || e.key === 'T') && state.vista === 'cronograma') { e.preventDefault(); alternarTextosGantt(); }
         else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nuevaTarea(); }
     }
 
@@ -5115,6 +8113,7 @@
     function estadoAtencion(x) {
         if (x.situacion === 'vencida') return { txt: -x.dias === 1 ? '1 día de atraso' : -x.dias + ' días de atraso', cls: 'rojo' };
         if (x.situacion === 'vence_hoy') return { txt: 'Vence hoy', cls: 'naranja' };
+        if (x.tarea.estatus === 'incompleta') return { txt: 'Incompleta', cls: 'incompleta' };
         if (x.tarea.estatus === 'detenida') return { txt: 'Detenida', cls: 'detenida' };
         const txt = x.dias === 1 ? 'Vence mañana' : 'Vence en ' + x.dias + ' días';
         return { txt, cls: x.situacion === 'a_tiempo' ? 'tiempo' : 'ambar' };
@@ -5134,6 +8133,7 @@
        pinta como una barra del alto de los accesos directos (cifras en chips y
        semáforo en luces); el detalle se despliega debajo sólo cuando se pide. */
     const ABREV = { SSO: 'SSO', SSA: 'SSA', SSC: 'SSC', SI: 'ING', SGE: 'SGE', DO: 'DO' };
+    const nivelCumplimiento = p => (p >= 85 ? 'is-bien' : p >= 60 ? 'is-regular' : 'is-mal');
 
     function pintarMando() {
         const el = $('seg-mando');
@@ -5148,7 +8148,10 @@
             && t.estatus !== 'por_validar' && t.fecha_limite && t.fecha_limite <= h).length : 0;
         const opciones = opcionesMando();
         const verArea = alc.tipo === 'todo';
-        const alDia = !r.vencidas && !r.semana && !r.detenidas && !(esAdmin() && state.conValidacion && r.porValidar);
+        // Por validar: las que esperan a quien está conectado (su nivel de la cadena, o lo de siempre).
+        const miValidar = state.conValidacion ? C.filtrarAlcance(formales, alc).filter(esMiTurno).length : 0;
+        const conValidar = state.conValidacion && (puedeValidar() || miValidar > 0);
+        const alDia = !r.vencidas && !r.semana && !r.detenidas && !r.incompletas && !miValidar;
         // Lo siguiente que vence, para que el detalle nunca quede vacío.
         const proximas = r.atencion.length ? [] : C.filtrarAlcance(formales, alc)
             .filter(t => C.estaAbierta(t) && t.fecha_limite && C.diasEntre(h, t.fecha_limite) >= 0)
@@ -5160,6 +8163,12 @@
             ? '<button type="button" class="seg-mando-chip is-' + cls + '" data-mando="filtro" data-filtro="' + filtro + '"' + tip(plural(n, uno, varios), 'Abrir Seguimiento con sólo éstas.', { ico }) + '>' +
                 '<i class="fas fa-' + ico + '"></i><b>' + n + '</b>' + (n === 1 ? uno : varios) + '</button>'
             : '';
+        // Recuadro del detalle: ícono, cifra grande y qué es. En cero se ve apagado.
+        const stat = (acc, filtro, n, lbl, cls, ico) =>
+            '<button type="button" class="seg-mando-stat is-' + cls + (n ? '' : ' is-cero') + '" data-mando="' + acc + '"' + (filtro ? ' data-filtro="' + filtro + '"' : '') + '>' +
+              '<span class="seg-mando-stat-ico" aria-hidden="true"><i class="fas fa-' + ico + '"></i></span>' +
+              '<span class="seg-mando-stat-txt"><b>' + (n || 0) + '</b><small>' + esc(lbl) + '</small></span></button>';
+        const maxAbiertas = Math.max(1, ...desglose.map(d => d.abiertas || 0));
 
         // Semáforo en luces: sólo en la vista de toda la Dirección (una por subdirección).
         const luces = verArea
@@ -5176,10 +8185,10 @@
             return '<div class="seg-mando-fila is-' + e.cls + '">' +
                 '<span class="seg-mando-luz" aria-hidden="true"></span>' +
                 '<button type="button" class="seg-mando-info" data-mando="ver" data-id="' + esc(t.id) + '">' +
-                  '<span class="seg-mando-nom"><span class="seg-mando-folio">' + esc(C.folio(t.folio)) + '</span>' + esc(recortar(t.titulo, 70)) + '</span>' +
+                  '<span class="seg-mando-nom"><span class="seg-mando-folio">' + esc(C.folio(t)) + '</span>' + esc(recortar(t.titulo, 70)) + '</span>' +
                   '<span class="seg-mando-meta">' +
                     (verArea && sd ? '<span>' + esc(sd.corto) + '</span>' : (t.gerencia ? '<span>' + esc(t.gerencia) + '</span>' : '')) +
-                    '<span>' + esc(t.responsable || 'Sin responsable') + '</span></span>' +
+                    '<span>' + esc(responsablesTxt(t) || 'Sin responsable') + '</span></span>' +
                 '</button>' +
                 '<span class="seg-mando-estado">' + esc(e.txt) + '</span>' +
                 (t.responsable ? '<button type="button" class="seg-icon-btn seg-mando-wa" data-mando="whatsapp" data-id="' + esc(t.id) + '"' + tip('Recordar por WhatsApp', 'A ' + t.responsable + ', con lo que falta.', { ico: 'comment' }) + ' aria-label="Recordar por WhatsApp"><i class="fab fa-whatsapp"></i></button>' : '<span class="seg-mando-wa-vacio"></span>') +
@@ -5189,6 +8198,7 @@
         const tituloDesglose = alc.tipo === 'todo' ? 'Por subdirección' : alc.tipo === 'subdireccion' ? 'Por gerencia' : 'Por responsable';
         const filaDesglose = d => '<button type="button" class="seg-mando-sem is-' + d.nivel + '" data-mando="area" data-tipo="' + alc.tipo + '" data-clave="' + esc(d.clave) + '">' +
             '<span class="seg-mando-luz" aria-hidden="true"></span><span class="seg-mando-sem-nom">' + esc(d.nombre) + '</span>' +
+            '<span class="seg-mando-sem-bar" aria-hidden="true"><i style="width:' + Math.round(((d.abiertas || 0) / maxAbiertas) * 100) + '%"></i></span>' +
             '<span class="seg-mando-sem-num">' + (d.vencidas ? '<b class="is-rojo">' + d.vencidas + '</b>' : '') + (d.porVencer ? '<b class="is-ambar">' + d.porVencer + '</b>' : '') +
               '<span>' + (d.abiertas || '—') + '</span></span></button>';
         const filaRenovacion = x => '<button type="button" class="seg-mando-ren' + (x.dias <= 30 ? ' is-pronto' : '') + '" data-mando="ver" data-id="' + esc(x.tarea.id) + '">' +
@@ -5208,11 +8218,14 @@
                     ? '<span class="seg-mando-ok"><i class="fas fa-circle-check"></i>Todo al día</span>'
                     : chip('vencida', r.vencidas, 'vencida', 'vencidas', 'rojo', 'triangle-exclamation') +
                       chip('semana', r.semana, 'vence esta semana', 'vencen esta semana', 'ambar', 'hourglass-half') +
+                      chip('incompleta', r.incompletas, 'incompleta', 'incompletas', 'rosa', 'circle-exclamation') +
                       chip('detenida', r.detenidas, 'detenida', 'detenidas', 'naranja', 'circle-pause') +
-                      (esAdmin() && state.conValidacion ? chip('validar', r.porValidar, 'por validar', 'por validar', 'cian', 'stamp') : '')) +
+                      (conValidar ? chip('validar', miValidar, 'por validar', 'por validar', 'cian', 'stamp') : '')) +
                 chip('diarias', diariasHoy, 'diaria para hoy', 'diarias para hoy', 'sol', 'sun') +
-                '<span class="seg-mando-dato">' + (r.abiertas ? plural(r.abiertas, 'abierta', 'abiertas') : 'Sin tareas abiertas') +
-                  (r.cumplimiento == null ? '' : ' · <b>' + r.cumplimiento + '%</b> a tiempo') + '</span>' +
+                '<span class="seg-mando-dato">' +
+                  (r.cumplimiento == null ? '' : '<span class="seg-mando-anillo ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"></span>') +
+                  '<span class="seg-mando-dato-txt">' + (r.abiertas ? plural(r.abiertas, 'abierta', 'abiertas') : 'Sin tareas abiertas') +
+                  (r.cumplimiento == null ? '' : ' · <b>' + r.cumplimiento + '%</b> a tiempo') + '</span></span>' +
               '</div>' +
               luces +
               '<button type="button" class="seg-mando-toggle" data-mando="toggle" aria-expanded="' + Boolean(mando.abierto) + '" aria-controls="seg-mando-pop">' +
@@ -5223,26 +8236,41 @@
                 (opciones.length > 1 ? '<div class="seg-mando-alcance" role="group" aria-label="Qué ver">' + opciones.map((o, i) =>
                     '<button type="button" class="' + (o.tipo === alc.tipo ? 'is-on' : '') + '" data-mando="alcance" data-i="' + i + '" aria-pressed="' + (o.tipo === alc.tipo) + '">' + etiquetaAlcance(o) + '</button>').join('') + '</div>'
                   : '<span class="seg-mando-pop-t">' + esc(nombreAlcance(alc)) + '</span>') +
-                '<span class="seg-mando-corte">Corte: ' + esc(C.fechaLarga(h)) + '</span>' +
+                '<span class="seg-mando-corte"><i class="far fa-calendar" aria-hidden="true"></i>Corte: ' + esc(C.fechaLarga(h)) + '</span>' +
                 (puedeEditar() ? '<button type="button" class="seg-btn seg-btn-sm seg-btn-primary" data-mando="instruccion"><i class="fas fa-bullhorn"></i>Dar una instrucción</button>' : '') +
                 '<button type="button" class="seg-btn seg-btn-sm" data-mando="abrir">Abrir Seguimiento<i class="fas fa-arrow-right"></i></button>' +
               '</div>' +
+              // Las cifras grandes de un vistazo; cada una abre Seguimiento ya filtrado.
+              '<div class="seg-mando-stats">' +
+                stat('abrir', '', r.abiertas, 'Abiertas', 'acero', 'layer-group') +
+                stat('filtro', 'vencida', r.vencidas, r.vencidas === 1 ? 'Vencida' : 'Vencidas', 'rojo', 'triangle-exclamation') +
+                stat('filtro', 'semana', r.semana, 'Vencen esta semana', 'ambar', 'hourglass-half') +
+                (conValidar ? stat('filtro', 'validar', miValidar, 'Por validar', 'cian', 'stamp') : '') +
+                (r.cumplimiento == null ? '' :
+                  '<div class="seg-mando-stat is-anillo">' +
+                    '<span class="seg-mando-anillo is-grande ' + nivelCumplimiento(r.cumplimiento) + '" style="--p:' + r.cumplimiento + '" aria-hidden="true"><b>' + r.cumplimiento + '%</b></span>' +
+                    '<span class="seg-mando-stat-txt"><b>' + r.cumplimiento + '%</b><small>Entregadas a tiempo</small></span></div>') +
+              '</div>' +
               '<div class="seg-mando-pop-grid">' +
-                '<section class="seg-mando-col">' +
-                  '<h3>Requiere atención<span class="seg-mando-n">' + r.atencion.length + '</span>' +
+                '<section class="seg-mando-col seg-mando-card">' +
+                  '<h3><i class="fas fa-bell" aria-hidden="true"></i>Requiere atención<span class="seg-mando-n">' + r.atencion.length + '</span>' +
                     (r.atencion.length > LIMITE_ATENCION ? '<button type="button" class="seg-link" data-mando="abrir">Ver todas</button>' : '') + '</h3>' +
                   (r.atencion.length
                       ? '<div class="seg-mando-lista">' + r.atencion.slice(0, LIMITE_ATENCION).map(filaAtencion).join('') + '</div>'
                       : '<p class="seg-mando-vacio"><i class="fas fa-circle-check"></i>Nada vencido, por vencer ni detenido.</p>' +
-                        (proximas.length ? '<h3 class="seg-mando-h3-sep">Próximas</h3><div class="seg-mando-lista">' + proximas.map(filaAtencion).join('') + '</div>' : '')) +
+                        (proximas.length ? '<h3 class="seg-mando-h3-sep"><i class="fas fa-calendar-day" aria-hidden="true"></i>Próximas</h3><div class="seg-mando-lista">' + proximas.map(filaAtencion).join('') + '</div>' : '')) +
                 '</section>' +
-                '<section class="seg-mando-col">' +
-                  '<h3>' + tituloDesglose + '</h3>' +
-                  (desglose.length ? '<div class="seg-mando-semaforo">' + desglose.map(filaDesglose).join('') + '</div>' : '<p class="seg-mando-vacio">Sin tareas abiertas.</p>') +
-                  '<h3 class="seg-mando-h3-sep">Renovaciones · 90 días</h3>' +
-                  (r.renovaciones.length ? '<div class="seg-mando-rens">' + r.renovaciones.slice(0, 4).map(filaRenovacion).join('') + '</div>'
-                      : '<p class="seg-mando-vacio">Ninguna licencia ni certificado por vencer.</p>') +
-                '</section>' +
+                '<div class="seg-mando-col seg-mando-col-der">' +
+                  '<section class="seg-mando-card">' +
+                    '<h3><i class="fas fa-sitemap" aria-hidden="true"></i>' + tituloDesglose + '</h3>' +
+                    (desglose.length ? '<div class="seg-mando-semaforo">' + desglose.map(filaDesglose).join('') + '</div>' : '<p class="seg-mando-vacio">Sin tareas abiertas.</p>') +
+                  '</section>' +
+                  '<section class="seg-mando-card">' +
+                    '<h3><i class="fas fa-rotate" aria-hidden="true"></i>Renovaciones · 90 días</h3>' +
+                    (r.renovaciones.length ? '<div class="seg-mando-rens">' + r.renovaciones.slice(0, 4).map(filaRenovacion).join('') + '</div>'
+                        : '<p class="seg-mando-vacio"><i class="fas fa-shield-halved"></i>Ninguna licencia ni certificado por vencer.</p>') +
+                  '</section>' +
+                '</div>' +
               '</div>' +
             '</div>';
         // El globo del menú cuenta las vencidas de su propia área.
@@ -5253,6 +8281,14 @@
         mando.abierto = Boolean(si);
         pintarMando();
     }
+
+    // Cambió el cargo de alguien en Administración de usuarios: volver a pedir
+    // la lista de responsables (la próxima vez que se abra o, si está abierta, ya).
+    window.addEventListener('aifa:cargos-cambiaron', () => {
+        if (state.personasPromesa) return;
+        state.personasCargadas = false;
+        if (state.cargado) cargarPersonas();
+    });
 
     // Esc cierra el detalle (si no hay otra ventana del módulo encima).
     document.addEventListener('keydown', e => {
@@ -5305,7 +8341,7 @@
             abrirSeguimiento(f === 'vencida' ? { situacion: 'vencida' } : f === 'semana' ? { situacion: 'por_vencer' }
                 : f === 'validar' ? { estatus: ['por_validar'] }
                 : f === 'diarias' ? { espacio: 'diaria' }
-                : f === 'detenida' ? { estatus: ['detenida'] } : f === 'cumplimiento' ? { vista: 'resumen' } : {});
+                : f === 'detenida' ? { estatus: ['detenida'] } : f === 'incompleta' ? { estatus: ['incompleta'] } : f === 'cumplimiento' ? { vista: 'resumen' } : {});
             return;
         }
         if (acc === 'area') {
@@ -5320,11 +8356,31 @@
         const sec = asegurarSeccion();
         if (!sec) return;
         cargarPrefs();
+        // Abierta desde un aviso al teléfono: ?seg_tarea=…#seguimiento
+        try {
+            const u = new URL(location.href);
+            const id = u.searchParams.get('seg_tarea');
+            if (id && /^[0-9a-f-]{36}$/i.test(id)) {
+                state.tareaPendiente = id;
+                u.searchParams.delete('seg_tarea');
+                history.replaceState(null, '', u.pathname + u.search + u.hash);
+            }
+        } catch (_) { /* sin URL: nada */ }
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+            navigator.serviceWorker.addEventListener('message', ev => {
+                const d = ev.data || {};
+                if (d.tipo !== 'aifa-abrir-tarea' || !d.tarea) return;
+                state.tareaPendiente = d.tarea;
+                if (seccionActiva() && state.cargado) abrirTareaPendiente();
+                else { const link = $('menu-seguimiento'); if (link) link.click(); else if (typeof window.showSection === 'function') window.showSection('seguimiento'); }
+            });
+        }
+        window.addEventListener('aifa:push-cambio', () => pintarBotonAvisos());
         new MutationObserver(() => {
             if (seccionActiva()) { if (!state.cargado || !$('seg-body')) entrar(); else if (state.sucio) renderTodo(); }
             else {
                 if (state.dr) cerrarDrawer(true);
-                // Sin tiempo real: lo que cambien los demás se lee al volver.
+                // Lo de los demás llega en tiempo real; al volver se relee igual, por si algo se perdió.
                 state.cargado = false;
             }
         }).observe(sec, { attributes: true, attributeFilter: ['class'] });

@@ -1,0 +1,52 @@
+/* ==========================================================================
+   Encabezado dentro de un módulo, en teléfono y tableta: un solo renglón de
+   botones (el del inicio está en inicio-movil.css; la computadora no cambia).
+   Ahí importa el módulo: el nombre, el rol y la fecha ya están en el inicio, y
+   «Cerrar sesión» en el menú del usuario. Estadística trae su propio encabezado.
+   Se carga después de style.css y director-general.css.
+   ========================================================================== */
+@media (max-width: 991.98px) {
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header { margin-bottom: 8px !important; padding: 8px 12px !important; border-radius: 0 0 16px 16px; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header > .container-fluid { padding: 0; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-content { position: relative; display: flex !important; flex-flow: row nowrap !important; align-items: center; justify-content: flex-start !important; gap: 7px !important; min-height: 0; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-center-content,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-center-content .header-title-row,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content { display: contents !important; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-brand-block { order: 1; flex: none; width: auto !important; margin: 0 !important; gap: 10px; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .navdeck-back-btn { order: 2; position: static; flex: none; margin: 0 auto 0 0; transform: none; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .seg-campana { order: 4; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user { order: 5; position: static; flex: none; width: auto; margin: 0; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .btn { order: 6; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-brand-block .aifa-logo,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-center-content .main-title,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-title-row > .header-logo,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-subtext,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .clocks-wrapper,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-texto,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-chev,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) #flying-plane,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .logout-button-mobile { display: none !important; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .sidebar-toggler-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .navdeck-back-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .seg-campana,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .btn:not(.d-none) { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 0; min-height: 0; margin-top: 0; margin-bottom: 0; padding: 0; border-radius: 12px; line-height: 1; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .seg-campana[hidden] { display: none; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .btn span { display: none !important; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .btn i { margin: 0; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-btn .hdr-user-icono { width: 30px; height: 30px; font-size: .88rem; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-menu { top: 48px; right: 0; left: auto; width: min(17.5rem, calc(100vw - 24px)); }
+}
+/* Tableta: cabe también el nombre del aeropuerto. */
+@media (min-width: 600px) and (max-width: 991.98px) {
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-center-content .main-title { display: block !important; order: 3; flex: 1 1 0; min-width: 0; margin: 0 8px; overflow: hidden; text-align: left !important; font-size: 1rem !important; white-space: nowrap; text-overflow: ellipsis; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .navdeck-back-btn { margin-right: 0; }
+}
+@media (max-width: 374.98px) {
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-content { gap: 5px !important; }
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .sidebar-toggler-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .navdeck-back-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .seg-campana,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .hdr-user-btn,
+    body.navdeck-mode.navdeck-active:not(.conci-estadistica-workspace) .header-right-content .btn:not(.d-none) { width: 37px; height: 37px; }
+}

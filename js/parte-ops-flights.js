@@ -3718,11 +3718,11 @@ body.dark-mode .ops-imp-btn-ghost:hover{background:#243047}
         // PDF.js Load
         let pdf = null;
         try {
-            pdf = await pdfjsLib.getDocument({ data: ab }).promise;
+            pdf = await pdfjsLib.getDocument({ isEvalSupported: false, data: ab }).promise;
         } catch (e) {
             // Fallback for workers?
             if (pdfjsLib.default && pdfjsLib.default.getDocument) {
-                pdf = await pdfjsLib.default.getDocument({ data: ab }).promise;
+                pdf = await pdfjsLib.default.getDocument({ isEvalSupported: false, data: ab }).promise;
             } else {
                 throw e;
             }
