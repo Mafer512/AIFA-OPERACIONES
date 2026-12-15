@@ -11992,6 +11992,11 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                                 <td id="cf-gerencia-com">—</td>
                                                 <td id="cf-coordinacion-com">—</td>
                                             </tr>
+                                            <!-- Lo que dice el mapa del organigrama: dónde trabaja y qué encabeza. -->
+                                            <tr id="cf-mapa-fila" hidden>
+                                                <th>En el organigrama</th>
+                                                <td colspan="4" id="cf-mapa">—</td>
+                                            </tr>
                                         </tbody>
                                     </table>
                                     <!-- Oficios de comisión, con su documento (js/colab-expediente.js) -->
@@ -14487,6 +14492,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                     fillField('cf-' + k + '-com', area(gc(c, k + '_comisionado')));
                                 });
                             })();
+                            window.colabPintarEnMapa?.(val(gc(c, 'num')));
 
                             // Sección 5: Amonestaciones y comentarios
                             renderAmonestaciones(c);
@@ -19544,6 +19550,48 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                 cliente: colabOrgCliente,
                                 nivel,
                             });
+                        };
+
+                        /* En la ficha: dónde trabaja según el mapa del organigrama y qué áreas
+                           encabeza (como titular, encargado o «también a cargo»). Lo de la ficha
+                           (orgánica y comisión) no siempre lo dice: encabezar un área no cambia la
+                           plaza ni la comisión. El mapa se arma una vez y se guarda 2 minutos. */
+                        let colabMapaFicha = null;
+                        async function colabMapaParaFicha() {
+                            if (colabMapaFicha && Date.now() - colabMapaFicha.en < 120000) return colabMapaFicha.nodos;
+                            const nodos = await window.colabTitularesDelMapa(colabCache || null);
+                            colabMapaFicha = { en: Date.now(), nodos: Array.isArray(nodos) ? nodos : [] };
+                            return colabMapaFicha.nodos;
+                        }
+                        window.colabPintarEnMapa = async function(num) {
+                            const fila = document.getElementById('cf-mapa-fila');
+                            const td = document.getElementById('cf-mapa');
+                            if (!fila || !td) return;
+                            const n = String(num || '').trim();
+                            const turno = String(Date.now()) + Math.random();
+                            fila.dataset.turno = turno;
+                            if (!n || !window.ColabOrganigrama) { fila.hidden = true; return; }
+                            fila.hidden = false;
+                            td.innerHTML = '<span class="text-muted"><i class="fas fa-spinner fa-spin me-1"></i>Consultando el organigrama…</span>';
+                            try {
+                                const mapa = await colabMapaParaFicha();
+                                if (fila.dataset.turno !== turno) return;            // ya se abrió otra ficha
+                                const donde = mapa.find(x => (x.nums || []).some(v => String(v) === n));
+                                const encabeza = mapa.filter(x => x.titular && String(x.titular.num) === n);
+                                const esc = s => String(s || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+                                const partes = [];
+                                if (donde) partes.push('Trabaja en <b>' + esc(donde.nombre) + '</b>');
+                                // Primero el área donde trabaja, luego las que lleva además.
+                                encabeza.sort((a, b) => (a === donde ? -1 : b === donde ? 1 : 0)).forEach(x => {
+                                    const como = x !== donde ? 'También a cargo' : x.titular.encargado ? 'Encargado(a)' : 'Titular';
+                                    const de = /^(Subdirecci|Gerencia|Coordinaci|Direcci|Jefatura|Unidad|Supervisi|Oficina)/i.test(x.nombre) ? ' de la ' : ' del ';
+                                    partes.push(como + de + '<b>' + esc(x.nombre) + '</b>' + (x.titular.fijo ? ' <span class="text-muted small">(fijado en el organigrama)</span>' : ''));
+                                });
+                                if (!partes.length) { fila.hidden = true; return; }
+                                td.innerHTML = partes.join(' · ');
+                            } catch (_) {
+                                if (fila.dataset.turno === turno) fila.hidden = true;
+                            }
                         };
 
                         window.colabAbrirOrganigrama = function() {
