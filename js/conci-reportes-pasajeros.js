@@ -145,6 +145,24 @@
         return bruto.toUpperCase();
     }
 
+    /**
+     * Plantilla 1: una aerolínea, un renglón. Lo cargado del libro trae el
+     * nombre del libro y lo cerrado en el sistema el del catálogo de la tabla
+     * Se agrupan con el nombre del libro.
+     */
+    const NOMBRE_DEL_LIBRO = new Map([
+        ['MEXICANA DE AVIACION', 'MEXICANA'],
+        ['EASTERN AIR EXPRESS LLC', 'EASTERN AIR EXPRESS'],
+        ['GLOBAL X', 'GLOBAL CROSSING AIRLINES'],
+        ['GLOBALX', 'GLOBAL CROSSING AIRLINES']
+    ]);
+    const claveNombre = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    function nombrePlantilla(nombre) {
+        const n = String(nombre ?? '').trim().toUpperCase();
+        return NOMBRE_DEL_LIBRO.get(claveNombre(n)) || n;
+    }
+
     function diasDelMes(anio, mes) { return new Date(anio, mes, 0).getDate(); }
 
     const dosDigitos = n => String(n).padStart(2, '0');
@@ -496,9 +514,9 @@
 
             if (fecha === fechaIso || fecha.startsWith(prefijoMes)) {
                 const bruto = String(columnas.aerolinea ? fila[columnas.aerolinea] : '').trim();
-                const aerolinea = columnas.aerolineaReportada && fila[columnas.aerolineaReportada]
+                const aerolinea = nombrePlantilla(columnas.aerolineaReportada && fila[columnas.aerolineaReportada]
                     ? String(fila[columnas.aerolineaReportada]).trim().toUpperCase()
-                    : nombreAerolinea(bruto);
+                    : nombreAerolinea(bruto));
                 if (aerolinea) {
                     const anota = alcance => {
                         const mapa = porAerolinea[alcance];

@@ -213,6 +213,23 @@ describe('agregación', () => {
     expect(r.porAerolinea.mes.get('VIVA AEROBUS')).toMatchObject({ pax: 350, ops: 2 });
   });
 
+  test('PLANTILLA 1 junta el nombre del libro y el del catálogo en un renglón', () => {
+    const conReportada = (campos, reportada) => ({ ...manifiesto(campos), cierre_aerolinea_reportada: reportada });
+    const r = api.agregar({
+      filas: [
+        conReportada({ fecha: '2026-04-02', aerolinea: 'XN', pax: 100 }, 'MEXICANA'),
+        conReportada({ fecha: '2026-04-03', aerolinea: 'XN', pax: 50 }, 'MEXICANA DE AVIACIÓN'),
+        conReportada({ fecha: '2026-04-03', aerolinea: 'G6', pax: 20 }, 'GLOBAL X'),
+        conReportada({ fecha: '2026-04-04', aerolinea: 'G6', pax: 30 }, 'GLOBAL CROSSING AIRLINES'),
+        conReportada({ fecha: '2026-04-04', aerolinea: 'EAE', pax: 7 }, 'EASTERN AIR EXPRESS LLC')
+      ],
+      columnas: { ...COLUMNAS, aerolineaReportada: 'cierre_aerolinea_reportada' }
+    }, '2026-04-30');
+    expect([...r.porAerolinea.mes.keys()].sort()).toEqual(['EASTERN AIR EXPRESS', 'GLOBAL CROSSING AIRLINES', 'MEXICANA']);
+    expect(r.porAerolinea.mes.get('MEXICANA')).toMatchObject({ pax: 150, ops: 2 });
+    expect(r.porAerolinea.mes.get('GLOBAL CROSSING AIRLINES')).toMatchObject({ pax: 50, ops: 2 });
+  });
+
   test('PLANTILLA 1 cuenta TIPO DE OPERACIÓN en el bloque del día', () => {
     const r = agregar([manifiesto({ fecha: '2026-04-30', operacion: '', pax: 90 })]);
     expect(r.porAerolinea.dia.get('VIVA AEROBUS')).toMatchObject({ pax: 90, ops: 0 });
