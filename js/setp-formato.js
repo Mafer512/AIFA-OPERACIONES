@@ -73,6 +73,8 @@
         // true si setp_hallazgos tiene la columna area: el área responsable
         // elegida a mano se guarda (sin ella, el área sale sólo de la regla).
         areaCol: false,
+        // Columna solucion (db/setp_turnos.sql): texto de la solución del hallazgo.
+        solCol: false,
         // Formato guardado al finalizar el recorrido que se está generando
         // desde "Formatos guardados" (null = Generar formato normal).
         borrador: null,
@@ -617,6 +619,9 @@
             // Área responsable elegida a mano (columna area).
             var c4 = await sb.from(T_HALLAZGOS).select('area').limit(1);
             state.areaCol = !c4.error;
+            // Solución escrita (db/setp_turnos.sql).
+            var c5 = await sb.from(T_HALLAZGOS).select('solucion').limit(1);
+            state.solCol = !c5.error;
             // Hallazgos ya guardados en un reporte (Guardar reporte).
             // Y los que ya salieron en un formato generado (dejan "Pendientes por solucionar").
             var arch = {}, enFmt = {};
@@ -636,6 +641,7 @@
             state.porSupervisor = false;
             state.identificacion = false;
             state.areaCol = false;
+            state.solCol = false;
         }
         state.dbReady = state.store === 'db';
     }
@@ -970,6 +976,8 @@
         }
         // Área responsable elegida a mano (vacío: la de la regla).
         if ('area' in v && state.areaCol) payload.area = v.area || null;
+        // Solución / acciones realizadas (pasa a la Tarjeta de novedades, js/setp-turno.js).
+        if ('solucion' in v && state.solCol) payload.solucion = v.solucion || null;
         // Si cambia el estatus, el nuevo se vuelve a confirmar con ✓ (un detectado
         // pasa a solucionados sólo ya confirmado como solucionado).
         if (prev && prev.estatus !== payload.estatus && prev.confirmado_en) {
@@ -1423,6 +1431,9 @@
             R + ' .setp-rep-sol{display:flex;flex-direction:column;gap:6px;margin-top:6px;}',
             R + ' .setp-rep-sol.d-none{display:none !important;}',
             'body.dark-mode ' + R + ' .setp-rep-sol-info{color:#6ee7b7;}',
+            R + ' .setp-rep-sol-txt{white-space:normal;max-width:240px;padding:6px 8px;border-radius:8px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.3);color:var(--text-color);font-weight:500;line-height:1.3;}',
+            R + ' .setp-rep-sol-txt b{display:block;font-size:.66rem;letter-spacing:.05em;text-transform:uppercase;color:#047857;}',
+            'body.dark-mode ' + R + ' .setp-rep-sol-txt b{color:#34d399;}',
             R + ' .setp-rep-pend{background:#fef2f2;color:#b91c1c;}',
             // Modo oscuro (body.dark-mode).
             'body.dark-mode ' + R + '{border-top-color:var(--border-color);}',
@@ -1671,7 +1682,8 @@
     // Fecha y foto de la solución, debajo del estatus (antes eran dos columnas).
     function repSolHtml(h) {
         return '<div class="setp-rep-sol-info"><span><i class="far fa-calendar-check me-1"></i>' + fmtDate(h.fecha_solucion) + '</span>' +
-            (h.evidencia_solucion_url ? repThumb(h.evidencia_solucion_url) : '') + '</div>';
+            (h.evidencia_solucion_url ? repThumb(h.evidencia_solucion_url) : '') +
+            (h.solucion ? '<div class="setp-rep-sol-txt"><b>Solución</b>' + esc(h.solucion) + '</div>' : '') + '</div>';
     }
 
     // Captura con etiquetas en el renglón de edición: Etiqueta, Item, Condición,
@@ -1818,7 +1830,8 @@
             // Fecha y foto de la solución: sólo con estatus Solucionado.
             '<div class="setp-rep-sol' + (solved ? '' : ' d-none') + '">' +
             '<input type="date" class="form-control form-control-sm" data-f="fsol" value="' + esc(fsol) + '"' + (kind === 'solucionados' ? limits(r) : '') + (solved ? '' : ' disabled') + ' aria-label="Fecha de solución" title="Fecha de solución">' +
-            repPhotoInput('solucion', h && h.evidencia_solucion_url, !solved, 'Evidencia fotográfica solucionada') + '</div></td>' +
+            repPhotoInput('solucion', h && h.evidencia_solucion_url, !solved, 'Evidencia fotográfica solucionada') +
+            (state.solCol ? '<textarea class="form-control form-control-sm" data-f="solucion" rows="2" maxlength="300" placeholder="Solución / acciones realizadas" aria-label="Solución / acciones realizadas"' + (solved ? '' : ' disabled') + '>' + esc(h && h.solucion || '') + '</textarea>' : '') + '</div></td>' +
             '<td class="text-end text-nowrap"><div class="btn-group btn-group-sm">' +
             '<button type="button" class="btn btn-primary" data-rep="save" title="Guardar"><i class="fas fa-save"></i></button>' +
             '<button type="button" class="btn btn-outline-secondary" data-rep="cancel" title="Cancelar"><i class="fas fa-times"></i></button></div></td></tr>';
@@ -2065,6 +2078,7 @@
             v.detalle = v.etiqueta ? v.desc.replace(/\s+/g, ' ') : '';
         }
         if (state.areaCol && row.querySelector('[data-f="area"]')) v.area = get('area');
+        if (state.solCol && row.querySelector('[data-f="solucion"]')) v.solucion = v.solved ? get('solucion').replace(/\s+/g, ' ') : '';
         // Todos los obligatorios vacíos de una vez, para marcarlos juntos.
         var faltan = [];
         var extra = '';
@@ -2199,16 +2213,102 @@
         input.click();
     }
 
+    // Tras la foto de la solución: ventana para escribir la solución (columna
+    // solucion, db/setp_turnos.sql). Sin la columna se guarda como antes.
+    async function repPedirSolucion(id, foto) {
+        var h = state.hallazgos.find(function (x) { return x.id === id; });
+        if (!h || !state.solCol) return repSolucionar(id, foto);
+        var r = await repVentanaSolucion(h, foto);
+        if (r) repSolucionar(id, foto, r);
+        else repStatus('');
+    }
+
+    function repSolEstilos() {
+        if (document.getElementById('setp-solv-styles')) return;
+        var st = document.createElement('style');
+        st.id = 'setp-solv-styles';
+        st.textContent = [
+            '.setp-solv{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}',
+            '.setp-solv-card{width:100%;max-width:620px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:var(--card-bg,#fff);border:1px solid var(--border-color);border-radius:18px;color:var(--text-color);box-shadow:0 24px 60px rgba(0,0,0,.45);overflow:hidden;}',
+            '.setp-solv-head{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border-color);}',
+            '.setp-solv-ico{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;background:rgba(16,185,129,.15);color:#10b981;font-size:1.05rem;}',
+            '.setp-solv-kicker{font-size:.68rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-muted-color);}',
+            '.setp-solv-title{font-size:1.05rem;font-weight:800;margin:0;}',
+            '.setp-solv-body{padding:16px 18px;overflow:auto;}',
+            '.setp-solv-res{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:.86rem;color:var(--text-muted-color);margin-bottom:12px;}',
+            '.setp-solv-res b{color:var(--text-color);font-size:.95rem;}',
+            '.setp-solv-fotos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;}',
+            '.setp-solv-fotos figure{margin:0;}',
+            '.setp-solv-fotos img,.setp-solv-sinfoto{width:100%;height:120px;object-fit:cover;border-radius:10px;border:1px solid var(--border-color);}',
+            '.setp-solv-sinfoto{display:flex;align-items:center;justify-content:center;color:var(--text-muted-color);font-size:.8rem;}',
+            '.setp-solv-fotos figcaption{font-size:.74rem;color:var(--text-muted-color);margin-top:4px;font-weight:600;}',
+            '.setp-solv-lbl{display:block;font-size:.8rem;font-weight:700;margin:10px 0 4px;}',
+            '.setp-solv-fecha{max-width:200px;}',
+            '.setp-solv-cont{font-size:.72rem;color:var(--text-muted-color);text-align:right;margin-top:2px;}',
+            '.setp-solv-ayuda{font-size:.76rem;color:var(--text-muted-color);margin-top:6px;}',
+            '.setp-solv-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--border-color);}',
+            '.setp-solv-foot .btn{font-weight:700;}'
+        ].join('');
+        document.head.appendChild(st);
+    }
+
+    // Promise<{ texto, fecha } | null>
+    function repVentanaSolucion(h, foto) {
+        return new Promise(function (resolve) {
+            repSolEstilos();
+            var cat = catalogo();
+            var url = URL.createObjectURL(foto);
+            var hoy = todayIso();
+            var min = h.fecha_reporte || '';
+            var ubi = [h.nivel ? 'Nivel ' + h.nivel : '', h.modulo, h.local].filter(Boolean).join(' · ');
+            var el = document.createElement('div');
+            el.className = 'setp-solv';
+            el.innerHTML = '<div class="setp-solv-card" role="dialog" aria-modal="true" aria-label="Solución del hallazgo">' +
+                '<div class="setp-solv-head"><div class="setp-solv-ico"><i class="fas fa-circle-check"></i></div><div><div class="setp-solv-kicker">Hallazgo ' + esc(h.folio || '') + ' · Pendiente</div><h3 class="setp-solv-title">Solución del hallazgo</h3></div></div>' +
+                '<div class="setp-solv-body">' +
+                '<div class="setp-solv-res"><b>' + esc(h.descripcion || '') + '</b><span>' + esc(ubi) + '</span>' + (cat && cat.areaChip ? cat.areaChip(repAreaDe(h), true) : '') + '<span>Reportado el ' + fmtDate(h.fecha_reporte) + '</span></div>' +
+                '<div class="setp-solv-fotos"><figure>' + (h.evidencia_url ? '<img src="' + esc(h.evidencia_url) + '" alt="">' : '<div class="setp-solv-sinfoto">Sin foto</div>') + '<figcaption>Foto del reporte</figcaption></figure>' +
+                '<figure><img src="' + url + '" alt=""><figcaption><i class="fas fa-camera me-1"></i>Foto de la solución</figcaption></figure></div>' +
+                '<label class="setp-solv-lbl" for="setp-solv-fecha">Fecha de solución</label>' +
+                '<input type="date" id="setp-solv-fecha" class="form-control form-control-sm setp-solv-fecha" value="' + esc(hoy >= min ? hoy : min) + '" min="' + esc(min) + '" max="' + esc(hoy) + '">' +
+                '<label class="setp-solv-lbl" for="setp-solv-txt">Solución / acciones realizadas <span class="text-danger">*</span></label>' +
+                '<textarea id="setp-solv-txt" class="form-control" maxlength="300" rows="4" placeholder="Ej. Recursos Materiales cambió la butaca; queda sin novedad."></textarea>' +
+                '<div class="setp-solv-cont"><span id="setp-solv-n">0</span> / 300</div>' +
+                '<div class="setp-solv-ayuda"><i class="fas fa-circle-info me-1"></i>Este texto pasa a la columna <b>Acciones realizadas</b> de la tarjeta de novedades del turno.</div></div>' +
+                '<div class="setp-solv-foot"><button type="button" class="btn btn-outline-secondary" data-solv="0">Cancelar</button>' +
+                '<button type="button" class="btn btn-success" data-solv="1" disabled><i class="fas fa-check me-1"></i>Guardar como solucionado</button></div></div>';
+            document.body.appendChild(el);
+            var ta = el.querySelector('#setp-solv-txt');
+            var ok = el.querySelector('[data-solv="1"]');
+            ta.addEventListener('input', function () {
+                el.querySelector('#setp-solv-n').textContent = ta.value.length;
+                ok.disabled = !ta.value.trim();
+            });
+            setTimeout(function () { ta.focus(); }, 60);
+            el.addEventListener('click', function (e) {
+                var b = e.target.closest('[data-solv]');
+                if (!b) return;
+                var si = b.getAttribute('data-solv') === '1';
+                if (si && !ta.value.trim()) return;
+                var fecha = el.querySelector('#setp-solv-fecha').value;
+                URL.revokeObjectURL(url);
+                el.remove();
+                resolve(si ? { texto: ta.value.trim().replace(/\s+/g, ' '), fecha: fecha || hoy } : null);
+            });
+        });
+    }
+
     // Guarda el hallazgo como Solucionado (hoy), sube la foto de la solución al
     // bucket y lo confirma: sale de pendientes y pasa a Hallazgos solucionados.
-    async function repSolucionar(id, foto) {
+    async function repSolucionar(id, foto, extra) {
         var h = state.hallazgos.find(function (x) { return x.id === id; });
         if (!h || !canEdit() || rep.saving) return;
         var hoy = todayIso();
         var v = {
             fecha: h.fecha_reporte, modulo: h.modulo, nivel: h.nivel, desc: h.descripcion,
-            solved: true, fsol: hoy >= h.fecha_reporte ? hoy : h.fecha_reporte, confirmar: true
+            solved: true, fsol: extra && extra.fecha ? extra.fecha : (hoy >= h.fecha_reporte ? hoy : h.fecha_reporte), confirmar: true
         };
+        if (extra && 'texto' in extra) v.solucion = extra.texto;
         rep.saving = true;
         repStatus('<span class="spinner-border spinner-border-sm me-2"></span>Guardando la foto de la solución…', 'info');
         try {
@@ -2412,7 +2512,7 @@
                 var hid = rep.solveId;
                 rep.solveId = null;
                 t.value = '';
-                if (foto && hid) repSolucionar(hid, foto);
+                if (foto && hid) repPedirSolucion(hid, foto);
             } else if (t.matches('[data-f="etiqueta"]')) {
                 // Al cambiar la etiqueta se ofrecen sus items y condiciones.
                 var fila = t.closest('tr');
@@ -2437,6 +2537,8 @@
                 var solBox = row.querySelector('.setp-rep-sol');
                 if (solBox) solBox.classList.toggle('d-none', !on);
                 fsol.disabled = !on;
+                var solTxt = row.querySelector('[data-f="solucion"]');
+                if (solTxt) solTxt.disabled = !on;
                 if (on && !fsol.value) fsol.value = todayIso();
                 var file = row.querySelector('[data-file="solucion"]');
                 file.disabled = !on;
