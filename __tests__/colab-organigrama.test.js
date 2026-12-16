@@ -510,7 +510,9 @@ describe('áreas acomodadas a mano', () => {
             const q = { f: [] };
             const fin = () => {
                 if (nombre === 'agenda_2026') {
-                    const num = (q.f.find(([c]) => c === 'num') || [])[1];
+                    const [col, num] = q.f[0] || [];
+                    // Como PostgREST: un nombre con punto o espacio, sin comillas, da 400.
+                    if (/[\s.]/.test(String(col).replace(/^".*"$/, ''))) return { data: null, error: { code: 'PGRST108' } };
                     return { data: personas.has(num) ? [personas.get(num)] : [], error: null };
                 }
                 if (nombre === org.TABLA_TITULARES) {
@@ -1030,11 +1032,11 @@ describe('áreas acomodadas a mano', () => {
         expect(tarjeta(kGSO).querySelector('.og-cargo').textContent).toBe('El de la otra persona');
     });
 
-    test('si otra persona movió a alguien mientras tanto, se dice dónde quedó y se pregunta', async () => {
+    test.each(['num', 'No. Empleado'])('si otra persona movió a alguien mientras tanto, se dice dónde quedó y se pregunta (columna «%s»)', async (colNum) => {
         const b = base();
         const persona = fila({ gerencia: GSO, nombre: 'Lalo Movido' });
         const guardados = [];
-        await abrir([persona], b, { guardar: async (num, c) => { guardados.push(c); }, historial: async () => {} });
+        await abrir([persona], b, { guardar: async (num, c) => { guardados.push(c); }, historial: async () => {}, columna: k => (k === 'num' ? colNum : k) });
         // En la base ya está en Carga (lo movió otra persona).
         b.personas.set(persona.num, Object.assign({}, persona, { comisionado: '1', gerencia_comisionado: CARGA, subdireccion_comisionado: SSC, direccion_comisionado: DO }));
         tarjeta(kGSO).click();
@@ -1197,7 +1199,9 @@ describe('descargar (PDF, Word, PowerPoint) y moverse sin rueda', () => {
         expect(img.getAttribute('src')).toBe('/fotos/7001.jpg');
         img.dispatchEvent(new Event('error'));                                       // no hay .jpg: prueba .png
         expect(img.getAttribute('src')).toBe('/fotos/7001.png');
-        img.dispatchEvent(new Event('error'));                                       // tampoco: iniciales, y se recuerda
+        img.dispatchEvent(new Event('error'));                                       // tampoco .png: prueba .jpeg
+        expect(img.getAttribute('src')).toBe('/fotos/7001.jpeg');
+        img.dispatchEvent(new Event('error'));                                       // ninguna: iniciales, y se recuerda
         expect(foto('7001').querySelector('img')).toBeNull();
         expect(fotos.fotoConocida('7001')).toBe('');
         delete window.employeePhotoUpload;

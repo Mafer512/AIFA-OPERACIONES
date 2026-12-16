@@ -196,6 +196,42 @@ test('avisa lo vencido arriba y en los indicadores', () => {
     expect(kpi.textContent).toBe('1');
 });
 
+test('«Quitar filtros» aparece en la barra con un filtro puesto y lo quita de un clic', async () => {
+    const btn = document.getElementById('seg-btn-limpiar');
+    const q = document.getElementById('seg-q');
+    expect(btn.hidden).toBe(true);
+    // Con una búsqueda.
+    q.value = 'ANTENA';
+    q.dispatchEvent(new Event('input'));
+    await new Promise(r => setTimeout(r, 250));
+    await esperar();
+    expect(btn.hidden).toBe(false);
+    expect(fila('a2')).toBeNull();
+    btn.click();
+    await esperar();
+    expect(btn.hidden).toBe(true);
+    expect(q.value).toBe('');
+    expect(fila('a2')).not.toBeNull();
+    // Con un filtro del menú (situación desde el indicador de vencidas).
+    document.querySelector('[data-kpi="vencidas"]').click();
+    await esperar();
+    expect(btn.hidden).toBe(false);
+    btn.click();
+    await esperar();
+    expect(btn.hidden).toBe(true);
+    expect(fila('a2')).not.toBeNull();
+    // Con una tarjeta de subdirección: también es un filtro y se quita igual.
+    document.querySelector('#seg-chips [data-sd="SSO"]').click();
+    await esperar();
+    expect(btn.hidden).toBe(false);
+    expect(fila('a2')).toBeNull();
+    btn.click();
+    await esperar();
+    expect(btn.hidden).toBe(true);
+    expect(fila('a2')).not.toBeNull();
+    expect(document.querySelector('#seg-chips [data-sd=""]').classList.contains('is-on')).toBe(true);
+});
+
 test('la captura rápida guarda la tarea en la subdirección del grupo', async () => {
     const input = document.querySelector('#seg-body input[data-add="SSA"]');
     input.value = 'Revisar programa de seguridad';

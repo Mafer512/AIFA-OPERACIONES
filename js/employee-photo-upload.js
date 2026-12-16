@@ -242,14 +242,72 @@
     }
     function root_ls() { return typeof localStorage !== 'undefined' ? localStorage : { getItem: () => null, setItem: () => {} }; }
     function guardarMemoria() { try { root_ls().setItem(LLAVE_MEMORIA, JSON.stringify(_memoria || {})); } catch (_) { /* lleno o bloqueado */ } }
+    /*
+     * Lista de las fotos que SÍ existen (db/colab_fotos_existentes.sql): con ella
+     * no se pide ninguna foto que no está, ni siquiera la primera vez. Se guarda
+     * 30 min en este navegador. Sin la lista (función no instalada, sin acceso o
+     * sin red) todo sigue como antes, con la memoria de arriba.
+     */
+    const LLAVE_LISTA = 'colab-fotos-lista';
+    const VIDA_LISTA = 30 * 60 * 1000;
+    const ORDEN_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+    let _lista = null;          // Map num → extensión, o null si no se tiene
+    let _listaT = 0;
+    let _listaPromesa = null;
+    function armarLista(nombres) {
+        const mapa = new Map();
+        (nombres || []).forEach(n => {
+            const m = /^(.+)\.(jpe?g|png|webp)$/i.exec(String(n || ''));
+            if (!m) return;
+            const num = m[1], ext = m[2].toLowerCase();
+            const previa = mapa.get(num);
+            if (!previa || ORDEN_EXT.indexOf(ext) < ORDEN_EXT.indexOf(previa)) mapa.set(num, ext);
+        });
+        return mapa;
+    }
+    function leerListaGuardada() {
+        if (_lista) return;
+        try {
+            const g = JSON.parse(root_ls().getItem(LLAVE_LISTA) || 'null');
+            if (g && Array.isArray(g.n) && Date.now() - g.t < VIDA_LISTA) { _lista = armarLista(g.n); _listaT = g.t; }
+        } catch (_) { /* sin almacenamiento */ }
+    }
+    function guardarLista() {
+        if (!_lista) return;
+        try { root_ls().setItem(LLAVE_LISTA, JSON.stringify({ t: _listaT, n: [..._lista].map(([k, e]) => k + '.' + e) })); } catch (_) { /* lleno */ }
+    }
+    /** Trae (o reutiliza) la lista de fotos existentes. Nunca lanza error. */
+    function cargarLista(client) {
+        leerListaGuardada();
+        if (_lista && Date.now() - _listaT < VIDA_LISTA) return Promise.resolve(true);
+        if (_listaPromesa) return _listaPromesa;
+        if (!client || typeof client.rpc !== 'function') return Promise.resolve(false);
+        // Sin sesión (pantalla de inicio) no se pregunta: la base lo rechaza con «permission denied».
+        _listaPromesa = Promise.resolve().then(() => client.auth.getSession())
+            .then(({ data }) => (data && data.session ? client.rpc('colab_fotos_existentes') : { data: null, error: null }))
+            .then(({ data, error }) => {
+                // Sin acceso la función devuelve vacío: no sirve como lista (parecería que nadie tiene foto).
+                if (error || !Array.isArray(data) || !data.length) return false;
+                _lista = armarLista(data); _listaT = Date.now(); guardarLista();
+                return true;
+            })
+            .catch(() => false)
+            .finally(() => { _listaPromesa = null; });
+        return _listaPromesa;
+    }
     /** undefined: no se sabe (pedir .jpg) · '': no tiene foto · 'png' u otra: ésa es su extensión. */
     function fotoConocida(num) {
-        const m = leerMemoria()[String(num || '').trim()];
+        const k = String(num || '').trim();
+        const m = leerMemoria()[k];
+        leerListaGuardada();
+        // La lista manda, salvo lo que este navegador supo después de traerla (una foto recién subida).
+        if (_lista && k && !(m && m.t > _listaT)) return _lista.get(k) || '';
         return m ? m.e : undefined;
     }
     function recordarFoto(num, ext) {
         const k = String(num || '').trim();
         if (!k) return;
+        if (_lista) { if (ext) _lista.set(k, ext); else _lista.delete(k); guardarLista(); }
         const m = leerMemoria();
         if (ext === 'jpg') { if (m[k]) { delete m[k]; guardarMemoria(); } return; }    // lo normal no se apunta
         m[k] = { e: ext || '', t: Date.now() };
@@ -310,6 +368,7 @@
         upload,
         fotoConocida,
         recordarFoto,
-        olvidarFoto
+        olvidarFoto,
+        cargarLista
     });
 });

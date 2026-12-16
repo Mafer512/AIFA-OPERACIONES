@@ -239,6 +239,8 @@
             // Qué contiene la tarjeta: el Reporte de hallazgos.
             '    <div class="setp-head-rep"><h4 class="setp-rep-title"><i class="fas fa-clipboard-list text-primary" aria-hidden="true"></i>Reporte de hallazgos en recorridos</h4></div>',
             '  </div>',
+            // Barra de turno: recibir, iniciar y entregar con la Tarjeta de novedades (js/setp-turno.js).
+            '  <div id="setp-turno-bar"></div>',
             '  <div id="setp-recorridos-wrap"></div>',
             '  <div id="setp-reporte-hallazgos"></div>',
             '</div>',
@@ -754,6 +756,8 @@
         if (window.setpFormato) window.setpFormato.mountReport($('setp-reporte-hallazgos'));
         // Supervisores y recorridos (js/setp-recorridos.js): el filtro Supervisor los usa.
         var recorridos = window.setpRecorridos ? window.setpRecorridos.mount($('setp-recorridos-wrap')) : Promise.resolve();
+        // Turno (js/setp-turno.js): espera a los supervisores para saber quién es el usuario.
+        if (window.setpTurno) recorridos.then(function () { window.setpTurno.mount($('setp-turno-bar')); }, function () { window.setpTurno.mount($('setp-turno-bar')); });
         try {
             await recorridos;
             state.loading = false;

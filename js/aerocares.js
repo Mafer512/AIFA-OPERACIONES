@@ -191,14 +191,7 @@
         try {
             const supabase = await window.ensureSupabaseClient();
             
-            let { data, error } = await supabase.from('Aerocares').select('*');
-
-            if (error && (error.code === '42P01' || error.message.includes('does not exist'))) {
-                 console.warn("Table 'Aerocares' not found, trying 'aerocares'...");
-                 const result = await supabase.from('aerocares').select('*');
-                 data = result.data;
-                 error = result.error;
-            }
+            const { data, error } = await supabase.from('Aerocares').select('*');
 
             if (error) throw error;
 
@@ -907,13 +900,11 @@
         if (window._aerocaresCatalogData) return; // already loaded
         try {
             const supabase = await window.ensureSupabaseClient();
-            for (const tbl of ['Aerocares', 'aerocares']) {
-                const res = await supabase.from(tbl).select('*');
-                if (!res.error && res.data?.length) {
-                    window._aerocaresCatalogData = res.data;
-                    document.dispatchEvent(new CustomEvent('aerocaresCatalogLoaded', { detail: res.data }));
-                    return;
-                }
+            // Sólo existe «Aerocares»; «aerocares» en minúsculas daba 404 en cada carga.
+            const res = await supabase.from('Aerocares').select('*');
+            if (!res.error && res.data?.length) {
+                window._aerocaresCatalogData = res.data;
+                document.dispatchEvent(new CustomEvent('aerocaresCatalogLoaded', { detail: res.data }));
             }
         } catch (_) {}
     }

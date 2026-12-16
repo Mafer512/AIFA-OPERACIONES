@@ -129,7 +129,7 @@
         href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&family=Roboto:wght@300;400;500;700&family=Roboto+Mono:wght@400;700&family=Roboto+Condensed:wght@400;500;700&display=swap"
         rel="stylesheet">
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-    <link rel="stylesheet" href="style.css?v=20261214-sobrio">
+    <link rel="stylesheet" href="style.css?v=20261216-ventanas">
     <link rel="stylesheet" href="visual-cards.css?v=1"> <!-- Visual Cards Styles -->
     <link rel="stylesheet" href="admin.css?v=20261214-seg">
     <link rel="stylesheet" href="miscelanea.css?v=1">
@@ -1927,7 +1927,7 @@ FF
                         <i class="fas fa-calendar-day si-ico"></i>
                         <span class="si-txt">Itinerario Diario</span>
                     </a>
-                    <a class="menu-item si-link si-quick si-quick--frec" href="#" data-section="frecuencias-semana">
+                    <a class="menu-item si-link si-quick si-quick--frec" href="#" data-section="frecuencias-semana" style="display:none;" aria-hidden="true">
                         <i class="fas fa-route si-ico"></i>
                         <span class="si-txt">Destinos y Frecuencias</span>
                     </a>
@@ -13580,11 +13580,11 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/aifa-dialogo.js?v=1"></script>
-                    <script src="js/employee-photo-upload.js?v=20261214-memoria"></script>
+                    <script src="js/employee-photo-upload.js?v=20261216-sesion"></script>
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
-                    <script src="js/colab-organigrama.js?v=20261215-cadena"></script>
+                    <script src="js/colab-organigrama.js?v=20261216-fotos"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -14597,12 +14597,17 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                         if (!client) throw new Error('Cliente Supabase no disponible después de esperar');
                                     }
 
+                                    // Al mismo tiempo, qué fotos existen: así no se pide ninguna que no está.
+                                    const listaFotos = window.employeePhotoUpload?.cargarLista
+                                        ? window.employeePhotoUpload.cargarLista(client) : Promise.resolve(false);
                                     const { data, error } = await client
                                         .from('agenda_2026')
                                         .select('*')
                                         .limit(2000);
 
                                     if (error) throw error;
+                                    // Sin esperar de más: si tarda, se pinta igual y las fotos usan la memoria.
+                                    await Promise.race([listaFotos, new Promise(r => setTimeout(r, 2500))]);
                                     colabCache  = data || [];
                                     colabDirectoryUniverse = null;
                                     colabLoadPromise = null; // limpiar para posibles recargas futuras
@@ -17311,11 +17316,14 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                             const ico = document.getElementById('cedit-foto-ico');
                             if (fi && ico) {
                                 const numEmpl = val(gc(c, 'num'));
-                                if (numEmpl) {
-                                    fi.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + EMPLOYEE_PHOTO_EXTS[0];
+                                // Con la memoria de fotos: si ya se sabe que no tiene, ni se pide.
+                                const sabida = numEmpl ? fotoMem().fotoConocida(numEmpl) : '';
+                                if (numEmpl && sabida !== '') {
+                                    fi.onerror = () => { fi.style.display = 'none'; ico.style.display = ''; if (!sabida) fotoMem().recordarFoto(numEmpl, ''); };
+                                    fi.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + (sabida || EMPLOYEE_PHOTO_EXTS[0]);
                                     fi.style.display = 'block'; ico.style.display = 'none';
-                                    fi.onerror = () => { fi.style.display = 'none'; ico.style.display = ''; };
                                 } else {
+                                    fi.removeAttribute('src');
                                     fi.style.display = 'none'; ico.style.display = '';
                                 }
                             }
@@ -18102,7 +18110,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                             const foto = String(gc(r, 'foto') || '').trim();
                             if (!num || (mem === '' && !foto)) return '<span class="cpr-ini">' + ini + '</span>';
                             const src = foto || (EMPLOYEE_PHOTOS_BASE + encodeURIComponent(num) + '.' + (mem || 'jpg'));
-                            return '<img src="' + cprEsc(src) + '" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'cpr-ini\',textContent:\'' + ini + '\'}))">';
+                            // Si no existe, se apunta para no volver a pedirla (memoria de fotos).
+                            const apunta = foto || !/^[\w.-]+$/.test(num) ? '' : 'window.employeePhotoUpload&&window.employeePhotoUpload.recordarFoto(\'' + num + '\',\'\');';
+                            return '<img src="' + cprEsc(src) + '" alt="" loading="lazy" onerror="' + apunta + 'this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'cpr-ini\',textContent:\'' + ini + '\'}))">';
                         }
 
                         function cprPersonaHTML(r, g, puedeEditar) {
@@ -39450,11 +39460,11 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
 
                   <!-- ── KPIs ── -->
                   <div class="veh-kpis mb-3" id="veh-kpi-row">
-                    <div class="veh-kpi" style="--k:#12304f"><span class="veh-kpi-ic"><i class="fas fa-car"></i></span><div><b id="veh-kpi-total">—</b><small>Vehículos</small></div></div>
-                    <div class="veh-kpi" style="--k:#15803d"><span class="veh-kpi-ic"><i class="fas fa-circle-check"></i></span><div><b id="veh-kpi-activos">—</b><small>Activos</small></div></div>
-                    <div class="veh-kpi" style="--k:#b45309"><span class="veh-kpi-ic"><i class="fas fa-screwdriver-wrench"></i></span><div><b id="veh-kpi-mantenimiento">—</b><small>En mantenimiento</small></div></div>
-                    <div class="veh-kpi" style="--k:#b91c1c"><span class="veh-kpi-ic"><i class="fas fa-shield-halved"></i></span><div><b id="veh-kpi-vigencia">—</b><small>Pólizas por vencer</small></div></div>
-                    <div class="veh-kpi" style="--k:#0e7f96"><span class="veh-kpi-ic"><i class="fas fa-clipboard-check"></i></span><div><b id="veh-kpi-verif">—</b><small>Verificaciones por atender</small></div></div>
+                    <button type="button" class="veh-kpi" style="--k:#12304f" data-veh-kpi="total" aria-pressed="false" title="Ver todos los vehículos"><span class="veh-kpi-ic"><i class="fas fa-car"></i></span><div><b id="veh-kpi-total">—</b><small>Vehículos</small></div></button>
+                    <button type="button" class="veh-kpi" style="--k:#15803d" data-veh-kpi="activos" aria-pressed="false" title="Ver sólo los activos"><span class="veh-kpi-ic"><i class="fas fa-circle-check"></i></span><div><b id="veh-kpi-activos">—</b><small>Activos</small></div></button>
+                    <button type="button" class="veh-kpi" style="--k:#b45309" data-veh-kpi="mantenimiento" aria-pressed="false" title="Ver sólo los que están en mantenimiento"><span class="veh-kpi-ic"><i class="fas fa-screwdriver-wrench"></i></span><div><b id="veh-kpi-mantenimiento">—</b><small>En mantenimiento</small></div></button>
+                    <button type="button" class="veh-kpi" style="--k:#b91c1c" data-veh-kpi="poliza" aria-pressed="false" title="Ver los vehículos con póliza por vencer"><span class="veh-kpi-ic"><i class="fas fa-shield-halved"></i></span><div><b id="veh-kpi-vigencia">—</b><small>Pólizas por vencer</small></div></button>
+                    <button type="button" class="veh-kpi" style="--k:#0e7f96" data-veh-kpi="verif" aria-pressed="false" title="Ver los vehículos con verificación por atender"><span class="veh-kpi-ic"><i class="fas fa-clipboard-check"></i></span><div><b id="veh-kpi-verif">—</b><small>Verificaciones por atender</small></div></button>
                   </div>
 
                   <!-- ── Próximos vencimientos (lo mismo que llega en los avisos) ── -->
@@ -39589,7 +39599,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                      MODAL: Ficha de detalle de vehículo
                      ════════════════════════════════════ -->
                 <div class="modal fade" id="veh-detail-modal" tabindex="-1"
-                     aria-labelledby="veh-detail-title-label">
+                     aria-labelledby="veh-detail-title">
                   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
                     <div class="modal-content rounded-4 overflow-hidden">
                       <div class="modal-header border-0 pb-0"
@@ -39602,7 +39612,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                       <div class="modal-footer border-0 bg-light">
                         <button type="button" id="veh-detail-edit-btn"
                                 class="btn btn-sm rounded-pill px-3 d-none fw-semibold"
-                                style="background:#E8770A;color:white;border:none;">
+                                style="background:linear-gradient(135deg,#12304f,#1f5f99);color:white;border:none;">
                           <i class="fas fa-edit me-1"></i>Editar
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
@@ -42919,20 +42929,30 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                 };
             }
 
-            // Reemplazo global de imágenes que fallen (ej. logos de aerolíneas faltantes)
-            document.addEventListener('error', function (e) {
-                const t = e.target;
-                if (t && t.tagName === 'IMG') {
-                    // Deja que las imágenes de aerolíneas usen su propio fallback (handleLogoError)
-                    if (t.classList && t.classList.contains('airline-logo')) return;
-                    // Evita loops infinitos
-                    if (t.dataset.fallbackApplied === '1') return;
-                    t.dataset.fallbackApplied = '1';
-                    console.warn('Reemplazando imagen no encontrada:', t.src);
-                    // Usar fallback local consistente (evita dominios externos)
-                    t.src = 'images/airlines/default-airline-logo.svg';
-                }
-            }, true);
+            // Respaldo de imágenes que no cargan. «SIN LOGO AEROLÍNEA» es sólo para logos de
+            // aerolíneas: antes se ponía en cualquier imagen —también en la foto de una persona—
+            // y antes de que la pantalla dueña de la imagen pudiera buscar la foto en otro
+            // formato o poner las iniciales.
+            (function () {
+                const dibujo = d => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#eef1f5"/><g fill="#9aa7b8">' + d + '</g></svg>');
+                const SILUETA = dibujo('<circle cx="32" cy="25" r="11"/><path d="M10 64c0-14 9-22 22-22s22 8 22 22z"/>');
+                const SIN_IMAGEN = dibujo('<path d="M14 16h36a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4zm2 26h32L37 28l-8 10-5-5z"/>');
+                const AEROLINEA = /airline|aerol[ií]nea/i;
+                document.addEventListener('error', function (e) {
+                    const t = e.target;
+                    if (!t || t.tagName !== 'IMG') return;
+                    // Los logos de aerolíneas con respaldo propio (handleLogoError) y toda imagen con su «onerror».
+                    if ((t.classList && t.classList.contains('airline-logo')) || t.getAttribute('onerror') || t.onerror) return;
+                    const fallo = t.getAttribute('src') || '';
+                    if (!fallo || fallo.startsWith('data:') || /default-airline-logo/.test(fallo)) return;
+                    // Primero actúa la pantalla dueña de la imagen; sólo si la dejó igual, se pone el respaldo.
+                    setTimeout(function () {
+                        if (!t.isConnected || t.getAttribute('src') !== fallo || t.naturalWidth > 0) return;
+                        const deAerolinea = AEROLINEA.test(fallo + ' ' + (t.alt || '')) || t.closest('[class*="airline"],[class*="aerolinea"]');
+                        t.src = deAerolinea ? 'images/airlines/default-airline-logo.svg' : /employee-photos/.test(fallo) ? SILUETA : SIN_IMAGEN;
+                    }, 0);
+                }, true);
+            })();
 
             // Fallback de inicio de sesión: DESHABILITADO por seguridad (no se permite auto-login ni bypass del manejador principal)
             // Este bloque se dejó intencionalmente vacío.
@@ -42973,17 +42993,17 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/gtrans-preventivos.js?v=2"></script>
     <link rel="stylesheet" href="js/combustibles/combustibles.css?v=1">
     <script src="js/combustibles/combustibles.js?v=1"></script>
-    <script src="js/vehiculos.js?v=7-encabezado"></script>
-    <script src="js/muebles-bienes.js?v=9"></script>
+    <script src="js/vehiculos.js?v=10-indicadores"></script>
+    <script src="js/muebles-bienes.js?v=10-ficha"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
-    <link rel="stylesheet" href="seguimiento.css?v=49">
+    <link rel="stylesheet" href="seguimiento.css?v=51">
     <link rel="stylesheet" href="inicio-movil.css?v=2">
     <link rel="stylesheet" href="modulo-movil.css?v=1">
     <link rel="stylesheet" href="aerocares.css?v=5">
     <script src="js/seguimiento-core.js?v=24"></script>
     <!-- Tutorial interactivo de Seguimiento (antes del módulo, para que sepa que existe). -->
     <script src="js/seguimiento-tutorial.js?v=2"></script>
-    <script src="js/seguimiento.js?v=69"></script>
+    <script src="js/seguimiento.js?v=72"></script>
     <!-- Nieve de bienvenida en diciembre: unos segundos en la pantalla de acceso y al entrar (js/nieve.js). -->
     <script src="js/nieve.js?v=3" defer></script>
     <!-- Colaboradores: bitácora de consultas y archivos cerrados con enlace firmado (js/colab-bitacora.js). -->
@@ -43028,9 +43048,10 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/bhs-baggage-stats.js?v=4"></script>
     <script src="js/setp-catalogo.js?v=8"></script>
     <script src="js/setp-comparar.js?v=2"></script>
-    <script src="js/setp-reportes.js?v=35"></script>
+    <script src="js/setp-reportes.js?v=36"></script>
     <script src="js/setp-recorridos.js?v=74"></script>
-    <script src="js/setp-formato.js?v=44"></script>
+    <script src="js/setp-formato.js?v=45"></script>
+    <script src="js/setp-turno.js?v=1"></script>
     <script src="js/calidad-host.js?v=20261124"></script>
 
     <script src="js/miscelanea.js?v=1"></script>
@@ -43038,11 +43059,11 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/data-manager.js"></script>
     <script src="js/permissions.js?v=20261105-pull"></script>
     <script src="js/admin-ui.js"></script>
-    <script src="js/aerocares.js?v=20261130e"></script>
+    <script src="js/aerocares.js?v=20261216"></script>
     <script src="js/firma-grande.js?v=20261130"></script>
-    <script src="js/abordadores-registro.js?v=20261130c"></script>
+    <script src="js/abordadores-registro.js?v=20261216"></script>
     <script src="js/aerocares-colabora.js?v=20261130"></script>
-    <script src="js/init-data.js"></script>
+    <script src="js/init-data.js?v=20261216"></script>
     <script src="js/data-management.js"></script>
     <script src="js/parte-ops-export.js?v=20260819-parte-ops-cuadricula"></script>
     <script src="js/parte-ops-tab.js?v=20260819-parte-ops-cuadricula"></script>
@@ -43192,7 +43213,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <!-- Capa única de totales (oficial hasta el corte, detalle después): ver el archivo -->
     <script src="js/totales-service.js?v=20261019-sin-sesion" defer></script>
     <script src="js/manifiestos-avisos.js?v=20261019-sin-sesion" defer></script>
-    <script src="script.js?v=20261214-seg" defer></script>
+    <script src="script.js?v=20261216-pendientes" defer></script>
     <!-- Campos de fecha en dd/mm/aaaa sin importar el idioma del navegador. -->
     <script src="js/fecha-ddmm.js?v=20260912-fecha-1" defer></script>
     <!-- Botón y menú de usuario del encabezado de inicio. -->

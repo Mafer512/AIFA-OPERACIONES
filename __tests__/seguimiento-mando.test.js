@@ -177,3 +177,78 @@ describe('el panel en el Inicio', () => {
         expect(css).toContain('body:not(.navdeck-mode) #seg-mando');
     });
 });
+
+describe('al iniciar sesión la barra queda lista', () => {
+    const panel = () => document.getElementById('seg-mando');
+    test('aunque los permisos cambien la sección mientras carga, la barra se pinta (no se queda en los recuadros vacíos)', async () => {
+        const sec = document.getElementById('seguimiento-section');
+        const original = window.supabaseClient.from;
+        localStorage.clear();   // equipo nuevo: todavía se pide el área
+        // Como script.js al aplicar permisos: toca la clase de la sección mientras se pide el área.
+        window.supabaseClient.from = tabla => {
+            const q = original(tabla);
+            if (tabla !== 'areas') return q;
+            const listo = q.then.bind(q);
+            q.then = ok => new Promise(r => setTimeout(r, 60)).then(() => { sec.classList.remove('perm-hidden'); return listo(x => x); }).then(ok);
+            return q;
+        };
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(20);
+        window.supabaseClient.from = original;
+        expect(panel().querySelector('.seg-mando-cargando')).toBeNull();
+        expect(panel().querySelector('#seg-mando-t').textContent).toBe('Pendientes');
+        expect(panel().querySelectorAll('.seg-mando-chip').length).toBeGreaterThan(0);
+    });
+
+    test('las tareas se piden junto con el acceso, pero no se enseña nada hasta confirmarlo', async () => {
+        const c = window.supabaseClient, from = c.from, rpc = c.rpc;
+        const pedidas = [];
+        let soltarRol;
+        c.rpc = async n => { if (n === 'seguimiento_mi_rol') await new Promise(r => { soltarRol = r; }); return { data: 'editor', error: null }; };
+        c.from = tabla => { pedidas.push(tabla); return from(tabla); };
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(3);
+        expect(pedidas.filter(x => x === 'seguimiento_tareas')).toHaveLength(1);
+        expect(panel().hidden).toBe(true);
+        soltarRol();
+        await esperar(20);
+        expect(panel().querySelectorAll('.seg-mando-chip').length).toBeGreaterThan(0);
+        expect(pedidas).not.toContain('areas');   // el nombre de su área ya estaba en el equipo
+        c.from = from; c.rpc = rpc;
+    });
+
+    test('si ya no tiene acceso, lo adelantado no se muestra', async () => {
+        const c = window.supabaseClient, rpc = c.rpc;
+        c.rpc = async () => ({ data: null, error: null });
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(20);
+        expect(panel().hidden).toBe(true);
+        expect(panel().innerHTML).toBe('');
+        c.rpc = rpc;
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(20);
+        expect(panel().hidden).toBe(false);
+    });
+
+    test('si se vuelve a entrar mientras otra carga sigue en curso, la barra no se pierde', async () => {
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(1);
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(25);
+        expect(panel().hidden).toBe(false);
+        expect(panel().querySelectorAll('.seg-mando-chip').length).toBeGreaterThan(0);
+    });
+
+    test('cuando la aplicación confirma su área, la barra muestra su parte', async () => {
+        const area = () => panel().querySelector('.seg-mando-titulo small').textContent;
+        sessionStorage.removeItem('user_area');
+        localStorage.clear();
+        window.dispatchEvent(new CustomEvent('aifa:login'));
+        await esperar(20);
+        expect(area()).toBe('Dirección de Operación');
+        sessionStorage.setItem('user_area', 'GSO');
+        window.dispatchEvent(new CustomEvent('aifa:area'));
+        await esperar(10);
+        expect(area()).toBe('Gerencia de Seguridad Operacional');
+    });
+});

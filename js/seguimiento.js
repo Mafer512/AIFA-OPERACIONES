@@ -356,6 +356,8 @@
                 '<label class="seg-search"' + tip('Buscar', 'Por nombre, responsable, oficio, folio (SSO-001) o etiqueta.', { kbd: '/', ico: 'magnifying-glass' }) + '><i class="fas fa-magnifying-glass"></i>' +
                   '<input id="seg-q" type="search" placeholder="Buscar tarea, responsable, oficio…" autocomplete="off" aria-label="Buscar"><kbd>/</kbd></label>' +
                 '<button type="button" class="seg-tool" id="seg-btn-filtros"' + tip('Filtrar', 'Por situación, estatus, prioridad, tipo o responsable.', { ico: 'filter' }) + '><i class="fas fa-filter"></i>Filtros<span class="seg-badge" id="seg-nfiltros" hidden></span></button>' +
+                // Aparece sólo con algún filtro o búsqueda puestos: los quita de un clic.
+                '<button type="button" class="seg-tool seg-tool-limpiar" id="seg-btn-limpiar" hidden' + tip('Quitar filtros', 'Regresa a todas las subdirecciones y quita la búsqueda y los filtros de situación, estatus, prioridad, tipo y responsable.', { ico: 'filter-circle-xmark' }) + '><i class="fas fa-filter-circle-xmark"></i>Quitar filtros</button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-agrupar"' + tip('Agrupar la lista', 'Por subdirección, estatus, responsable, prioridad, tipo o vencimiento.', { ico: 'layer-group' }) + '><i class="fas fa-layer-group"></i><span id="seg-agrupar-txt"></span></button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-cerradas"' + tip('Mostrar cerradas', 'Incluye también las completadas y canceladas.', { ico: 'eye' }) + '><i class="fas fa-eye-slash"></i>Cerradas</button>' +
               '</div>' +
@@ -464,11 +466,18 @@
             state.sesion = { email: String(sesion.user.email || '').toLowerCase(), nombre: String(meta.full_name || meta.name || '').trim(), uid: sesion.user.id || '' };
             state.sinSesion = false;
             const u = usuario();
+            const conocida = 'aifa_seguimiento_con_acceso:' + state.sesion.email;
             try {
+                // A quien ya tenía acceso en este equipo se le adelantan las tareas (la base
+                // sólo entrega las suyas): al mostrarse el Inicio la barra ya está lista.
+                let antes = null;
+                try { antes = localStorage.getItem(conocida); } catch (_) { /* nada */ }
+                if (antes && !state.cargado && !state.cargando) state.adelanto = { en: Date.now(), datos: pedirBase(c) };
                 const { data, error } = await c.rpc('seguimiento_mi_rol');
                 if (error) throw error;
                 state.rol = data || null;
                 state.sinInstalar = false;
+                try { if (state.rol) localStorage.setItem(conocida, '1'); else localStorage.removeItem(conocida); } catch (_) { /* nada */ }
             } catch (e) {
                 const msg = errTxt(e) + ' ' + String((e && e.code) || '');
                 state.sinInstalar = /PGRST202|42883|42P01|does not exist|Could not find the function/i.test(msg);
@@ -515,7 +524,8 @@
         cerrarDrawer(true);
         pintarMenu();
         if ($('seg-shell')) $('seg-shell').innerHTML = '';
-        mando.clave = null; mando.area = undefined; mando.alcance = null; mando.cargadoEn = 0; mando.abierto = false;
+        mando.clave = null; mando.area = undefined; mando.alcance = null; mando.alcanceBase = null; mando.cargadoEn = 0; mando.abierto = false;
+        mando.areaConfirmada = false; state.adelanto = null;
         const panel = $('seg-mando');
         if (panel) { panel.hidden = true; panel.innerHTML = ''; }
         pintarInsignia(0);
@@ -623,17 +633,27 @@
         state.mios = [...extra];
     }
 
+    const llamarCon = c => (f, args) => Promise.resolve().then(() => c.rpc(f, args)).catch(e => ({ error: e }));
+    // Lo instalado se pregunta en una sola llamada (db/seguimiento_mejoras.sql) y el
+    // número de comentarios lo cuenta la base; sin ese script, como antes.
+    function pedirBase(c) {
+        const llamar = llamarCon(c);
+        return Promise.all([
+            Promise.resolve(consultaTareas(c)).catch(e => ({ error: e })), llamar('seguimiento_n_comentarios'), llamar('seguimiento_capacidades'),
+        ]);
+    }
+
     function cargar() {
         if (state.cargando) return state.cargando;
         state.cargando = (async () => {
             const c = await sb();
             if (!c) throw new Error('Supabase no está disponible.');
-            const llamar = (f, args) => Promise.resolve().then(() => c.rpc(f, args)).catch(e => ({ error: e }));
-            // Lo instalado se pregunta en una sola llamada (db/seguimiento_mejoras.sql) y el
-            // número de comentarios lo cuenta la base; sin ese script, como antes.
-            const [t, cmBase, capR] = await Promise.all([
-                consultaTareas(c), llamar('seguimiento_n_comentarios'), llamar('seguimiento_capacidades'),
-            ]);
+            const llamar = llamarCon(c);
+            const ad = state.adelanto;
+            state.adelanto = null;
+            let base = ad && Date.now() - ad.en < 15000 ? await ad.datos : null;
+            if (!base || base[0].error) base = await pedirBase(c);
+            const [t, cmBase, capR] = base;
             if (t.error) throw t.error;
             const cap = capR && !capR.error && capR.data && typeof capR.data === 'object' && capR.data.columnas ? capR.data : null;
             const cm = cmBase && !cmBase.error && Array.isArray(cmBase.data) ? cmBase
@@ -2187,7 +2207,8 @@
     }
     const hayFiltros = () => Boolean(state.filtros.texto) || nFiltrosDetalle() > 0;
     function limpiarFiltros() {
-        Object.assign(state.filtros, { texto: '', estatus: [], prioridades: [], tipos: [], responsable: '', situacion: '' });
+        // También regresa a «Todas» las subdirecciones: las tarjetas de arriba filtran igual que el menú.
+        Object.assign(state.filtros, { texto: '', subdirecciones: [], estatus: [], prioridades: [], tipos: [], responsable: '', situacion: '' });
         const q = $('seg-q');
         if (q) q.value = '';
         renderTodo();
@@ -2244,6 +2265,8 @@
         const badge = $('seg-nfiltros');
         if (badge) { badge.hidden = !n; badge.textContent = n; }
         $('seg-btn-filtros')?.classList.toggle('is-on', n > 0);
+        const lim = $('seg-btn-limpiar');
+        if (lim) lim.hidden = !hayFiltros() && !state.filtros.subdirecciones.length;
     }
 
     function pintarKpis() {
@@ -7166,6 +7189,7 @@
             tq = setTimeout(() => { state.filtros.texto = e.target.value; renderTodo(); }, 160);
         });
         $('seg-btn-filtros').addEventListener('click', e => abrirFiltros(e.currentTarget));
+        $('seg-btn-limpiar').addEventListener('click', () => { clearTimeout(tq); limpiarFiltros(); });
         $('seg-btn-agrupar').addEventListener('click', e => abrirMenu(e.currentTarget, {
             titulo: 'Agrupar por',
             items: C.AGRUPACIONES.map(a => ({ valor: a.clave, texto: a.nombre, sel: a.clave === state.agrupar,
@@ -8035,10 +8059,22 @@
     async function cargarAreaMando() {
         let clave = '';
         try { clave = String(sessionStorage.getItem('user_area') || '').trim(); } catch (_) { /* nada */ }
+        // Al iniciar sesión el área llega un poco después: mientras, la última de esta cuenta.
+        const guardada = PREF_MANDO + ':area:' + state.sesion.email;
+        try {
+            if (clave || mando.areaConfirmada) localStorage.setItem(guardada, clave);
+            else clave = localStorage.getItem(guardada) || '';
+        } catch (_) { /* sin almacenamiento */ }
         if (mando.clave === clave && mando.area !== undefined) return mando.area;
         mando.clave = clave;
         mando.area = null;
         if (!clave) return null;
+        // El nombre del área casi nunca cambia: se guarda una semana para no esperar dos consultas al entrar.
+        const enEquipo = PREF_MANDO + ':nombre:' + clave;
+        try {
+            const g = JSON.parse(localStorage.getItem(enEquipo) || 'null');
+            if (g && g.area && g.area.clave === clave && Date.now() - g.en < 7 * 864e5) return (mando.area = g.area);
+        } catch (_) { /* se pide a la base */ }
         try {
             const c = await sb();
             const { data } = await c.from('areas').select('id, clave, nombre, nivel, parent_area_id').eq('clave', clave).limit(1);
@@ -8048,6 +8084,7 @@
                 const arriba = await c.from('areas').select('clave, nombre, nivel').eq('id', a.parent_area_id).limit(1);
                 if (arriba.data && arriba.data[0]) mando.area.padre = arriba.data[0];
             }
+            if (a) { try { localStorage.setItem(enEquipo, JSON.stringify({ en: Date.now(), area: mando.area })); } catch (_) { /* sin almacenamiento */ } }
         } catch (_) {
             mando.area = { clave, nombre: clave };
         }
@@ -8069,8 +8106,15 @@
     }
 
     /** Carga (si hace falta) y pinta el tablero. Se llama al llegar al Inicio. */
+    const mandoCargando = () => Boolean($('seg-mando')?.querySelector('.seg-mando-cargando'));
+    const errorMando = el => {
+        el.hidden = false;
+        el.innerHTML = '<div class="seg-mando-error"><i class="fas fa-circle-exclamation"></i>No se pudieron cargar los pendientes. <button type="button" class="seg-link" data-mando="reintentar">Reintentar</button></div>';
+    };
     function actualizarMando(forzar) {
-        if (mando.actualizando) return mando.actualizando;
+        // Lo pedido a la fuerza (inicio de sesión) no se pierde si había otra carga en curso.
+        if (mando.actualizando) { if (forzar) mando.otraVez = true; return mando.actualizando; }
+        mando.otraVez = false;
         mando.actualizando = (async () => {
             const el = asegurarMando();
             if (!el) return;
@@ -8078,29 +8122,45 @@
             if (!enInicio()) return;   // se pinta al volver al Inicio
             asegurarPortal();
             if (forzar || !state.cargado || Date.now() - mando.cargadoEn > 2 * 60 * 1000) {
-                if (!el.innerHTML) { el.hidden = false; el.innerHTML = '<div class="seg-mando-cargando"><div class="seg-skel"></div><div class="seg-skel"></div></div>'; }
-                const ok = await cargar();
-                if (!ok) {
+                // La barra con su nombre desde el principio: sólo las cifras se ven cargando.
+                if (!el.innerHTML) {
                     el.hidden = false;
-                    el.innerHTML = '<div class="seg-mando-error"><i class="fas fa-circle-exclamation"></i>No se pudieron cargar los pendientes. <button type="button" class="seg-link" data-mando="reintentar">Reintentar</button></div>';
-                    return;
+                    el.innerHTML = '<div class="seg-mando-barra seg-mando-cargando" aria-busy="true"><span class="seg-mando-logo"><i class="fas fa-list-check"></i></span>' +
+                        '<span class="seg-mando-titulo"><b id="seg-mando-t">Pendientes</b><small>Cargando…</small></span><span class="seg-skel"></span></div>';
                 }
+                const de = state.sesion.email;
+                const area = areaRestringida() ? null : cargarAreaMando();   // al mismo tiempo que las tareas
+                const ok = await cargar();
+                if (de !== state.sesion.email) return;   // salió o cambió de cuenta mientras tanto
+                if (!ok) { errorMando(el); return; }
                 mando.cargadoEn = Date.now();
+                await area;
             }
-            if (areaRestringida()) mando.alcanceBase = state.area;
-            else mando.alcanceBase = C.alcanceDeArea(await cargarAreaMando(), rolDeAplicacion());
+            const base = areaRestringida() ? state.area : C.alcanceDeArea(await cargarAreaMando(), rolDeAplicacion());
+            if (!state.rol) return;
+            const cambio = JSON.stringify(base) !== JSON.stringify(mando.alcanceBase);
+            mando.alcanceBase = base;
             const opciones = opcionesMando();
-            if (!mando.alcance || !opciones.some(o => o.tipo === mando.alcance.tipo)) mando.alcance = alcanceGuardado(opciones) || opciones[0];
+            if (cambio || !mando.alcance || !opciones.some(o => o.tipo === mando.alcance.tipo)) mando.alcance = alcanceGuardado(opciones) || opciones[0];
             pintarMando();
-        })().catch(e => console.warn('[Seguimiento] Tablero de mando:', e)).finally(() => { mando.actualizando = null; });
+        })().catch(e => {
+            console.warn('[Seguimiento] Tablero de mando:', e);
+            if (mandoCargando()) errorMando($('seg-mando'));
+        }).finally(() => {
+            mando.actualizando = null;
+            // Si la sesión cambió a media carga, se vuelve a pedir con la cuenta que quedó.
+            if ((mando.otraVez || mandoCargando()) && state.rol && state.rol !== 'instalar' && enInicio()) actualizarMando(true);
+        });
         return mando.actualizando;
     }
 
     /** Repinta tras cualquier cambio (crear, editar, completar, eliminar). */
     function programarMando() {
-        if (mando.pintado || !$('seg-mando') || !state.cargado || !state.rol) return;
-        mando.pintado = raf(() => { mando.pintado = 0; if (state.cargado && state.rol) pintarMando(); });
+        if (mando.pintado || !$('seg-mando') || !hayParaMando()) return;
+        mando.pintado = raf(() => { mando.pintado = 0; pintarMando(); });
     }
+    // Con las tareas ya traídas alguna vez en esta sesión (olvidarSesion lo regresa a 0).
+    const hayParaMando = () => Boolean(state.rol) && (state.cargado || mando.cargadoEn > 0);
 
     // Con área fija en Seguimiento no hay «Toda la Dirección»: la base no le entrega más.
     const opcionesMando = () => C.alcancesPosibles(mando.alcanceBase).filter(o => !areaRestringida() || o.tipo !== 'todo');
@@ -8137,7 +8197,7 @@
 
     function pintarMando() {
         const el = $('seg-mando');
-        if (!el || !state.cargado || !state.rol) return;
+        if (!el || !hayParaMando()) return;
         const h = hoy();
         const alc = mando.alcance || C.alcancesPosibles(null)[0];
         // El tablero es de lo que va por Agenda; Diarias tiene su propio acceso.
@@ -8376,9 +8436,14 @@
             });
         }
         window.addEventListener('aifa:push-cambio', () => pintarBotonAvisos());
+        let estabaAbierta = seccionActiva();
         new MutationObserver(() => {
-            if (seccionActiva()) { if (!state.cargado || !$('seg-body')) entrar(); else if (state.sucio) renderTodo(); }
-            else {
+            const abierta = seccionActiva(), seFue = estabaAbierta && !abierta;
+            estabaAbierta = abierta;
+            if (abierta) { if (!state.cargado || !$('seg-body')) entrar(); else if (state.sucio) renderTodo(); }
+            // Sólo al salir de verdad: los permisos también tocan la clase de la sección al
+            // iniciar sesión, y eso dejaba la barra del Inicio en los recuadros de carga.
+            else if (seFue) {
                 if (state.dr) cerrarDrawer(true);
                 // Lo de los demás llega en tiempo real; al volver se relee igual, por si algo se perdió.
                 state.cargado = false;
@@ -8395,6 +8460,12 @@
         }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
         const reRevisar = () => { olvidarSesion(); revisarAcceso().then(() => { if (seccionActiva()) entrar(); actualizarMando(true); }); };
         window.addEventListener('aifa:login', reRevisar);
+        // La aplicación confirmó el área de la cuenta: la barra muestra su parte.
+        window.addEventListener('aifa:area', () => {
+            mando.areaConfirmada = true;
+            const poner = () => { if (state.rol && enInicio()) actualizarMando(); };
+            if (mando.actualizando) mando.actualizando.then(poner); else poner();
+        });
         // Al entrar, salir o cambiar de cuenta se vuelve a revisar el acceso.
         // Fuera del callback (setTimeout): supabase-js se traba si dentro de él
         // se llama a otra función de auth.

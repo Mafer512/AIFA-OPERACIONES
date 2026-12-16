@@ -2291,7 +2291,10 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             const c = await st.ctx.cliente();
             const colNum = st.ctx.columna('num');
             if (!c || !colNum) return true;
-            const { data, error } = await c.from(TABLA_PERSONAS).select('*').eq(colNum, p.num).limit(1);
+            // «No. Empleado» lleva punto y espacio: sin comillas la base lo toma por otra tabla y
+            // responde 400, y la revisión se daba por buena sin haber leído nada.
+            const col = /[\s.]/.test(colNum) ? '"' + colNum + '"' : colNum;
+            const { data, error } = await c.from(TABLA_PERSONAS).select('*').eq(col, p.num).limit(1);
             if (error || !data || !data[0]) return true;      // sin poder revisar, no se detiene a nadie
             fresca = data[0];
         } catch (_) { return true; }
@@ -2910,10 +2913,11 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         el.addEventListener('error', e => {
             const img = e.target;
             if (!img || img.tagName !== 'IMG') return;
-            // Unos cuantos sólo tienen su foto en png: se intenta una vez y se recuerda.
-            if (img.dataset.num && img.dataset.ext === 'jpg') {
-                img.dataset.ext = 'png';
-                img.setAttribute('src', img.getAttribute('src').replace(/\.jpg(\?.*)?$/, '.png'));
+            // Unos cuantos sólo tienen su foto en png o jpeg: se prueba y se recuerda.
+            const otra = { jpg: 'png', png: 'jpeg' }[img.dataset.ext];
+            if (img.dataset.num && otra) {
+                img.dataset.ext = otra;
+                img.setAttribute('src', img.getAttribute('src').replace(/\.(?:jpg|png)(\?.*)?$/, '.' + otra));
                 return;
             }
             if (img.dataset.num) recordarFoto(img.dataset.num, '');
