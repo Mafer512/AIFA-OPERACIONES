@@ -712,6 +712,83 @@
         return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false"' + (chico ? ' width="34" height="34"' : '') + ' data-ini="' + ini + '"' + pista + '>';
     }
 
+    /* ---------- El equipo de cada tarjeta: compacto (sólo el número) o desplegado ---------- */
+
+    /** A quién se enseña al desplegar: la gente del área sin su titular (ya está en la tarjeta).
+        En «Solo cargos», los puestos con cuántas plazas hay de cada uno, sin nombres. */
+    function equipoDe(n, o) {
+        const p = n.titular && n.titular.persona;
+        const resto = n.personas.filter(x => x !== p);
+        if (o.modo !== 'cargos') return resto.sort(porRango);
+        const mapa = new Map();
+        const suma = (puesto, k) => {
+            const t = puesto || 'Sin puesto capturado';
+            const x = mapa.get(t) || { puesto: t, o: 0, v: 0 };
+            x[k]++;
+            mapa.set(t, x);
+        };
+        resto.slice().sort(porRango).forEach(x => suma(x.puesto, 'o'));
+        n.vacantes.forEach(v => suma(v.puesto, 'v'));
+        return Array.from(mapa.values());
+    }
+
+    function estaAbierto(n, o) {
+        return Boolean((o.todosAbiertos || (o.abiertos && o.abiertos.has(n.clave))) && equipoDe(n, o).length);
+    }
+
+    /** Cuántas columnas: pocos, en una; muchos, a lo ancho, para que no quede una tira larguísima. */
+    function columnasEquipo(cuantos, nivel) {
+        const c = cuantos <= 3 ? 1 : cuantos <= 8 ? 2 : cuantos <= 18 ? 3 : cuantos <= 36 ? 4 : cuantos <= 60 ? 5 : 6;
+        return nivel === 'direccion' ? Math.min(2, c) : c;        // junto al director está lo de sus lados
+    }
+
+    function personaEquipo(p, o, i) {
+        const marcas = (p.origen === 'comision' ? '<em title="Ubicado por su comisión">comisión</em>' : '')
+            + (p.tambien && p.tambien.length ? '<em class="og-per-mas" title="' + esc('También a cargo de: ' + p.tambien.map(x => x.nombre).join(', ')) + '">+' + p.tambien.length + ' a cargo</em>' : '');
+        return '<div class="og-per" role="button" tabindex="0" data-num="' + esc(p.num) + '" style="--i:' + Math.min(i, 14) + '"'
+            + ' aria-label="' + esc(p.nombre + ', ' + (p.puesto || 'sin puesto capturado') + '. Ver en el panel') + '">'
+            + '<span class="og-per-foto">' + avatar(p, o, true) + '</span>'
+            + '<span class="og-per-txt"><b>' + esc(p.nombre) + '</b><small>' + esc(p.puesto || 'Sin puesto capturado') + '</small>' + marcas + '</span></div>';
+    }
+
+    function cargoEquipo(x, i) {
+        const partes = [];
+        if (x.o) partes.push(x.o + ' ocupada' + (x.o === 1 ? '' : 's'));
+        if (x.v) partes.push(x.v + ' vacante' + (x.v === 1 ? '' : 's'));
+        return '<div class="og-per og-per-cargo' + (x.o ? '' : ' og-per-vac') + '" style="--i:' + Math.min(i, 14) + '">'
+            + '<span class="og-per-foto">' + (x.o + x.v) + '</span>'
+            + '<span class="og-per-txt"><b>' + esc(x.puesto) + '</b><small>' + partes.join(' · ') + '</small></span></div>';
+    }
+
+    /** La caja que sale debajo de la tarjeta con su equipo. */
+    function equipo(n, o) {
+        const cargos = o.modo === 'cargos';
+        const lista = equipoDe(n, o);
+        if (!lista.length) return '';
+        const plazas = cargos ? lista.reduce((t, x) => t + x.o + x.v, 0) : lista.length;
+        const titulo = '<b>' + plazas + '</b> ' + (cargos ? 'plaza' + (plazas === 1 ? '' : 's')
+            : (n.titular && n.titular.persona ? '' : 'persona' + (plazas === 1 ? '' : 's') + ' ') + (n.titular && n.titular.persona ? 'a su cargo' : 'en el área'));
+        const cab = o.exportar ? '<div class="og-eq-tit">' + titulo + '</div>'
+            : '<button type="button" class="og-eq-tit" data-equipo="' + esc(n.clave) + '" title="Compactar: dejar sólo el número" aria-label="' + esc('Compactar el equipo de ' + n.nombre) + '">' + titulo + '<i class="fas fa-chevron-up" aria-hidden="true"></i></button>';
+        return '<div class="og-eq" data-clave="' + esc(n.clave) + '"><div class="og-eq-caja">' + cab
+            + '<div class="og-eq-gente" role="group" aria-label="' + esc('Equipo de ' + n.nombre) + '" style="--c:' + columnasEquipo(lista.length, n.nivel) + '">'
+            + lista.map((x, i) => (cargos ? cargoEquipo(x, i) : personaEquipo(x, o, i))).join('') + '</div>'
+            + (!cargos && n.vacantes.length ? '<div class="og-eq-vac">' + n.vacantes.length + ' plaza' + (n.vacantes.length === 1 ? '' : 's') + ' vacante' + (n.vacantes.length === 1 ? '' : 's') + '</div>' : '')
+            + '</div></div>';
+    }
+
+    function equipoAbierto(n, o) { return estaAbierto(n, o) ? equipo(n, o) : ''; }
+
+    /** El número de la tarjeta. Si hay a quién enseñar, es el botón que despliega y compacta. */
+    function numeroTarjeta(n, o, cuenta, cuentaTxt) {
+        if (!cuenta) return '';
+        if (o.exportar || !equipoDe(n, o).length) return '<span class="og-cnt" title="' + esc(cuentaTxt) + '">' + cuenta + '</span>';
+        const abierto = estaAbierto(n, o);
+        return '<button type="button" class="og-cnt og-cnt-b" data-equipo="' + esc(n.clave) + '" aria-expanded="' + abierto + '"'
+            + ' title="' + esc(cuentaTxt + '. Toca para desplegar o compactar a su equipo') + '" aria-label="' + esc(cuentaTxt + '. Desplegar o compactar el equipo de ' + n.nombre) + '">'
+            + cuenta + '<i class="fas fa-chevron-down" aria-hidden="true"></i></button>';
+    }
+
     function tarjeta(n, o) {
         const cargos = o.modo === 'cargos';
         const t = n.titular;
@@ -735,7 +812,7 @@
             + '<div class="og-cargo' + (etiqueta.length > 48 ? ' og-largo' : '') + '" title="' + esc(n.nombre + (n.libre ? ' (capturada fuera del catálogo)' : '')) + '">' + esc(etiqueta) + '</div>'
             + '<div class="og-nombre">' + esc(linea) + '</div>'
             + '</div>'
-            + (cuenta ? '<span class="og-cnt" title="' + esc(cuentaTxt) + '">' + cuenta + '</span>' : '')
+            + numeroTarjeta(n, o, cuenta, cuentaTxt)
             + (o.editable && o.areasOk && o.sel === n.clave ? '<button type="button" class="og-editar" data-editar="' + esc(n.clave) + '" title="Editar esta tarjeta: nombre, cargo y línea" aria-label="Editar la tarjeta de ' + esc(n.nombre) + '"><i class="fas fa-pen"></i></button>' : '')
             + '</div>';
     }
@@ -747,11 +824,11 @@
         // a las subdirecciones hacia abajo y despega al director de ellas.
         const hojas = !aLoAncho && (n.nivel === 'gerencia' || n.nivel === 'coordinacion') ? n.hijos.filter(h => h.nivel === 'coordinacion' && !h.hijos.length) : [];
         const ramas = n.hijos.filter(h => !hojas.includes(h));
-        const columna = hojas.length ? '<div class="og-col">' + hojas.map(h => tarjeta(h, o).replace('class="og-t ', h.sinLinea ? 'class="og-t og-sin-linea ' : 'class="og-t ')).join('') + '</div>' : '';
+        const columna = hojas.length ? '<div class="og-col">' + hojas.map(h => tarjeta(h, o).replace('class="og-t ', h.sinLinea ? 'class="og-t og-sin-linea ' : 'class="og-t ') + equipoAbierto(h, o)).join('') + '</div>' : '';
         let abajo = '';
         if (columna && !ramas.length) abajo = columna;
         else if (n.hijos.length) abajo = '<ul class="og-fila">' + (columna ? '<li class="og-li-col">' + columna + '</li>' : '') + ramas.map(h => rama(h, o, aLoAncho)).join('') + '</ul>';
-        return '<li' + (n.sinLinea ? ' class="og-sin-linea"' : '') + '>' + tarjeta(n, o) + abajo + '</li>';
+        return '<li' + (n.sinLinea ? ' class="og-sin-linea"' : '') + '>' + tarjeta(n, o) + equipoAbierto(n, o) + abajo + '</li>';
     }
 
     function dibujarLienzo(m, opts) {
@@ -766,7 +843,7 @@
         let html = '<h2 class="og-h">' + esc(DO) + '</h2>'
             + '<div class="og-cima">'
             + '<div class="og-lado og-izq">' + (mitad ? '<div class="og-lado-in">' + lados.slice(0, mitad).map(suelto).join('') + '</div>' : '') + '</div>'
-            + '<div class="og-centro' + (subs.length ? '' : ' og-sin-abajo') + '">' + tarjeta(raiz, o) + '</div>'
+            + '<div class="og-centro' + (subs.length ? '' : ' og-sin-abajo') + '">' + tarjeta(raiz, o) + equipoAbierto(raiz, o) + '</div>'
             + '<div class="og-lado og-der">' + (lados.length > mitad ? '<div class="og-lado-in">' + lados.slice(mitad).map(suelto).join('') + '</div>' : '') + '</div>'
             + '</div>';
         if (subs.length) html += '<ul class="og-fila og-raiz">' + subs.map(n => rama(n, o)).join('') + '</ul>';
@@ -1048,6 +1125,52 @@ ul.og-suelta>li{padding-top:0}
 .og-vacia .og-nombre{color:#6b7280;font-style:italic}
 .og-cnt{position:absolute;top:-7px;right:-7px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--og-linea);color:#fff;
   font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center;border:2px solid #fff;z-index:3}
+/* El número, cuando hay a quién enseñar, despliega a su equipo debajo de la tarjeta. */
+button.og-cnt{font-family:inherit;line-height:1;gap:3px;padding:0 6px;cursor:pointer;transition:background .15s,color .15s,transform .15s,box-shadow .15s}
+button.og-cnt::after{content:'';position:absolute;inset:-7px}
+button.og-cnt i{font-size:7px;transition:transform .25s ease}
+button.og-cnt:hover{transform:scale(1.14);box-shadow:0 3px 9px rgba(122,31,61,.4)}
+button.og-cnt:focus-visible,.og-eq-tit:focus-visible,.og-per:focus-visible{outline:2px solid #f0cf8a;outline-offset:2px}
+button.og-cnt[aria-expanded=true]{background:#f0cf8a;color:#3b2a05}
+button.og-cnt[aria-expanded=true] i{transform:rotate(180deg)}
+@media (pointer:coarse){button.og-cnt::after{inset:-13px}}
+.og-eq{position:relative;display:flex;justify-content:center;padding-top:12px;z-index:0}
+/* Sube un poco por detrás de la tarjeta: las bajitas miden menos que su foto. */
+.og-eq::before{content:'';position:absolute;left:50%;top:-14px;height:26px;border-left:2px solid var(--og-linea)}
+.og-col>.og-eq{margin-top:-16px}
+.og-eq.og-eq-anim{overflow:hidden}
+.og-eq-caja{flex:none;background:#fbf6ee;border:1px solid var(--og-linea);border-radius:10px;padding:0 5px 5px;box-shadow:0 6px 16px -8px rgba(122,31,61,.35)}
+.og-eq-tit{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;border:0;background:none;color:var(--og-linea);font-family:inherit;font-size:9.5px;font-weight:700;line-height:1.2;padding:5px 4px;white-space:nowrap}
+.og-eq-tit b{font-weight:800}
+.og-eq-tit i{font-size:7px;margin-left:3px}
+button.og-eq-tit:hover{text-decoration:underline}
+.og-eq-gente{display:grid;grid-template-columns:repeat(var(--c,1),140px);gap:4px}
+.og-per{display:flex;align-items:center;gap:6px;min-width:0;background:#fff;border:1px solid #eadfd2;border-radius:8px;padding:4px 5px;text-align:left;cursor:pointer;outline:0;transition:border-color .15s,box-shadow .15s,transform .15s}
+.og-per:hover{border-color:var(--og-linea);box-shadow:0 4px 10px -4px rgba(122,31,61,.4);transform:translateY(-1px)}
+.og-per.on{border-color:#b7791f;box-shadow:0 0 0 2px #f0cf8a}
+.og-per-foto{flex:none;width:30px;height:30px;border-radius:50%;overflow:hidden;border:1.5px solid var(--og-linea);background:#fff;color:#9aa3b2;display:flex;align-items:center;justify-content:center;font-size:.75rem}
+.og-per-foto img{width:100%;height:100%;object-fit:cover}
+.og-per-foto .og-ini{font-size:.62rem}
+.og-per-txt{flex:1;min-width:0;line-height:1.15}
+.og-per-txt b{display:block;font-size:9px;font-weight:700;color:#111827;overflow-wrap:break-word}
+.og-per-txt small{display:block;font-size:8px;color:#64748b;margin-top:1px;overflow-wrap:break-word}
+.og-per-txt em{display:inline-block;margin:2px 3px 0 0;font-style:normal;font-size:7px;font-weight:800;color:#0f766e;background:#e6f6f3;border:1px solid #b5e3da;border-radius:999px;padding:0 4px}
+.og-per-txt em.og-per-mas{color:#1e40af;background:#eef4ff;border-color:#bfd3f6}
+.og-per-cargo,.og-per-cargo:hover{cursor:default;transform:none;box-shadow:none}
+.og-per-cargo .og-per-foto{color:var(--og-linea);font-size:10px;font-weight:800}
+.og-per-vac{border-style:dashed;background:transparent}
+.og-eq-vac{margin-top:4px;border:1px dashed #cbb9a3;border-radius:8px;padding:3px 5px;text-align:center;font-size:8.5px;font-style:italic;color:#6b7280}
+@keyframes og-per-entra{from{opacity:0;transform:translateY(-7px) scale(.95)}to{opacity:1;transform:none}}
+.og-eq-nuevo .og-per{animation:og-per-entra .28s ease-out backwards;animation-delay:calc(var(--i,0)*16ms + 60ms)}
+.og-per.og-luz{animation:og-luz 1.6s ease-out 2}
+.og-chip.og-chip-on{border-color:#b7791f;box-shadow:0 0 0 2px #f0cf8a}
+.og-sobre+.og-eq .og-eq-caja{box-shadow:0 0 0 3px #0f766e}
+.og-equipos{padding-left:.7rem}
+.og-equipos em{font-style:normal;font-size:.78rem;font-weight:700;color:#e2ebff;margin-right:.2rem}
+.og-equipos button:disabled{opacity:.35;cursor:default;background:none}
+/* En el teléfono, un solo botón: el que toca. */
+@media (max-width:820px){.og-equipos{padding-left:2px}.og-equipos em,.og-equipos button:disabled,.og-equipos.og-alguno [data-equipos=abrir]{display:none}}
+@media (prefers-reduced-motion:reduce){.og-eq-nuevo .og-per{animation:none}.og-per,button.og-cnt,button.og-cnt i{transition:none}}
 .og-n-direccion{width:300px;min-height:84px;padding-left:44px}
 .og-n-direccion .og-foto{width:84px;height:84px;border-width:3px}
 .og-n-direccion .og-cargo{background:#111;font-size:15px;padding:7px 10px 7px 48px}
@@ -1261,6 +1384,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
 /* html2canvas recorta mal lo que va movido con transform: la foto se centra con márgenes. */
 .og-export-caja .og-foto{top:0;bottom:0;margin:auto 0;transform:none}
 .og-export-caja .og-sel .og-caja{box-shadow:0 1px 3px rgba(0,0,0,.08)}
+/* Y las sombras recogidas (con medida negativa) las pinta fuera de lugar. */
+.og-export-caja .og-eq-caja,.og-export-caja .og-per{box-shadow:none}
 @media (max-width:820px){.og-dsc-fmt{grid-template-columns:1fr}.og-dsc-fmt button{flex-direction:row;align-items:center;gap:.7rem;text-align:left}.og-dsc-fmt i{margin:0}.og-descargar-btn span{display:none}}
 /* Ayuda */
 .og-ayuda{width:min(760px,100%)!important;padding:0!important;overflow:hidden}
@@ -1302,6 +1427,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         titulares: new Map(), titularesOk: false, arrastre: null, ajustado: false,
         colocando: null, cola: Promise.resolve(), natural: null, tx: 0, ty: 0, zoomNitido: 1,
         areasFilas: [], areasOk: false, colocandoArea: null,
+        abiertos: new Set(),        // tarjetas con su equipo desplegado (compactas al empezar)
     };
 
     function $(id) { return root.document.getElementById(id); }
@@ -1316,6 +1442,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             fotoBase: st.ctx && st.ctx.fotoBase,
             fotoExts: st.ctx && st.ctx.fotoExts,
             verFicha: Boolean(st.ctx && typeof st.ctx.verFicha === 'function'),
+            abiertos: st.abiertos,
         };
     }
 
@@ -1345,6 +1472,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             + '<div class="og-modos" role="group" aria-label="Qué mostrar"><button type="button" data-modo="personas" class="on" aria-pressed="true">Personas</button><button type="button" data-modo="cargos" aria-pressed="false">Solo cargos</button></div>'
             + '<div class="og-buscar"><i class="fas fa-search" aria-hidden="true"></i><input type="search" id="og-buscar" placeholder="Buscar persona, puesto o área…" autocomplete="off" aria-label="Buscar en el organigrama"><div class="og-res" id="og-res" hidden></div></div>'
             + '<div class="og-zoom" aria-label="Acercar o alejar"><button type="button" data-zoom="-" title="Alejar">−</button><span id="og-zoom-v">100%</span><button type="button" data-zoom="+" title="Acercar">+</button><button type="button" data-zoom="todo" title="Ver todo el organigrama"><i class="fas fa-expand" aria-hidden="true"></i></button></div>'
+            + '<div class="og-zoom og-equipos" id="og-equipos" role="group" aria-label="Equipos de todas las tarjetas"><em>Equipos</em>'
+            + '<button type="button" data-equipos="abrir" title="Desplegar el equipo de todas las tarjetas" aria-label="Desplegar el equipo de todas las tarjetas"><i class="fas fa-angles-down" aria-hidden="true"></i></button>'
+            + '<button type="button" data-equipos="cerrar" title="Compactar todas: dejar sólo los números" aria-label="Compactar todas: dejar sólo los números"><i class="fas fa-angles-up" aria-hidden="true"></i></button></div>'
             + '<button type="button" class="og-colores-btn" id="og-ayuda" title="Cómo usar el organigrama" aria-label="Ayuda: cómo usar el organigrama"><i class="fas fa-circle-question" aria-hidden="true"></i></button>'
             + '<button type="button" class="og-colores-btn" id="og-colores" title="Colores de las tarjetas" aria-label="Colores de las tarjetas"><i class="fas fa-palette" aria-hidden="true"></i></button>'
             + '<button type="button" class="og-descargar-btn" id="og-descargar" title="Descargar el organigrama en PDF, Word o PowerPoint"><i class="fas fa-download" aria-hidden="true"></i> <span>Descargar</span></button>'
@@ -1579,7 +1709,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         }
     }
 
-    function pintar() {
+    function pintarMapa() {
         const lienzo = $('og-lienzo');
         if (!lienzo || !st.modelo) return;
         lienzo.className = 'og-lienzo og-modo-' + st.modo + (st.colocando ? ' og-colocando' : '');
@@ -1587,8 +1717,236 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         ajustarLineasLaterales();
         medirLienzo();
         aplicarVista();
+        pintarBotonesEquipos();
+    }
+
+    function pintar() {
+        if (!$('og-lienzo') || !st.modelo) return;
+        pintarMapa();
         pintarPanel();
         pintarResumen();
+    }
+
+    /* ---------- Desplegar y compactar equipos en el mapa ---------- */
+
+    /** Las tarjetas que tienen a quién enseñar (tal como está el mapa ahora). */
+    function conEquipo() {
+        const o = opciones();
+        const lista = [];
+        if (st.modelo) st.modelo.nodos.forEach(n => { if (equipoDe(n, o).length) lista.push(n); });
+        return lista;
+    }
+
+    function pintarBotonesEquipos() {
+        const g = $('og-equipos');
+        if (!g) return;
+        const lista = conEquipo();
+        const abiertas = lista.filter(n => st.abiertos.has(n.clave)).length;
+        g.hidden = !lista.length;
+        g.classList.toggle('og-alguno', abiertas > 0);
+        g.querySelector('[data-equipos="abrir"]').disabled = abiertas === lista.length;
+        g.querySelector('[data-equipos="cerrar"]').disabled = !abiertas;
+    }
+
+    function sinMovimiento() {
+        return Boolean(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    /* Al abrir un equipo, lo de alrededor se recorre. La tarjeta que se tocó se queda
+       quieta bajo el cursor: cada cuadro se corrige la vista lo que ella se haya movido. */
+    let _ancla = null;
+    function soltarAncla() { _ancla = null; }
+    function corregirAncla(a) {
+        if (!a || !a.t.isConnected) return;
+        const r = a.t.getBoundingClientRect();
+        const dx = r.left - a.x, dy = r.top - a.y;
+        if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) return;
+        st.tx -= dx;
+        st.ty -= dy;
+        aplicarVista();
+    }
+    function anclar(t) {
+        const l = $('og-lienzo');
+        if (l) l.classList.remove('og-animando');
+        const r = t.getBoundingClientRect();
+        _ancla = { t, x: r.left, y: r.top };
+        return _ancla;
+    }
+    function seguirAncla(a) {
+        if (!root.requestAnimationFrame) return;
+        const paso = () => { if (_ancla !== a) return; corregirAncla(a); root.requestAnimationFrame(paso); };
+        root.requestAnimationFrame(paso);
+    }
+
+    /** Que lo recién desplegado quede a la vista, moviendo lo menos posible. */
+    function asomar(t, eq) {
+        const s = $('og-scroll');
+        if (!s || !t.isConnected || !eq.isConnected) return;
+        // Viendo todo el organigrama de lejos no se leerían: se acerca a la tarjeta.
+        if (st.zoom < 0.5) {
+            const c = enLienzo(t);
+            st.zoom = 0.85;
+            st.tx = s.clientWidth / 2 - (c.x + c.w / 2) * st.zoom;
+            st.ty = 40 - c.y * st.zoom;
+            limitar();
+            aplicarVista(true);
+            return;
+        }
+        const b = s.getBoundingClientRect();
+        const panel = $('og-panel');
+        const pr = panel && !panel.hidden ? panel.getBoundingClientRect() : null;
+        const fondo = pr && pr.left < b.right - 1 && pr.top > b.top ? pr.top : b.bottom;      // en el teléfono, el panel tapa abajo
+        const a = t.getBoundingClientRect(), e = eq.getBoundingClientRect();
+        const M = 22;
+        const izq = Math.min(a.left, e.left), der = Math.max(a.right, e.right);
+        let dx = 0, dy = 0;
+        if (der - izq > b.width - 2 * M) dx = (b.left + b.right) / 2 - (izq + der) / 2;
+        else if (izq < b.left + M) dx = b.left + M - izq;
+        else if (der > b.right - M) dx = b.right - M - der;
+        if (e.bottom > fondo - M) dy = fondo - M - e.bottom;
+        if (a.top + dy < b.top + M) dy = b.top + M - a.top;
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        st.tx += dx;
+        st.ty += dy;
+        limitar();
+        aplicarVista(true);
+    }
+
+    function marcarNumero(t, abierto) {
+        const b = t.querySelector('button.og-cnt');
+        if (b) b.setAttribute('aria-expanded', String(abierto));
+    }
+
+    function acomodarTrasEquipo(a) {
+        ajustarLineasLaterales();
+        medirLienzo();
+        corregirAncla(a);
+        limitar();
+        aplicarVista();
+    }
+
+    /**
+     * Despliega o compacta el equipo de una tarjeta, ahí mismo. Sólo se toca esa parte
+     * del mapa. Con `quieto`, sin movimiento (para llevar la vista a una persona).
+     */
+    function alternarEquipo(clave, abrir, quieto) {
+        const n = st.modelo && st.modelo.nodos.get(clave);
+        const t = n && tarjetaDe(clave);
+        if (!t) return null;
+        const o = opciones();
+        const abierto = st.abiertos.has(clave);
+        const quiere = abrir == null ? !abierto : Boolean(abrir);
+        const sig = t.nextElementSibling;
+        let eq = sig && sig.classList.contains('og-eq') ? sig : null;
+        if (quiere && !equipoDe(n, o).length) return null;
+        if (quiere) st.abiertos.add(clave); else st.abiertos.delete(clave);
+        marcarNumero(t, quiere);
+        pintarBotonesEquipos();
+        if (eq && eq._fin) eq._fin();                 // aún se estaba moviendo: termina ya
+        if (eq && !eq.isConnected) eq = null;
+        if (quiere === Boolean(eq)) return eq;
+
+        const a = anclar(t);
+        if (quiere) {
+            t.insertAdjacentHTML('afterend', equipo(n, o));
+            eq = t.nextElementSibling;
+        } else if (eq.contains(root.document.activeElement)) {
+            const b = t.querySelector('button.og-cnt');
+            if (b) b.focus({ preventScroll: true });   // quien compacta con el teclado no se queda en la nada
+        }
+        const acabar = () => {
+            if (!quiere) eq.remove();
+            acomodarTrasEquipo(_ancla === a ? a : null);
+            const propia = _ancla === a;
+            if (propia) soltarAncla();
+            if (quiere && propia && !quieto) asomar(t, eq);
+        };
+        if (quieto || typeof eq.animate !== 'function' || sinMovimiento()) { acabar(); return eq; }
+
+        const W = eq.offsetWidth, H = eq.offsetHeight;
+        const cerrado = { width: Math.min(W, t.offsetWidth) + 'px', height: '0px', paddingTop: '0px', opacity: 0.2 };
+        const listo = { width: W + 'px', height: H + 'px', paddingTop: '12px', opacity: 1 };
+        const ms = quiere ? 280 : 210;
+        eq.classList.add('og-eq-anim');
+        if (quiere && eq.querySelectorAll('.og-per').length <= 14) {  // más serían demasiadas capas a la vez
+            eq.classList.add('og-eq-nuevo');
+            setTimeout(() => eq.classList.remove('og-eq-nuevo'), 700);
+        }
+        const mov = eq.animate(quiere ? [cerrado, listo] : [listo, cerrado], { duration: ms, easing: 'cubic-bezier(.22,.8,.3,1)', fill: 'forwards' });
+        let hecho = false;
+        eq._fin = () => {
+            if (hecho) return;
+            hecho = true;
+            eq._fin = null;
+            eq.classList.remove('og-eq-anim');
+            if (!quiere) eq.remove();
+            mov.cancel();
+            acabar();
+        };
+        mov.onfinish = () => { if (eq._fin) eq._fin(); };
+        setTimeout(() => { if (eq._fin) eq._fin(); }, ms + 150);       // por si la pestaña está oculta
+        seguirAncla(a);
+        return eq;
+    }
+
+    /** Todas a la vez, dejando quieta la tarjeta que está al centro de la pantalla. */
+    function todosLosEquipos(abrir) {
+        const s = $('og-scroll');
+        const l = $('og-lienzo');
+        if (!s || !l || !st.modelo) return;
+        soltarAncla();
+        l.classList.remove('og-animando');
+        const b = s.getBoundingClientRect();
+        const cx = (b.left + b.right) / 2, cy = (b.top + b.bottom) / 2;
+        let mejor = null, menos = Infinity;
+        l.querySelectorAll('.og-t').forEach(t => {
+            const r = t.getBoundingClientRect();
+            const d = Math.hypot((r.left + r.right) / 2 - cx, (r.top + r.bottom) / 2 - cy);
+            if (d < menos) { menos = d; mejor = { clave: t.dataset.clave, x: r.left, y: r.top }; }
+        });
+        st.abiertos = new Set(abrir ? conEquipo().map(n => n.clave) : []);
+        pintarMapa();
+        const t = mejor && tarjetaDe(mejor.clave);
+        if (t) corregirAncla({ t, x: mejor.x, y: mejor.y });
+        limitar();
+        aplicarVista();
+    }
+
+    function chipDelPanel(num) {
+        const panel = $('og-panel');
+        return panel ? Array.from(panel.querySelectorAll('.og-chip')).find(c => c.dataset.num === num) || null : null;
+    }
+
+    /** Se tocó a alguien en el mapa: su área en el panel, con esa persona señalada. */
+    function verPersona(clave, num) {
+        seleccionar(clave, false);
+        root.document.querySelectorAll('#og-lienzo .og-per.on').forEach(x => x.classList.remove('on'));
+        if (!num) return null;
+        const t = tarjetaDe(clave);
+        const eq = t && t.nextElementSibling;
+        const per = eq && eq.classList.contains('og-eq') ? Array.from(eq.querySelectorAll('.og-per')).find(x => x.dataset.num === num) : null;
+        if (per) per.classList.add('on');
+        const c = chipDelPanel(num);
+        if (c) {
+            const panel = $('og-panel');
+            c.classList.add('og-chip-on');
+            panel.scrollTop += c.getBoundingClientRect().top - panel.getBoundingClientRect().top - panel.clientHeight / 2 + c.offsetHeight / 2;
+        }
+        return per || null;
+    }
+
+    /** Del buscador a la persona: si está dentro de un equipo, se despliega y se señala. */
+    function irAPersona(clave, num) {
+        const n = st.modelo.nodos.get(clave);
+        const p = n && num ? n.personas.find(x => x.num === num) : null;
+        const esTitular = Boolean(n && n.titular && n.titular.persona === p);
+        if (!p || esTitular || st.modo === 'cargos') { seleccionar(clave, true); return; }
+        alternarEquipo(clave, true, true);
+        const per = verPersona(clave, num);
+        if (!per) { seleccionar(clave, true); return; }
+        enfocar(per, st.zoom < 0.8 ? 1 : st.zoom, true);
+        per.classList.add('og-luz');
+        setTimeout(() => per.classList.remove('og-luz'), 3400);
     }
 
     /**
@@ -1693,6 +2051,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     function seleccionar(clave, llevarAVista) {
         st.sel = clave;
         root.document.querySelectorAll('#og-lienzo .og-t.og-sel').forEach(x => x.classList.remove('og-sel'));
+        root.document.querySelectorAll('#og-lienzo .og-per.on').forEach(x => x.classList.remove('on'));
         root.document.querySelectorAll('#og-lienzo .og-editar').forEach(x => x.remove());
         const t = clave ? tarjetaDe(clave) : null;
         if (t) {
@@ -1765,7 +2124,11 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     }
 
     function limitarZoom(z) {
-        return Math.max(0.2, Math.min(1.6, Math.round(z * 1000) / 1000));
+        // Con los equipos desplegados el mapa crece: se puede alejar hasta que quepa completo.
+        const s = $('og-scroll');
+        const cabe = s && st.natural && st.natural.w && s.clientWidth ? (s.clientWidth - 16) / st.natural.w : 0.2;
+        const piso = Math.max(0.05, Math.min(0.2, cabe));
+        return Math.max(piso, Math.min(1.6, Math.round(z * 1000) / 1000));
     }
 
     /** Acerca o aleja dejando quieto el punto (x, y) de la pantalla (por omisión, el centro). */
@@ -2879,7 +3242,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (st.modo === 'cargos') {
                 if (C.normalize(p.puesto).includes(n)) items.push({ clave: p.clave, t: p.puesto, s: area });
             } else if (C.normalize(p.nombre + ' ' + p.puesto + ' ' + p.num).includes(n)) {
-                items.push({ clave: p.clave, t: p.nombre, s: (p.puesto ? p.puesto + ' · ' : '') + area });
+                items.push({ clave: p.clave, per: p.num, t: p.nombre, s: (p.puesto ? p.puesto + ' · ' : '') + area });
             }
         });
         if (st.modo !== 'cargos') {
@@ -2890,7 +3253,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const vistos = new Set();
         const unicos = items.filter(i => { const k = (i.clave || i.num) + '·' + i.t; if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 14);
         res.innerHTML = unicos.length
-            ? unicos.map(i => '<button type="button" ' + (i.num ? 'data-num="' + esc(i.num) + '"' : 'data-clave="' + esc(i.clave) + '"') + '>' + esc(i.t) + '<small>' + esc(i.s) + '</small></button>').join('')
+            ? unicos.map(i => '<button type="button" ' + (i.num ? 'data-num="' + esc(i.num) + '"' : 'data-clave="' + esc(i.clave) + '"' + (i.per ? ' data-per="' + esc(i.per) + '"' : '')) + '>' + esc(i.t) + '<small>' + esc(i.s) + '</small></button>').join('')
             : '<div class="og-vacio" style="padding:.5rem .6rem">Sin resultados.</div>';
         res.hidden = false;
     }
@@ -2943,6 +3306,12 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
            con el dedo, dejándola presionada (un deslizamiento normal recorre).
            Soltar en el fondo no hace nada. */
         let arr = null;
+        // Soltar sobre el equipo desplegado es soltar sobre su tarjeta.
+        const areaBajo = x => {
+            if (!x || !x.closest) return null;
+            const eq = x.closest('#og-lienzo .og-eq');
+            return eq ? tarjetaDe(eq.dataset.clave) : x.closest('#og-lienzo .og-t');
+        };
         const arrastrable = t => {
             if (!t || !st.ctx || !st.ctx.puedeEditar || !st.areasOk || st.colocando || st.colocandoArea || !st.modelo) return false;
             const n = st.modelo.nodos.get(t.dataset.clave);
@@ -2950,7 +3319,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         };
         const marcar = () => {
             const bajo = root.document.elementFromPoint ? root.document.elementFromPoint(arr.cx, arr.cy) : null;
-            const t = bajo && bajo.closest && bajo.closest('#og-lienzo .og-t');
+            const t = areaBajo(bajo);
             const destino = t && t.dataset.clave !== arr.clave ? t : null;
             if (destino === arr.sobre) return;
             if (arr.sobre) arr.sobre.classList.remove('og-sobre');
@@ -3031,6 +3400,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const empezarPan = (e) => { pan = { x: e.clientX, y: e.clientY, tx: st.tx, ty: st.ty, id: e.pointerId, activo: false }; };
         scroll.addEventListener('pointerdown', e => {
             recienPaneo = false;
+            soltarAncla();
             if (e.pointerType === 'mouse' && e.button !== 0) return;
             if (e.target.closest('input,button,a,select,textarea')) return;
             quitarVista();
@@ -3133,6 +3503,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                fallaba: por eso «a veces sí agarraba y a veces no».
                Con Mayús + rueda se recorre a los lados, como en todo Windows. */
             e.preventDefault();
+            soltarAncla();
             if (e.shiftKey && !e.ctrlKey) {
                 st.tx -= (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 40 : 1);
                 limitar();
@@ -3150,7 +3521,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         lienzo.addEventListener('click', e => {
             const ed = e.target.closest('[data-editar]');
             if (ed) { e.stopPropagation(); dialogoEditarTarjeta(ed.dataset.editar); return; }
-            const t = e.target.closest('.og-t');
+            const num = e.target.closest('[data-equipo]');
+            if (num) { alternarEquipo(num.dataset.equipo); return; }
+            const t = areaBajo(e.target);
             if (!t) return;
             if (st.colocandoArea) {
                 const a = st.colocandoArea;
@@ -3164,15 +3537,18 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 proponerMovimiento(p, t.dataset.clave);
                 return;
             }
-            seleccionar(t.dataset.clave, false);
+            const per = e.target.closest('.og-per[data-num]');
+            if (per) verPersona(t.dataset.clave, per.dataset.num);
+            else seleccionar(t.dataset.clave, false);
         });
         lienzo.addEventListener('dblclick', e => {
-            const t = e.target.closest('.og-t');
+            const t = e.target.closest('button') ? null : e.target.closest('.og-t,.og-per');
             if (!t) return;
             enfocar(t, Math.max(1, st.zoom), true);
         });
         lienzo.addEventListener('keydown', e => {
-            const t = e.target.closest('.og-t');
+            if (e.target.closest('button')) return;             // el número y el lápiz se tocan solos
+            const t = e.target.closest('.og-t,.og-per[data-num]');
             if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); t.click(); }
         });
 
@@ -3273,7 +3649,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             lienzo.classList.remove('og-arrastrando');
             el.querySelectorAll('.og-sobre').forEach(x => x.classList.remove('og-sobre'));
         });
-        const blanco = e => e.target.closest && (e.target.closest('#og-lienzo .og-t') || e.target.closest('#og-panel .og-drop'));
+        const blanco = e => e.target.closest && (areaBajo(e.target) || e.target.closest('#og-panel .og-drop'));
         el.addEventListener('dragover', e => {
             if (!st.arrastre) return;
             const b = blanco(e);
@@ -3316,6 +3692,11 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (q && q.value) buscar(q.value);
         });
 
+        el.querySelector('#og-equipos').addEventListener('click', e => {
+            const b = e.target.closest('button[data-equipos]');
+            if (b) todosLosEquipos(b.dataset.equipos === 'abrir');
+        });
+
         el.querySelector('.og-zoom').addEventListener('click', e => {
             const b = e.target.closest('button[data-zoom]');
             if (!b) return;
@@ -3324,7 +3705,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         });
 
         // Foto en grande: sólo donde hay mouse, tras un momento encima.
-        const FOTO = '.og-foto img, .og-chip-foto img';
+        const FOTO = '.og-foto img, .og-chip-foto img, .og-per-foto img';
         let vistaT = null;
         let vistaImg = null;
         const quitarVista = () => { clearTimeout(vistaT); vistaImg = null; esconderFoto(); };
@@ -3370,7 +3751,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 return;
             }
             if (b.dataset.clave === SIN_AREA) { seleccionar(SIN_AREA, false); return; }
-            seleccionar(b.dataset.clave, true);
+            irAPersona(b.dataset.clave, b.dataset.per);
         });
         el.addEventListener('click', e => { if (!e.target.closest('.og-buscar')) res.hidden = true; });
 
@@ -3515,6 +3896,14 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         });
     }
 
+    /** El fondo siempre se pinta de blanco: si ni eso hay, el navegador soltó el dibujo. */
+    function quedoEnBlanco(lienzo) {
+        try {
+            const x = lienzo.getContext && lienzo.getContext('2d');
+            return Boolean(x) && x.getImageData(1, 1, 1, 1).data[3] === 0;
+        } catch (_) { return false; }
+    }
+
     /** Dibuja una página (detrás del aviso de «Preparando») y la vuelve imagen. */
     async function capturar(pag, modo) {
         const modal = $('colabOrgModal');
@@ -3530,15 +3919,26 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             await cuadro();
             const w = Math.ceil(l.offsetWidth), h = Math.ceil(l.offsetHeight);
             // Nítido para imprimir, pero sin pasarse de lo que aguanta un canvas.
-            const escala = Math.max(0.8, Math.min(2.5, 9000 / Math.max(w, h), Math.sqrt(48e6 / (w * h))));
-            const lienzo = await root.html2canvas(l, {
+            let escala = Math.max(0.8, Math.min(2.5, 9000 / Math.max(w, h), Math.sqrt(24e6 / (w * h))));
+            const dibujar = () => root.html2canvas(l, {
                 scale: escala, backgroundColor: '#ffffff', useCORS: true, logging: false,
                 width: w, height: h, x: 0, y: 0, scrollX: 0, scrollY: 0,
                 windowWidth: Math.max(w + 40, 1280), windowHeight: Math.max(h + 40, 800),
                 // Copiar sólo esta página y los estilos, no toda la plataforma: mucho más rápido.
                 ignoreElements: el => !(el.contains(l) || l.contains(el) || el.tagName === 'HEAD' || (el.closest && el.closest('head'))),
             });
-            return { url: lienzo.toDataURL('image/png'), w: lienzo.width, h: lienzo.height };
+            // Con muchos equipos desplegados la página es grande, y al navegador a veces se le
+            // acaba la memoria: la entrega en blanco. Se nota, y se dibuja otra vez más chica.
+            for (let intento = 0; intento < 4; intento++) {
+                const lienzo = await dibujar();
+                const img = { url: lienzo.toDataURL('image/png'), w: lienzo.width, h: lienzo.height };
+                const blanco = quedoEnBlanco(lienzo);
+                lienzo.width = lienzo.height = 0;          // suelta la memoria ya, no cuando se pueda
+                if (!blanco) return img;
+                escala *= 0.75;
+                await new Promise(r => setTimeout(r, 200));
+            }
+            throw new Error('la página «' + pag.titulo + '» es demasiado grande para este equipo. Prueba con «Solo el número».');
         } finally {
             caja.remove();
         }
@@ -3808,6 +4208,15 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     }
 
     let _descargando = false;
+    /** Lo que se ve en el archivo: cada tarjeta con su número, o con su equipo desplegado. */
+    function opcionesDescarga(ops) {
+        return Object.assign({}, opciones(), {
+            modo: ops.modo, sel: null, editable: false, exportar: true,
+            todosAbiertos: ops.equipos === 'todos',
+            abiertos: ops.equipos === 'mapa' ? st.abiertos : new Set(),
+        });
+    }
+
     async function descargar(ops) {
         if (_descargando || !st.modelo) return;
         _descargando = true;
@@ -3817,7 +4226,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         try {
             avanza('Un momento…', 0.03);
             await Promise.all([cargarLibreria('html2canvas'), cargarLibreria(fmt.lib)]);
-            const o = Object.assign({}, opciones(), { modo: ops.modo, sel: null, editable: false });
+            const o = opcionesDescarga(ops);
             const pags = paginasDescarga(st.modelo, o, ops.porArea);
             const hoy = new Date();
             const info = { sub: DO, fecha: fechaLarga(hoy), modo: ops.modo, hoja: ops.hoja, cifras: resumenDescarga(st.modelo, ops.modo) };
@@ -3846,10 +4255,11 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     function dialogoDescargar() {
         if (!st.modelo) return;
         const caja = $('og-dialogo');
-        const ops = Object.assign({}, elegidoDescarga, { modo: st.modo });
+        const desplegadas = conEquipo().filter(n => st.abiertos.has(n.clave)).length;
+        const ops = Object.assign({}, elegidoDescarga, { modo: st.modo, equipos: desplegadas ? 'mapa' : 'no' });
         const pintarD = () => {
             const f = FORMATOS[ops.fmt];
-            const n = paginasDescarga(st.modelo, Object.assign({}, opciones(), { modo: ops.modo, sel: null, editable: false }), ops.porArea).length;
+            const n = paginasDescarga(st.modelo, opcionesDescarga(ops), ops.porArea).length;
             const que = n > 1 ? 'la vista general y ' + (n - 1) + ' área' + (n - 1 === 1 ? '' : 's') : 'la vista general';
             caja.innerHTML = '<div class="og-dlg og-dsc" role="dialog" aria-modal="true" aria-labelledby="og-dsc-t">'
                 + '<h6 id="og-dsc-t"><i class="fas fa-download" aria-hidden="true" style="color:#1565c0"></i> Descargar el organigrama</h6>'
@@ -3863,6 +4273,10 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 + '<div class="og-dsc-fila"><span>Qué muestra</span><div class="og-dsc-seg" role="group">'
                 + '<button type="button" data-modo="personas"' + (ops.modo === 'personas' ? ' class="on"' : '') + '>Personas</button>'
                 + '<button type="button" data-modo="cargos"' + (ops.modo === 'cargos' ? ' class="on"' : '') + '>Solo cargos</button></div></div>'
+                + '<div class="og-dsc-fila"><span>Equipos</span><div class="og-dsc-seg" role="group" aria-label="Cómo salen los equipos">'
+                + [['no', 'Solo el número']].concat(desplegadas ? [['mapa', 'Como en el mapa (' + desplegadas + ')']] : [], [['todos', 'Todos desplegados']])
+                    .map(x => '<button type="button" data-equipos="' + x[0] + '"' + (ops.equipos === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>').join('')
+                + '</div></div>'
                 + (ops.fmt !== 'pptx' ? '<div class="og-dsc-fila"><span>Hoja</span><div class="og-dsc-seg" role="group">'
                     + '<button type="button" data-hoja="carta"' + (ops.hoja === 'carta' ? ' class="on"' : '') + '>Carta</button>'
                     + '<button type="button" data-hoja="doble"' + (ops.hoja === 'doble' ? ' class="on"' : '') + '>Doble carta</button></div></div>' : '')
@@ -3882,6 +4296,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (!b) return;
             if (b.dataset.fmt) { ops.fmt = b.dataset.fmt; pintarD(); caja.querySelector('[data-fmt="' + ops.fmt + '"]').focus(); return; }
             if (b.dataset.modo) { ops.modo = b.dataset.modo; pintarD(); return; }
+            if (b.dataset.equipos) { ops.equipos = b.dataset.equipos; pintarD(); return; }
             if (b.dataset.hoja) { ops.hoja = b.dataset.hoja; pintarD(); return; }
             if (b.dataset.r === 'no') { cerrar(); return; }
             if (b.dataset.r === 'ok') {
@@ -3909,7 +4324,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 + it('fa-magnifying-glass-plus', '#1f5f99', 'Acercar y alejar', tactil ? 'Pellizca con dos dedos, o usa <b>−</b> y <b>+</b> de arriba.' : 'Con la rueda del mouse, donde esté el cursor. O con <b>−</b> / <b>+</b> de arriba, o <kbd>+</kbd> <kbd>−</kbd> del teclado.')
                 + it('fa-expand', '#0f766e', 'Ver todo', 'El botón <i class="fas fa-expand"></i> (o la tecla <kbd>0</kbd>) acomoda el organigrama completo en la pantalla.')
                 + it('fa-hand-pointer', '#b45309', 'Ver un área', (tactil ? 'Toca' : 'Haz clic en') + ' una tarjeta: a la derecha se abre quién está ahí, su titular y sus plazas. ' + (tactil ? '' : 'Con doble clic la acercas.'))
-                + it('fa-search', '#12304f', 'Buscar', 'Escribe un nombre, puesto o área en «Buscar» y elige el resultado: te lleva directo a su tarjeta.')
+                + it('fa-users-viewfinder', '#8f2746', 'Desplegar a su equipo', (tactil ? 'Toca' : 'Haz clic en') + ' el <b>número</b> de una tarjeta: debajo salen las personas a su cargo. Otra vez, y queda sólo el número. Con «Equipos» <i class="fas fa-angles-down"></i> <i class="fas fa-angles-up"></i>, arriba, se hace con todas.')
+                + it('fa-search', '#12304f', 'Buscar', 'Escribe un nombre, puesto o área en «Buscar» y elige el resultado: te lleva directo a su tarjeta, o a la persona dentro de su equipo.')
                 + it('fa-image-portrait', '#8f2746', 'Foto en grande', tactil ? 'En el panel, toca la persona para ver su ficha.' : 'Pasa el mouse sobre una foto para verla en grande.')
                 + it('fa-briefcase', '#5d7086', 'Personas o Solo cargos', '«Solo cargos» enseña los puestos y las vacantes, sin nombres: útil para presentar la estructura.')
                 + it('fa-users', '#2b7a4b', 'Quién más lo ve', 'Arriba aparecen las iniciales de quien tiene abierto el organigrama al mismo tiempo. Lo que cambien se ve aquí solo.')
@@ -3934,7 +4350,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 + '</div>' },
             { k: 'mas', t: 'Colores y descargar', html: () => '<div class="og-ayuda-grid">'
                 + it('fa-palette', '#8f2746', 'Colores', 'El botón <i class="fas fa-palette"></i> cambia el color de subdirecciones, gerencias y coordinaciones. Con permiso de edición, quedan para todos.')
-                + it('fa-download', '#1f5f99', 'Descargar', '«Descargar» lo da en PDF, Word o PowerPoint, con portada, la vista general y una página por subdirección. Se arma en tu equipo.')
+                + it('fa-download', '#1f5f99', 'Descargar', '«Descargar» lo da en PDF, Word o PowerPoint, con portada, la vista general y una página por subdirección; eliges si salen sólo los números o los equipos desplegados. Se arma en tu equipo.')
                 + it('fa-keyboard', '#12304f', 'Atajos', '<kbd>+</kbd> <kbd>−</kbd> acercar · <kbd>0</kbd> ver todo · flechas para recorrer · <kbd>?</kbd> esta ayuda · <kbd>Esc</kbd> cancelar.')
                 + it('fa-circle-info', '#0f766e', '¿De dónde sale?', 'De Colaboradores: cada quien aparece donde está comisionado y, si no, en su plaza. Las vacantes se ven como «Vacante».')
                 + '</div>' },
@@ -3969,7 +4385,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         h.innerHTML = esTactil()
             ? '<i class="fas fa-hand-pointer" aria-hidden="true"></i> Desliza para moverte · pellizca para acercar · ' + (acomoda ? 'deja presionada un área para acomodarla' : 'toca un área para ver quién está')
             : '<i class="fas fa-hand" aria-hidden="true"></i> Arrastra ' + (acomoda ? 'el fondo ' : '') + 'para moverte · rueda para acercar o alejar · ' + (acomoda ? 'arrastra un área sobre otra para que dependa de ella o unirlas' : 'doble clic en un área para verla de cerca');
-        h.innerHTML += ' · <b>?</b> ayuda';
+        h.innerHTML += ' · toca el <b>número</b> de una tarjeta para desplegar a su equipo · <b>?</b> ayuda';
         h.classList.remove('fuera');
         clearTimeout(_pistaT);
         _pistaT = setTimeout(() => h.classList.add('fuera'), 9000);

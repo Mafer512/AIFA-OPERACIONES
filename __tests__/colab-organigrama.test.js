@@ -1291,3 +1291,170 @@ describe('titulares del mapa, para otros módulos', () => {
         expect(await org.titularesDelMapa({ filas: [fila({})], get })).toEqual([]);
     });
 });
+
+describe('desplegar y compactar el equipo de cada tarjeta', () => {
+    const DOP = 'Dirección de Operación';
+    const kCarga = clave({ direccion: DOP, subdireccion: SSC, gerencia: CARGA });
+    const kGSO = clave({ direccion: DOP, subdireccion: SSO, gerencia: GSO });
+    const kFauna = clave({ direccion: DOP, subdireccion: SSO, gerencia: GSO, coordinacion: FAUNA });
+    const gente = () => [
+        fila({ gerencia: CARGA, num: '9001', nombre: 'Jefa Inventada', puesto: 'Gerente de Carga', nivel: 'N32' }),
+        fila({ gerencia: CARGA, num: '9002', nombre: 'Equipo Uno', puesto: 'Analista', nivel: 'N3' }),
+        fila({ gerencia: CARGA, num: '9003', nombre: 'Equipo Dos', puesto: 'Analista', nivel: 'N5' }),
+        fila({ gerencia: GSO, num: '9004', nombre: 'Equipo Tres', puesto: 'Técnico', nivel: 'N4', comisionado: '1', direccion_comisionado: DOP, gerencia_comisionado: CARGA }),
+        fila({ gerencia: CARGA, num: '', nombre: 'VACANTE', puesto: 'Auxiliar' }),
+        fila({ coordinacion: FAUNA, num: '9005', nombre: 'Sola Inventada', puesto: 'Coordinador de Control de Fauna' }),
+    ];
+    const abrir = async (filas, extra) => {
+        document.body.innerHTML = '<div id="colaboradores-section"></div>';
+        await org.abrir(Object.assign({
+            contenedor: document.getElementById('colaboradores-section'), cargar: async () => filas || gente(), get, columna: k => k, policy,
+            puedeEditar: true, cliente: async () => null, guardar: async () => {}, historial: async () => {}, fotoBase: '', fotoExts: ['jpg'], verFicha: () => {},
+        }, extra));
+        const c = document.querySelector('[data-equipos="cerrar"]');       // lo desplegado se recuerda: cada prueba empieza compacta
+        if (!c.disabled) c.click();
+    };
+    const tarjeta = k => Array.from(document.querySelectorAll('#og-lienzo .og-t')).find(t => t.dataset.clave === k);
+    const numero = k => tarjeta(k).querySelector('.og-cnt');
+    const equipo = k => { const e = tarjeta(k).nextElementSibling; return e && e.classList.contains('og-eq') ? e : null; };
+
+    test('empieza compacto; el número despliega a su gente debajo, sin repetir a quien encabeza, y otra vez lo compacta', async () => {
+        await abrir();
+        expect(document.querySelector('.og-eq')).toBeNull();
+        expect(numero(kCarga).textContent).toBe('4');
+        expect(numero(kCarga).getAttribute('aria-expanded')).toBe('false');
+        numero(kCarga).click();
+        expect(numero(kCarga).getAttribute('aria-expanded')).toBe('true');
+        expect(Array.from(equipo(kCarga).querySelectorAll('.og-per b')).map(b => b.textContent)).toEqual(['Equipo Dos', 'Equipo Tres', 'Equipo Uno']);  // por nivel
+        expect(equipo(kCarga).querySelector('.og-eq-tit').textContent).toBe('3 a su cargo');
+        expect(equipo(kCarga).querySelector('[data-num="9004"]').textContent).toContain('comisión');
+        expect(equipo(kCarga).textContent).toContain('1 plaza vacante');
+        expect(document.getElementById('og-panel').hidden).toBe(true);     // desplegar no abre el panel
+        numero(kCarga).click();
+        expect(equipo(kCarga)).toBeNull();
+        expect(numero(kCarga).getAttribute('aria-expanded')).toBe('false');
+        numero(kCarga).click();
+        equipo(kCarga).querySelector('.og-eq-tit').click();                // también desde la caja
+        expect(equipo(kCarga)).toBeNull();
+    });
+
+    test('si sólo está quien encabeza, el número se queda como número', async () => {
+        await abrir();
+        expect(numero(kFauna).textContent).toBe('1');
+        expect(numero(kFauna).tagName).toBe('SPAN');
+    });
+
+    test('tocar a alguien del equipo abre su área con esa persona señalada; con Enter también', async () => {
+        await abrir();
+        numero(kCarga).click();
+        equipo(kCarga).querySelector('[data-num="9002"]').click();
+        expect(document.getElementById('og-panel').hidden).toBe(false);
+        expect(document.querySelector('#og-panel .og-chip-on').dataset.num).toBe('9002');
+        expect(equipo(kCarga).querySelector('.og-per.on').dataset.num).toBe('9002');
+        equipo(kCarga).querySelector('[data-num="9003"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        expect(document.querySelector('#og-panel .og-chip-on').dataset.num).toBe('9003');
+        expect(document.querySelectorAll('.og-per.on')).toHaveLength(1);
+    });
+
+    test('Enter en el número lo despliega; no selecciona la tarjeta', async () => {
+        await abrir();
+        const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        numero(kCarga).dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(false);                            // el navegador lo convierte en clic del botón
+        expect(document.getElementById('og-panel').hidden).toBe(true);
+    });
+
+    test('«Equipos» despliega o compacta todas a la vez, y lo desplegado sigue así al redibujar', async () => {
+        await abrir();
+        const abre = document.querySelector('[data-equipos="abrir"]');
+        const cierra = document.querySelector('[data-equipos="cerrar"]');
+        expect(cierra.disabled).toBe(true);
+        abre.click();
+        expect(document.querySelectorAll('.og-eq')).toHaveLength(document.querySelectorAll('button.og-cnt').length);
+        expect(abre.disabled).toBe(true);
+        cierra.click();
+        expect(document.querySelector('.og-eq')).toBeNull();
+        numero(kCarga).click();
+        document.querySelector('[data-modo="cargos"]').click();
+        document.querySelector('[data-modo="personas"]').click();
+        expect(equipo(kCarga)).not.toBeNull();
+    });
+
+    test('en «Solo cargos» salen los puestos con sus plazas, sin un solo nombre', async () => {
+        await abrir();
+        numero(kCarga).click();
+        document.querySelector('[data-modo="cargos"]').click();
+        const t = equipo(kCarga).textContent;
+        expect(t).toContain('Analista');
+        expect(t).toContain('2 ocupadas');
+        expect(t).toContain('1 vacante');
+        expect(document.getElementById('og-lienzo').textContent).not.toMatch(/Equipo (Uno|Dos|Tres)|Jefa Inventada/);
+        expect(equipo(kCarga).querySelector('[data-num]')).toBeNull();
+        document.querySelector('[data-modo="personas"]').click();
+    });
+
+    test('buscar a alguien que está dentro de un equipo lo despliega y lo señala', async () => {
+        await abrir();
+        const q = document.getElementById('og-buscar');
+        q.value = 'Equipo Uno';
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 160));
+        document.querySelector('#og-res button').click();
+        expect(equipo(kCarga).querySelector('.og-per.on').dataset.num).toBe('9002');
+        expect(tarjeta(kCarga).classList.contains('og-sel')).toBe(true);
+    });
+
+    test('con ⇄ en marcha, tocar el equipo de un área es tocar el área', async () => {
+        await abrir();
+        numero(kCarga).click();
+        tarjeta(kFauna).click();
+        document.querySelector('#og-panel [data-acc="colocar"]').click();
+        equipo(kCarga).querySelector('.og-per').click();
+        expect(document.getElementById('og-dialogo').hidden).toBe(false);
+        expect(document.getElementById('og-dialogo').textContent).toContain('Gerencia de Carga');
+    });
+
+    test('lo escrito se escapa, y al descargar se elige cómo salen los equipos', () => {
+        const m = modelo([fila({ gerencia: GSO, nombre: 'Uno' }), fila({ gerencia: GSO, nombre: '<img src=x onerror=alert(1)>', puesto: '<b>x</b>' })]);
+        const html = org.dibujarLienzo(m, { modo: 'personas', abiertos: new Set([kGSO]) });
+        expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+        expect(html).not.toContain('<img src=x');
+        expect(org.dibujarLienzo(m, { modo: 'personas' })).not.toContain('og-eq');
+        const archivo = org.paginasDescarga(m, { modo: 'personas', exportar: true, todosAbiertos: true }, true);
+        expect(archivo[0].html).toContain('og-eq-gente');
+        expect(archivo.map(p => p.html).join('')).not.toContain('<button');    // en el archivo no hay nada que tocar
+    });
+
+    test('descargar: por omisión como se ve; si una página sale en blanco, se dibuja otra vez', async () => {
+        await abrir();
+        numero(kCarga).click();
+        document.getElementById('og-descargar').click();
+        const op = () => Array.from(document.querySelectorAll('.og-dsc [data-equipos]'));
+        expect(op().map(b => b.textContent)).toEqual(['Solo el número', 'Como en el mapa (1)', 'Todos desplegados']);
+        expect(op().find(b => b.classList.contains('on')).dataset.equipos).toBe('mapa');
+        const chk = document.getElementById('og-dsc-areas');
+        chk.checked = false;
+        chk.dispatchEvent(new Event('change', { bubbles: true }));
+        const vistas = [];
+        window.html2canvas = jest.fn(async (el, o) => {
+            vistas.push({ texto: el.textContent, escala: o.scale });
+            const alfa = vistas.length === 1 ? 0 : 255;
+            return { width: 100, height: 50, toDataURL: () => 'data:image/png;base64,QUJD', getContext: () => ({ getImageData: () => ({ data: [0, 0, 0, alfa] }) }) };
+        });
+        window.JSZip = class { file() {} async generateAsync() { return new Blob(['x']); } };
+        const crear = URL.createObjectURL, quitar = URL.revokeObjectURL, clic = HTMLAnchorElement.prototype.click;
+        URL.createObjectURL = () => 'blob:prueba'; URL.revokeObjectURL = () => {}; HTMLAnchorElement.prototype.click = () => {};
+        try {
+            document.querySelector('[data-fmt="docx"]').click();
+            document.querySelector('.og-dsc [data-r="ok"]').click();
+            for (let i = 0; i < 160 && !/Listo|No se/.test(document.getElementById('og-toast').textContent); i++) await new Promise(r => setTimeout(r, 25));
+            expect(document.getElementById('og-toast').textContent).toMatch(/Listo/);
+            expect(vistas).toHaveLength(2);
+            expect(vistas[1].escala).toBeLessThan(vistas[0].escala);
+            expect(vistas[1].texto).toContain('Equipo Uno');
+        } finally {
+            URL.createObjectURL = crear; URL.revokeObjectURL = quitar; HTMLAnchorElement.prototype.click = clic;
+            delete window.html2canvas; delete window.JSZip;
+        }
+    });
+});
