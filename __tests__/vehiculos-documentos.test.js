@@ -254,6 +254,20 @@ describe('en la ficha y las tarjetas', () => {
     expect(p.w.document.getElementById('veh-mant-list').innerHTML).toContain('afinacion.pdf');
   });
 
+  test('arriba de la ficha se ve lo que vence, y lo capturado se muestra como texto (no como código)', async () => {
+    const p = await abierta({ docs: [{ tipo: 'verificacion', fecha: iso(-200), pdf_path: 'v.pdf' }],
+      mants: [{ fecha: iso(-5), descripcion: '<img src=x onerror=alert(1)>', proximo_mantenimiento: iso(-2) }] });
+    p.m.openDetail(VEH);
+    await p.listo();
+    const d = p.w.document;
+    const sem = [...d.querySelectorAll('#veh-ficha-semaforo .vf-sem')].map(x => x.className.replace('vf-sem is-', '') + ' ' + x.querySelector('b').textContent);
+    expect(sem).toHaveLength(4);
+    expect(sem[1]).toMatch(/^mal Vencida hace \d+ d$/);
+    expect(sem[2]).toBe('mal Atrasado 2 d');
+    expect(d.querySelector('#veh-mant-list img')).toBeNull();
+    expect(d.getElementById('veh-mant-list').textContent).toContain('<img src=x');
+  });
+
   test('las tarjetas muestran el estado de la verificación', async () => {
     const p = pagina({ docs: [{ tipo: 'verificacion', fecha: iso(-200), pdf_path: 'v.pdf' }] });
     p.m.init();

@@ -112,7 +112,7 @@
         if (days === null)  return pill('nada', 'fa-circle-question', 'Sin datos', 'Sin vigencia de póliza capturada');
         const t = `Vigencia: ${formatDate(vigencia)}`;
         if (days < 0)       return pill('mal', 'fa-circle-xmark', plazoTxt(days), t);
-        if (days <= 30)     return pill('mal', 'fa-triangle-exclamation', plazoTxt(days), t);
+        if (days <= 30)     return pill(days <= 7 ? 'mal' : 'ojo', 'fa-triangle-exclamation', plazoTxt(days), t);
         if (days <= 90)     return pill('ojo', 'fa-clock', plazoTxt(days), t);
         return pill('ok', 'fa-shield-halved', `Vigente · ${fechaCorta(vigencia)}`, t);
     }
@@ -146,90 +146,30 @@
 
     // ── Render: tarjeta de vehículo (grid) ───────────────────
     function cardHTML(v) {
-        const tc       = TYPE_COLOR[v.tipo_vehiculo] || TYPE_COLOR['default'];
-        const fc       = FUEL_BADGE[v.combustible]   || FUEL_BADGE['default'];
+        const e = escapeHtml;
+        const tc = TYPE_COLOR[v.tipo_vehiculo] || TYPE_COLOR['default'];
         const fullName = [v.marca, v.submarca].filter(Boolean).join(' ');
-        const imgSrc   = v.imagen_url || null;
-
         const days = daysUntil(v.vigencia_seguro);
-        const cardBorder = (days !== null && days < 0)  ? 'border-danger' :
-                           (days !== null && days <= 30) ? 'border-warning' : 'border-0';
-
+        const aviso = days !== null && days < 0 ? ' is-mal' : days !== null && days <= 30 ? ' is-ojo' : '';
+        const dato = (icon, txt) => (txt ? `<span><i class="fas ${icon}"></i>${e(txt)}</span>` : '');
         return `
         <div class="col-12 col-md-6 col-xl-4" data-veh-id="${v.id}">
-          <div class="card shadow-sm rounded-4 h-100 overflow-hidden veh-card ${cardBorder}"
-               style="cursor:pointer; transition: transform .18s, box-shadow .18s;"
-               onmouseenter="this.style.transform='translateY(-4px)';this.style.boxShadow='0 12px 32px rgba(0,0,0,.15)'"
-               onmouseleave="this.style.transform='';this.style.boxShadow=''"
-               onclick="window.vehiculosModule.openDetail('${v.id}')">
-
-            <!-- Franja superior de color por tipo -->
-            <div class="position-absolute top-0 start-0 end-0" style="height:4px;background:${tc.bg};"></div>
-
-            <!-- Foto del vehículo -->
-            <div class="position-relative" style="height:180px;background:#f0f2f5;overflow:hidden;">
-              ${imgSrc
-                ? `<img src="${imgSrc}" alt="${fullName}" class="w-100 h-100" style="object-fit:cover;"
-                        onerror="this.parentElement.innerHTML=window.vehiculosModule.placeholderHTML('${tc.bg}','${tc.icon}','${fullName}')">`
-                : `<div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center"
-                        style="background:linear-gradient(135deg,${tc.bg}22,${tc.bg}44);">
-                     <i class="fas ${tc.icon} fa-4x" style="color:${tc.bg};opacity:.5;"></i>
-                     <span class="small text-muted mt-2">${fullName}</span>
-                   </div>`
-              }
-              <!-- Badge código AIFA -->
-              <div class="position-absolute bottom-0 start-0 m-2">
-                <span class="badge rounded-pill fw-bold px-3 py-2 shadow"
-                      style="background:#E8770A;color:#fff;font-size:.8rem;letter-spacing:.05em;">
-                  <i class="fas fa-id-badge me-1"></i>${v.codigo_aifa}
-                </span>
-              </div>
-              <!-- Badge estado -->
-              <div class="position-absolute top-0 end-0 m-2">
-                ${statusBadge(v.estado)}
-              </div>
+          <article class="vc${aviso}" style="--t:${tc.bg}" onclick="window.vehiculosModule.openDetail('${v.id}')">
+            <div class="vc-foto">
+              <i class="fas ${tc.icon} vc-ic" aria-hidden="true"></i>
+              ${v.imagen_url ? `<img src="${e(v.imagen_url)}" alt="${e(fullName)}" loading="lazy" onerror="this.remove()">` : ''}
+              <span class="vf-cod">${e(v.codigo_aifa)}</span>
+              ${statusBadge(v.estado)}
             </div>
-
-            <!-- Cuerpo -->
-            <div class="card-body p-3">
-              <h6 class="fw-bold mb-0 text-dark" style="font-size:.95rem;">${fullName}</h6>
-              <p class="text-muted mb-2" style="font-size:.78rem;">${v.tipo_vehiculo} · Modelo ${v.anio_modelo || '—'}</p>
-
-              <!-- Specs rápidas -->
-              <div class="d-flex flex-wrap gap-1 mb-2">
-                <span class="badge rounded-pill ${fc.cls}" style="font-size:.72rem;">
-                  <i class="fas ${fc.icon} me-1"></i>${v.combustible || '—'}
-                </span>
-                <span class="badge rounded-pill bg-light text-dark" style="font-size:.72rem;">
-                  <i class="fas fa-cog me-1"></i>${v.transmision || '—'}
-                </span>
-                ${v.color ? `<span class="badge rounded-pill bg-light text-dark" style="font-size:.72rem;"><i class="fas fa-palette me-1"></i>${v.color}</span>` : ''}
-              </div>
-
-              <!-- Verificación y mantenimiento -->
+            <div class="vc-tx">
+              <div class="vc-h"><div><h6>${e(fullName)}</h6><small>${[v.tipo_vehiculo, v.anio_modelo ? `Modelo ${v.anio_modelo}` : ''].filter(Boolean).map(e).join(' · ')}</small></div>
+                ${v.placas ? `<span class="veh-placa">${e(v.placas)}</span>` : ''}</div>
+              <div class="vc-datos">${dato('fa-gas-pump', v.combustible)}${dato('fa-gears', v.transmision)}${dato('fa-palette', v.color)}</div>
               ${docsChipsHTML(v)}
-
-              <!-- Placas -->
-              <div class="d-flex align-items-center gap-2 mb-2 p-2 rounded-3" style="background:#f8f9fa;">
-                <i class="fas fa-car-side text-muted" style="font-size:.8rem;"></i>
-                <span class="fw-semibold" style="font-size:.78rem;font-family:'Roboto Mono',monospace;">
-                  ${v.placas || '—'}
-                </span>
-              </div>
-
-              <!-- Seguro -->
-              <div style="font-size:.78rem;">${insuranceBadge(v.vigencia_seguro)}</div>
+              <div class="vc-pie"><span><small>Póliza</small>${insuranceBadge(v.vigencia_seguro)}</span>
+                <button type="button" onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')">Ver ficha<i class="fas fa-arrow-right"></i></button></div>
             </div>
-
-            <!-- Footer con acción -->
-            <div class="card-footer bg-white border-top-0 pt-0 pb-3 px-3">
-              <button class="btn btn-sm w-100 rounded-pill fw-semibold"
-                      style="background:linear-gradient(135deg,#0a1f44,#1a3a6e);color:white;font-size:.78rem;"
-                      onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')">
-                <i class="fas fa-eye me-1"></i>Ver ficha completa
-              </button>
-            </div>
-          </div>
+          </article>
         </div>`;
     }
 
@@ -578,12 +518,11 @@
         const e = estadoVerificacion(verif);
         const neum = principalDe(v.id, 'neumaticos');
         const real = principalDe(v.id, 'mant_realizado');
-        const chip = (cls, icon, txt, title) => `<span class="badge rounded-pill ${cls}" style="font-size:.7rem;" title="${title}"><i class="fas ${icon} me-1"></i>${txt}</span>`;
-        return `<div class="d-flex flex-wrap gap-1 mb-2">
-          ${verif ? chip(e.vencida ? 'bg-danger' : e.porVencer ? 'bg-warning text-dark' : 'bg-success', 'fa-clipboard-check', `Verif. ${fechaCorta(verif.fecha)}`, `Verificación vehicular · vigente hasta ${formatDate(e.vence)}`)
-                  : chip('bg-light text-muted border', 'fa-clipboard-check', 'Sin verificación', 'Sin verificación vehicular registrada')}
-          ${real ? chip('bg-light text-dark border', 'fa-screwdriver-wrench', `Mant. ${fechaCorta(real.fecha)}`, 'Último mantenimiento realizado') : ''}
-          ${neum ? chip('bg-light text-dark border', 'fa-circle-dot', `Neum. ${fechaCorta(neum.fecha)}`, 'Último cambio de neumáticos') : ''}
+        return `<div class="d-flex flex-wrap gap-1">
+          ${verif ? pill(e.vencida ? 'mal' : e.porVencer ? 'ojo' : 'ok', 'fa-clipboard-check', `Verif. ${fechaCorta(verif.fecha)}`, `Verificación vehicular · vigente hasta ${formatDate(e.vence)}`)
+                  : pill('nada', 'fa-clipboard-check', 'Sin verificación', 'Sin verificación vehicular registrada')}
+          ${real ? pill('nada', 'fa-screwdriver-wrench', `Mant. ${fechaCorta(real.fecha)}`, 'Último mantenimiento realizado') : ''}
+          ${neum ? pill('nada', 'fa-circle-dot', `Neum. ${fechaCorta(neum.fecha)}`, 'Último cambio de neumáticos') : ''}
         </div>`;
     }
 
@@ -708,6 +647,137 @@
           .veh-av-est.is-ok i{color:#15803d}.veh-av-est.is-ojo i{color:#b45309}.veh-av-est.is-mal i{color:#b91c1c}
           .veh-av-reglas{font-size:.8rem;color:#475569;margin:0 0 .75rem;padding-left:1.1rem}
           .veh-av-reglas li{margin-bottom:.2rem}
+          /* ── Ficha del vehículo y tarjetas ── */
+          #veh-detail-modal,#veh-grid{--vf-fondo:#f3f6fa;--vf-card:#fff;--vf-tx:#0f172a;--vf-mu:#64748b;--vf-bd:#e3e9f1;--vf-suave:#f6f8fb;--vf-marino:#12304f;--vf-acero:#1f5f99}
+          body.dark-mode #veh-detail-modal,body.dark-mode #veh-grid{--vf-fondo:#0f1a2b;--vf-card:#17243a;--vf-tx:#e8eef7;--vf-mu:#9db0c8;--vf-bd:#2a3b55;--vf-suave:#1d2d47;--vf-marino:#8cc0ec;--vf-acero:#8cc0ec}
+          #veh-detail-modal .modal-dialog{max-width:940px}
+          #veh-detail-modal .modal-content{border:0;background:var(--vf-fondo);box-shadow:0 30px 80px -20px rgba(11,27,51,.6)}
+          #veh-detail-modal .modal-header{position:absolute;inset:0 0 auto auto;z-index:5;padding:14px;background:none!important}
+          #veh-detail-modal .modal-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+          #veh-detail-modal .modal-header.is-fija{left:0;align-items:center;justify-content:space-between;padding:9px 14px 9px 22px;background:linear-gradient(135deg,#0b1b33,#12304f)!important;border-bottom:2px solid #d9a441!important;border-radius:0}
+          #veh-detail-modal .is-fija .modal-title{position:static;width:auto;height:auto;clip-path:none;font-size:1rem;white-space:nowrap;text-overflow:ellipsis}
+          #veh-detail-modal .is-fija .btn-close{background-color:rgba(255,255,255,.14);box-shadow:none}
+          #veh-detail-modal .btn-close{width:38px;height:38px;padding:0;margin:0;border-radius:50%;background-color:rgba(11,27,51,.62);background-size:13px;opacity:1;filter:none;box-shadow:0 2px 10px rgba(0,0,0,.25);
+            background-image:url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23fff'%3e%3cpath d='M.293.293a1 1 0 0 1 1.414 0L8 6.586 14.293.293a1 1 0 1 1 1.414 1.414L9.414 8l6.293 6.293a1 1 0 0 1-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 0 1-1.414-1.414L6.586 8 .293 1.707a1 1 0 0 1 0-1.414z'/%3e%3c/svg%3e")}
+          #veh-detail-modal .btn-close:hover{background-color:#0b1b33}
+          #veh-detail-modal .modal-body{padding:0!important;background:var(--vf-fondo)}
+          #veh-detail-modal .modal-footer{background:var(--vf-card)!important;border-top:1px solid var(--vf-bd)!important;padding:.7rem 1.1rem}
+          #veh-detail-modal button{min-height:0}
+          .vf-hero{position:relative;height:300px;overflow:hidden;color:#fff;background:linear-gradient(135deg,#0b1b33,#12304f 55%,var(--t))}
+          .vf-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+          .vf-hero::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,27,51,.12) 25%,rgba(11,27,51,.88))}
+          .vf-hero-ic{position:absolute;right:56px;top:50%;transform:translateY(-58%);font-size:7.5rem;color:rgba(255,255,255,.13)}
+          .vf-hero-tx{position:absolute;left:26px;right:190px;bottom:20px;z-index:2}
+          .vf-hero-chips{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}
+          .vf-hero h4{margin:0;font-size:1.75rem;font-weight:800;line-height:1.1;letter-spacing:-.01em;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.4)}
+          .vf-hero p{margin:.25rem 0 0;font-size:.88rem;color:#dbe6f3}
+          .vf-cod{display:inline-block;font:800 .8rem/1 'Roboto Mono',ui-monospace,Consolas,monospace;letter-spacing:.04em;color:#0b1b33;background:linear-gradient(135deg,#f3d48a,#d9a441);border-radius:8px;padding:.42rem .62rem;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+          .vf-placa{position:absolute;right:26px;bottom:22px;z-index:2;font:800 1.12rem/1 'Roboto Mono',ui-monospace,Consolas,monospace;letter-spacing:.07em;color:#0f172a;background:#fff;border:2px solid #0f172a;border-radius:8px;padding:.34rem .7rem .46rem;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+          .vf-placa small{display:block;font:700 .5rem/1 Roboto,sans-serif;letter-spacing:.2em;color:#0f766e;margin-bottom:.24rem}
+          .vf-ampliar{position:absolute;left:20px;top:16px;z-index:3;display:inline-flex;align-items:center;gap:.4rem;border:0;border-radius:999px;padding:.42rem .8rem;font-size:.75rem;font-weight:700;color:#fff;background:rgba(11,27,51,.55)}
+          .vf-ampliar:hover{background:#0b1b33}
+          .veh-foto-grande{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;background:rgba(5,12,24,.92);cursor:zoom-out}
+          .veh-foto-grande img{max-width:100%;max-height:calc(100vh - 48px);border-radius:12px}
+          .veh-foto-grande button{position:absolute;right:20px;top:20px;width:42px;height:42px;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.1rem}
+          .vf-cuerpo{display:grid;gap:.9rem;padding:1.1rem 1.25rem 1.4rem}
+          .vf-semaforo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
+          .vf-sem{--k:#64748b;position:relative;overflow:hidden;display:flex;gap:.65rem;align-items:flex-start;background:var(--vf-card);border:1px solid var(--vf-bd);border-radius:14px;padding:.8rem .8rem .95rem}
+          .vf-sem.is-ok{--k:#15803d}.vf-sem.is-ojo{--k:#b45309}.vf-sem.is-mal{--k:#c22f2f}.vf-sem.is-info{--k:#1f5f99}
+          body.dark-mode .vf-sem.is-ok{--k:#4ade80}body.dark-mode .vf-sem.is-ojo{--k:#fbbf24}body.dark-mode .vf-sem.is-mal{--k:#f87171}body.dark-mode .vf-sem.is-info{--k:#8cc0ec}body.dark-mode .vf-sem{--k:#9db0c8}
+          .vf-sem.is-mal,.vf-sem.is-ojo{border-color:color-mix(in srgb,var(--k) 35%,var(--vf-bd));background:color-mix(in srgb,var(--k) 5%,var(--vf-card))}
+          .vf-sem-ic{--k2:var(--k,var(--vf-acero));flex:none;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:.88rem;color:var(--k2);background:color-mix(in srgb,var(--k2) 13%,var(--vf-card))}
+          .vf-sem-tx{min-width:0}
+          .vf-sem-tx small{display:block;font-size:.7rem;font-weight:600;color:var(--vf-mu);line-height:1.2}
+          .vf-sem-tx b{display:block;font-size:.92rem;font-weight:800;color:var(--vf-tx);line-height:1.25;margin:.12rem 0}
+          .vf-sem.is-ojo b,.vf-sem.is-mal b{color:var(--k)}
+          .vf-sem-tx span{font-size:.73rem;color:var(--vf-mu)}
+          .vf-sem-bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:color-mix(in srgb,var(--k) 16%,transparent)}
+          .vf-sem-bar i{display:block;height:100%;background:var(--k);border-radius:0 4px 4px 0}
+          .vf-cols{display:grid;grid-template-columns:1fr 1fr;gap:.9rem}
+          .vf-card{background:var(--vf-card);border:1px solid var(--vf-bd);border-radius:16px;padding:1rem 1.1rem;box-shadow:0 1px 2px rgba(15,23,42,.04);min-width:0}
+          .vf-card h6{display:flex;align-items:center;gap:.5rem;margin:0 0 .75rem;font-size:.88rem;font-weight:800;color:var(--vf-tx)}
+          .vf-card h6 > i{color:var(--vf-acero);font-size:.85rem}
+          .vf-der{margin-left:auto}
+          .vf-card dl{margin:0}
+          .vf-dato{display:flex;align-items:center;justify-content:space-between;gap:.8rem;padding:.48rem 0;border-top:1px solid var(--vf-bd)}
+          .vf-dato:first-child{border-top:0;padding-top:0}
+          .vf-dato dt{flex:none;font-size:.78rem;font-weight:500;color:var(--vf-mu)}
+          .vf-dato dd{margin:0;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.35rem;text-align:right;font-size:.85rem;font-weight:700;color:var(--vf-tx);min-width:0;overflow-wrap:anywhere}
+          .vf-card dl.is-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}
+          .is-fila .vf-dato{display:block;border:0;background:var(--vf-suave);border-radius:11px;padding:.6rem .75rem}
+          .is-fila .vf-dato dd{justify-content:flex-start;text-align:left;margin-top:.15rem}
+          .is-fila .vf-dato:nth-child(4){grid-column:1/-1}
+          .vf-mono{font-family:'Roboto Mono',ui-monospace,Consolas,monospace;font-size:.82rem;letter-spacing:.01em}
+          .vf-vacio{font-size:.78rem;font-weight:500;color:var(--vf-mu);opacity:.85}
+          .vf-copia{border:0;background:none;color:var(--vf-mu);width:24px;height:24px;border-radius:7px;font-size:.74rem;display:inline-grid;place-items:center;padding:0}
+          .vf-copia:hover{background:var(--vf-suave);color:var(--vf-acero)}.vf-copia.is-ok{color:#15803d}
+          .vf-pdf{display:inline-flex;align-items:center;gap:.3rem;border:1px solid #f0c9b4;background:#fdf3ed;color:#a8410f;border-radius:999px;font-size:.72rem;font-weight:700;padding:.22rem .6rem}
+          .vf-pdf:hover{background:#a8410f;border-color:#a8410f;color:#fff}
+          .vf-resp{display:flex;align-items:center;gap:.75rem;padding-bottom:.85rem}
+          .vf-ini{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:.95rem;font-weight:800;color:#fff;background:linear-gradient(135deg,#12304f,#0f766e)}
+          .vf-resp b{display:block;font-size:.95rem;color:var(--vf-tx);line-height:1.2}
+          .vf-resp small{font-size:.78rem;color:var(--vf-mu)}
+          .vf-specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem}
+          .vf-spec{background:var(--vf-suave);border-radius:12px;padding:.65rem .4rem;text-align:center;min-width:0}
+          .vf-spec i{color:var(--vf-acero);font-size:.95rem}
+          .vf-spec small{display:block;margin-top:.3rem;font-size:.67rem;color:var(--vf-mu)}
+          .vf-spec b{display:block;font-size:.8rem;color:var(--vf-tx);overflow-wrap:anywhere}
+          .vf-notas{border-left:4px solid #d9a441}
+          .vf-notas p{margin:0;font-size:.84rem;color:var(--vf-tx);white-space:pre-line}
+          .vf-rubros{display:grid;gap:.6rem}
+          .vf-rubro{display:flex;align-items:center;gap:.75rem;background:var(--vf-suave);border-radius:12px;padding:.7rem .8rem;flex-wrap:wrap}
+          .vf-rubro-tx{flex:1 1 190px;min-width:0}
+          .vf-rubro-tx b{display:block;font-size:.84rem;color:var(--vf-tx);margin-bottom:.2rem}
+          .vf-rubro-tx .veh-fecha{color:var(--vf-tx);font-size:.82rem}
+          .vf-rubro-bt{display:flex;gap:.4rem;flex-wrap:wrap}
+          .vf-btn{display:inline-flex;align-items:center;gap:.35rem;border:1px solid transparent;border-radius:999px;padding:.4rem .85rem;font-size:.75rem;font-weight:700;color:#fff;background:linear-gradient(135deg,#12304f,#1f5f99);white-space:nowrap}
+          .vf-btn:hover{filter:brightness(1.12)}
+          .vf-btn.is-claro{color:var(--vf-marino);background:var(--vf-card);border-color:var(--vf-bd)}
+          .vf-nada{margin:0;padding:1.1rem 0;text-align:center;font-size:.82rem;color:var(--vf-mu)}.vf-nada i{margin-right:.45rem;opacity:.6}
+          .vf-linea{list-style:none;margin:0;padding:0}
+          .vf-linea li{position:relative;display:flex;gap:.8rem;padding-bottom:.8rem}
+          .vf-linea li:last-child{padding-bottom:0}
+          .vf-linea li:not(:last-child)::before{content:'';position:absolute;left:15px;top:34px;bottom:2px;width:2px;background:var(--vf-bd)}
+          .vf-punto{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:.76rem;color:#fff;background:#0f766e}
+          .is-correctivo .vf-punto{background:#b45309}
+          .vf-mant{flex:1;min-width:0;background:var(--vf-suave);border-radius:12px;padding:.65rem .8rem}
+          .vf-mant-h{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+          .vf-mant-h > b{font-size:.84rem;color:var(--vf-tx)}
+          .vf-mant-h .vf-der{display:inline-flex;align-items:center;gap:.25rem}
+          .vf-mant p{margin:.3rem 0 0;font-size:.84rem;color:var(--vf-tx)}
+          .vf-mant-x{display:flex;flex-wrap:wrap;gap:.2rem .95rem;font-size:.75rem;color:var(--vf-mu)}
+          .vf-mant-x span{margin-top:.4rem}.vf-mant-x i{margin-right:.35rem;opacity:.75}
+          .vf-mant .btn{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-width:28px;height:28px;min-height:0;margin:0;padding:0 .5rem!important;font-size:.74rem;font-weight:700;line-height:1;color:var(--vf-acero);background:var(--vf-card);border:1px solid var(--vf-bd)}
+          .vf-mant .btn:hover{border-color:var(--vf-acero)}.vf-mant .btn-outline-primary{color:#c2410c}.vf-mant .btn-outline-warning{color:var(--vf-mu)}
+          .vf-borrar:hover{background:#fdeeee;color:#b91c1c}
+          .vc{height:100%;display:flex;flex-direction:column;overflow:hidden;cursor:pointer;background:var(--vf-card);border:1px solid var(--vf-bd);border-radius:18px;box-shadow:0 1px 2px rgba(15,23,42,.05);transition:transform .18s,box-shadow .18s}
+          .vc:hover{transform:translateY(-3px);box-shadow:0 18px 36px -18px rgba(11,27,51,.45)}
+          .vc.is-ojo{border-color:#e6b95c}.vc.is-mal{border-color:#e08a8a}
+          .vc-foto{position:relative;height:184px;overflow:hidden;display:grid;place-items:center;background:linear-gradient(135deg,#0b1b33,#12304f 55%,var(--t))}
+          .vc-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .35s}
+          .vc:hover .vc-foto img{transform:scale(1.04)}
+          .vc-ic{font-size:4.2rem;color:rgba(255,255,255,.2)}
+          .vc-foto .vf-cod{position:absolute;left:12px;bottom:12px;font-size:.74rem}
+          .vc-foto .veh-estado{position:absolute;right:12px;top:12px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+          .vc-tx{flex:1;display:flex;flex-direction:column;gap:.6rem;padding:.9rem 1rem 1rem}
+          .vc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:.6rem}
+          .vc-h h6{margin:0;font-size:1rem;font-weight:800;color:var(--vf-tx);line-height:1.2}
+          .vc-h small{font-size:.77rem;color:var(--vf-mu)}
+          .vc-datos{display:flex;flex-wrap:wrap;gap:.2rem .9rem;font-size:.77rem;color:var(--vf-mu)}.vc-datos i{margin-right:.35rem;opacity:.7}
+          .vc-pie{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:.5rem;border-top:1px solid var(--vf-bd);padding-top:.7rem}
+          .vc-pie small{margin-right:.4rem;font-size:.74rem;color:var(--vf-mu)}
+          .vc-pie button{min-height:0;border:0;background:none;padding:.2rem 0;font-size:.8rem;font-weight:800;color:var(--vf-acero);white-space:nowrap}
+          .vc-pie button i{margin-left:.4rem;font-size:.7rem;transition:transform .18s}.vc:hover .vc-pie button i{transform:translateX(3px)}
+          @media (max-width:767.98px){
+            #veh-detail-modal .modal-dialog{margin:0;max-width:none;height:100%;max-height:none}
+            #veh-detail-modal .modal-content{border-radius:0!important;height:100%;max-height:none}
+            .vf-hero{height:230px}.vf-hero-tx{left:16px;right:130px;bottom:14px}.vf-hero h4{font-size:1.3rem}.vf-hero p{font-size:.78rem}
+            .vf-placa{right:14px;bottom:16px;font-size:.9rem;padding:.3rem .5rem .38rem}.vf-ampliar{left:12px;top:12px}
+            .vf-cuerpo{padding:.8rem .75rem 1.1rem}
+            .vf-semaforo{grid-template-columns:1fr 1fr;gap:.55rem}.vf-sem{gap:.5rem;padding:.7rem .6rem .85rem}.vf-sem-ic{width:30px;height:30px}.vf-sem-tx b{font-size:.82rem;white-space:nowrap}.vf-cols,.vf-card dl.is-fila{grid-template-columns:1fr}
+            .vf-rubro-bt{width:100%}.vf-rubro-bt .vf-btn{flex:1;justify-content:center}
+          }
+          @media (prefers-reduced-motion:reduce){.vc,.vc-foto img,.vc-pie button i{transition:none}.vc:hover,.vc:hover .vc-foto img{transform:none}}
           #veh-docs-modal{z-index:1060}
           #veh-pdf-modal{z-index:1070}
           .modal-backdrop.show ~ .modal-backdrop.show{z-index:1057}
@@ -1045,20 +1115,17 @@
         const cfg = DOC_TIPOS[tipo];
         const lista = listaDe(vehId, tipo);
         const principal = principalDe(vehId, tipo);
-        const resumen = !principal ? '<span class="text-muted small">Sin registros</span>'
-            : `${fechaDocHTML(principal, tipo, false)} ${pdfBtnHTML(principal)}`;
+        const abrir = `window.vehiculosModule.openDocsModal('${vehId}','${tipo}')`;
         return `
-          <div class="veh-rubro">
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <div class="min-w-0">
-                <div class="fw-bold small text-uppercase text-muted"><i class="fas ${cfg.icon} me-1"></i>${cfg.label}</div>
-                <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">${resumen}
-                  ${lista.length > 1 ? `<span class="text-muted small">· ${lista.length} registros</span>` : ''}</div>
-              </div>
-              <div class="d-flex gap-2">
-                ${lista.length ? `<button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="window.vehiculosModule.openDocsModal('${vehId}','${tipo}')"><i class="fas fa-folder-open me-1"></i>Historial</button>` : ''}
-                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="window.vehiculosModule.openDocsModal('${vehId}','${tipo}')"><i class="fas fa-plus me-1"></i>${tipo === 'verificacion' ? 'Registrar verificación' : 'Registrar cambio'}</button>` : ''}
-              </div>
+          <div class="vf-rubro">
+            <span class="vf-sem-ic"><i class="fas ${cfg.icon}"></i></span>
+            <div class="vf-rubro-tx">
+              <b>${cfg.label}</b>
+              <div>${principal ? `${fechaDocHTML(principal, tipo, false)} ${pdfBtnHTML(principal)}` : '<span class="vf-vacio">Sin registros</span>'}</div>
+            </div>
+            <div class="vf-rubro-bt">
+              ${lista.length ? `<button type="button" class="vf-btn is-claro" onclick="${abrir}"><i class="fas fa-clock-rotate-left"></i>Historial${lista.length > 1 ? ` (${lista.length})` : ''}</button>` : ''}
+              ${state.isAdmin ? `<button type="button" class="vf-btn" onclick="${abrir}"><i class="fas fa-plus"></i>${tipo === 'verificacion' ? 'Registrar verificación' : 'Registrar cambio'}</button>` : ''}
             </div>
           </div>`;
     }
@@ -1070,6 +1137,9 @@
         }
         const lista = document.getElementById('veh-mant-list');
         if (lista && lista.dataset.veh === vehId) lista.innerHTML = mantenimientosListHTML(realizadosDe(vehId));
+        const sem = document.getElementById('veh-ficha-semaforo');
+        const v = state.all.find(x => x.id === vehId);
+        if (sem && v && sem.dataset.veh === vehId) sem.innerHTML = semaforoFichaHTML(v);
     }
 
     async function loadDocs(supabase) {
@@ -1663,137 +1733,170 @@
     }
 
     // ── Modal: ficha de detalle ───────────────────────────────
+    const MANT_ICONO = { 'Preventivo': 'fa-screwdriver-wrench', 'Correctivo': 'fa-triangle-exclamation' };
+
+    /** Copiar placas, serie o resguardo con un clic. */
+    function copiar(btn, texto) {
+        const listo = () => {
+            const i = btn.querySelector('i');
+            if (!i) return;
+            i.className = 'fas fa-check';
+            btn.classList.add('is-ok');
+            setTimeout(() => { i.className = 'far fa-copy'; btn.classList.remove('is-ok'); }, 1400);
+        };
+        try { navigator.clipboard.writeText(texto).then(listo, () => {}); } catch (_) { /* sin portapapeles */ }
+    }
+
+    function verFoto(id) {
+        const v = state.all.find(x => x.id === id);
+        if (!v || !v.imagen_url) return;
+        document.getElementById('veh-foto-grande')?.remove();
+        const d = document.createElement('div');
+        d.id = 'veh-foto-grande';
+        d.className = 'veh-foto-grande';
+        d.setAttribute('role', 'dialog');
+        d.setAttribute('aria-label', 'Foto del vehículo');
+        d.innerHTML = `<img src="${escapeHtml(v.imagen_url)}" alt="${escapeHtml(v.codigo_aifa)}"><button type="button" aria-label="Cerrar la foto"><i class="fas fa-xmark"></i></button>`;
+        const tecla = e => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(); } };
+        const cerrar = () => { d.remove(); document.removeEventListener('keydown', tecla, true); };
+        d.addEventListener('click', cerrar);
+        document.addEventListener('keydown', tecla, true);
+        // Dentro de la ficha: así el teclado y el lector de pantalla no salen de ella.
+        (document.getElementById('veh-detail-modal') || document.body).appendChild(d);
+        d.querySelector('button').focus();
+    }
+
+    /** Lo que vence, de un vistazo: póliza, verificación, mantenimiento y neumáticos. */
+    function semaforoFichaHTML(v) {
+        const tile = (tono, icon, titulo, valor, detalle, pct) => `
+          <div class="vf-sem is-${tono}">
+            <span class="vf-sem-ic"><i class="fas ${icon}"></i></span>
+            <div class="vf-sem-tx"><small>${titulo}</small><b>${valor}</b><span>${detalle}</span></div>
+            ${pct == null ? '' : `<i class="vf-sem-bar" aria-hidden="true"><i style="width:${Math.max(3, Math.min(100, Math.round(pct)))}%"></i></i>`}
+          </div>`;
+        const tono = d => (d < 0 || d <= 7 ? 'mal' : d <= 30 ? 'ojo' : 'ok');
+        const dP = daysUntil(v.vigencia_seguro);
+        const verif = principalDe(v.id, 'verificacion');
+        const eV = estadoVerificacion(verif);
+        const mants = realizadosDe(v.id);
+        const prox = mants.length && mants[0].proximo_mantenimiento ? String(mants[0].proximo_mantenimiento).slice(0, 10) : null;
+        const dM = daysUntil(prox);
+        const neum = principalDe(v.id, 'neumaticos');
+        return tile(dP === null ? 'nada' : tono(dP), 'fa-shield-halved', 'Póliza de seguro',
+                dP === null ? 'Sin vigencia' : plazoTxt(dP), dP === null ? 'No está capturada' : formatDate(v.vigencia_seguro), dP === null ? null : dP / 365 * 100)
+            + tile(!eV ? 'nada' : tono(eV.dias), 'fa-clipboard-check', 'Verificación',
+                !eV ? 'Sin registro' : plazoTxt(eV.dias), !eV ? 'Aún no se registra' : formatDate(eV.vence), !eV ? null : eV.dias / 183 * 100)
+            + tile(dM === null ? 'nada' : tono(dM), 'fa-screwdriver-wrench', 'Próximo mantenimiento',
+                dM === null ? 'Sin programar' : dM < 0 ? `Atrasado ${-dM} d` : dM === 0 ? 'Hoy' : dM === 1 ? 'Mañana' : `En ${dM} d`,
+                prox ? formatDate(prox) : mants.length ? `Último: ${formatDate(String(mants[0].fecha).slice(0, 10))}` : 'Sin mantenimientos', null)
+            + tile(neum ? 'info' : 'nada', 'fa-circle-dot', 'Neumáticos',
+                neum ? formatDate(String(neum.fecha).slice(0, 10)) : 'Sin registro', neum ? 'Último cambio' : 'Aún no se registra', null);
+    }
+
     function openDetail(id, foco) {
         const v = state.all.find(x => x.id === id);
         if (!v) return;
 
-        const fullName  = [v.marca, v.submarca].filter(Boolean).join(' ');
-        const tc        = TYPE_COLOR[v.tipo_vehiculo] || TYPE_COLOR['default'];
-        const days      = daysUntil(v.vigencia_seguro);
-        const imgSrc    = v.imagen_url || null;
-
-        const insuranceAlert = (days !== null && days < 0)
-            ? `<div class="alert alert-danger p-2 small mb-3"><i class="fas fa-exclamation-circle me-2"></i>Póliza <strong>VENCIDA</strong> desde ${formatDate(v.vigencia_seguro)}</div>`
-            : (days !== null && days <= 30)
-            ? `<div class="alert alert-warning p-2 small mb-3"><i class="fas fa-clock me-2"></i>Póliza vence en <strong>${days} días</strong> (${formatDate(v.vigencia_seguro)})</div>`
-            : '';
-
-        const body = document.getElementById('veh-detail-body');
+        ensureDocsStyles();
+        const fullName = [v.marca, v.submarca].filter(Boolean).join(' ');
+        const tc       = TYPE_COLOR[v.tipo_vehiculo] || TYPE_COLOR['default'];
+        const body     = document.getElementById('veh-detail-body');
         if (!body) return;
 
+        const e = escapeHtml;
+        const vacio = '<span class="vf-vacio">Sin capturar</span>';
+        const copia = val => `<button type="button" class="vf-copia" data-vf-copia="${e(val)}" title="Copiar" aria-label="Copiar ${e(val)}"><i class="far fa-copy"></i></button>`;
+        const dato = (label, html) => `<div class="vf-dato"><dt>${label}</dt><dd>${html || vacio}</dd></div>`;
+        const clave = val => (val ? `<span class="vf-mono">${e(val)}</span>${copia(val)}` : '');
+        const spec = (icon, label, val) => `<div class="vf-spec"><i class="fas ${icon}"></i><small>${label}</small><b>${val ? e(val) : '—'}</b></div>`;
+        const meta = [v.tipo_vehiculo, v.anio_modelo ? `Modelo ${v.anio_modelo}` : '', v.color].filter(Boolean).map(e).join(' · ');
+        const icono = `<span class="vf-hero-ic"><i class="fas ${tc.icon}"></i></span>`;
+
         body.innerHTML = `
-          <!-- Cabecera de ficha -->
-          <div class="rounded-3 mb-4 p-4 text-white d-flex align-items-center gap-4"
-               style="background:linear-gradient(135deg,#0a1f44,#1a3a6e);">
-            <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
-                 style="width:72px;height:72px;background:rgba(255,255,255,.12);">
-              <i class="fas ${tc.icon} fa-2x" style="color:rgba(255,255,255,.9);"></i>
-            </div>
-            <div>
-              <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="badge rounded-pill fw-bold px-3 py-2" style="background:#E8770A;font-size:.85rem;">
-                  ${v.codigo_aifa}
-                </span>
+          <header class="vf-hero${v.imagen_url ? '' : ' is-sin-foto'}" style="--t:${tc.bg}">
+            ${icono}
+            ${v.imagen_url ? `<img src="${e(v.imagen_url)}" alt="Foto de ${e(v.codigo_aifa)}">` : ''}
+            <div class="vf-hero-tx">
+              <div class="vf-hero-chips">
+                <span class="vf-cod">${e(v.codigo_aifa)}</span>
                 ${statusBadge(v.estado)}
               </div>
-              <h4 class="fw-black mb-0">${fullName}</h4>
-              <p class="mb-0 opacity-75 small">${v.tipo_vehiculo} · Modelo ${v.anio_modelo || '—'} · ${v.color || ''}</p>
+              <h4>${e(fullName) || e(v.codigo_aifa)}</h4>
+              <p>${meta}</p>
             </div>
-          </div>
+            ${v.placas ? `<span class="vf-placa" title="Placas"><small>PLACAS</small>${e(v.placas)}</span>` : ''}
+            ${v.imagen_url ? `<button type="button" class="vf-ampliar" onclick="window.vehiculosModule.verFoto('${v.id}')"><i class="fas fa-expand"></i>Ver foto</button>` : ''}
+          </header>
 
-          ${insuranceAlert}
+          <div class="vf-cuerpo">
+            <section class="vf-semaforo" id="veh-ficha-semaforo" data-veh="${v.id}" aria-label="Vencimientos">${semaforoFichaHTML(v)}</section>
 
-          <!-- Foto -->
-          ${imgSrc ? `<div class="mb-4 rounded-4 overflow-hidden shadow-sm" style="max-height:280px;">
-            <img src="${imgSrc}" alt="${fullName}" class="w-100" style="object-fit:cover;max-height:280px;">
-          </div>` : ''}
+            <div class="vf-cols">
+              <section class="vf-card">
+                <h6><i class="fas fa-id-card"></i>Datos de registro</h6>
+                <dl>
+                  ${dato('Número de serie', clave(v.numero_serie))}
+                  ${dato('Placas', clave(v.placas))}
+                  ${dato('No. económico', clave(v.numero_economico))}
+                  ${dato('Resguardo', (v.numero_resguardo ? clave(v.numero_resguardo) : '') + (v.resguardo_pdf_path
+                        ? `<button type="button" class="vf-pdf" onclick="window.vehiculosModule.viewResguardoPdf('${v.id}')" title="Ver PDF: ${e(v.resguardo_pdf_nombre || 'resguardo.pdf')}"><i class="fas fa-file-pdf"></i>Ver PDF</button>` : ''))}
+                </dl>
+              </section>
 
-          <!-- Datos en grid -->
-          <div class="row g-3">
-            <!-- Col izquierda -->
-            <div class="col-md-6">
-              <h6 class="fw-bold text-uppercase small text-muted mb-2 letter-spacing-1">
-                <i class="fas fa-clipboard-list me-1"></i>Datos de Registro
-              </h6>
-              <table class="table table-sm table-borderless mb-0">
-                <tbody>
-                  ${row2('Número de Serie', v.numero_serie, 'fa-barcode')}
-                  ${row2('No. Económico',   v.numero_economico, 'fa-hashtag')}
-                  ${row2('Placas',          v.placas, 'fa-car-side')}
-                  ${row2('Área',            v.area_responsable, 'fa-building')}
-                  ${row2('Responsable',        v.responsable_nombre, 'fa-user')}
-                  ${row2('Número de Resguardo', (v.numero_resguardo || '—') + (v.resguardo_pdf_path
-                        ? ` <button type="button" class="btn btn-sm btn-link p-0 ms-1 text-danger" style="font-size:.85rem;"
-                                    onclick="window.vehiculosModule.viewResguardoPdf('${v.id}')"
-                                    title="Ver PDF: ${escapeHtml(v.resguardo_pdf_nombre || 'resguardo.pdf')}">
-                              <i class="fas fa-file-pdf"></i></button>`
-                        : ''), 'fa-file-signature')}
-                </tbody>
-              </table>
+              <section class="vf-card">
+                <h6><i class="fas fa-user-shield"></i>A cargo de</h6>
+                <div class="vf-resp">
+                  <span class="vf-ini">${v.responsable_nombre ? e(iniciales(v.responsable_nombre)) : '<i class="fas fa-user"></i>'}</span>
+                  <div><b>${v.responsable_nombre ? e(v.responsable_nombre) : 'Sin responsable'}</b><small>${v.area_responsable ? e(v.area_responsable) : 'Sin área asignada'}</small></div>
+                </div>
+                <div class="vf-specs">
+                  ${spec('fa-gas-pump', 'Combustible', v.combustible)}
+                  ${spec('fa-gears', 'Transmisión', v.transmision)}
+                  ${spec('fa-users', 'Capacidad', v.capacidad_pasajeros ? `${v.capacidad_pasajeros} personas` : '')}
+                </div>
+              </section>
             </div>
-            <!-- Col derecha -->
-            <div class="col-md-6">
-              <h6 class="fw-bold text-uppercase small text-muted mb-2 letter-spacing-1">
-                <i class="fas fa-cogs me-1"></i>Especificaciones Técnicas
-              </h6>
-              <table class="table table-sm table-borderless mb-0">
-                <tbody>
-                  ${row2('Combustible',  v.combustible,  'fa-gas-pump')}
-                  ${row2('Transmisión',  v.transmision,  'fa-cog')}
-                  ${row2('Capacidad',    v.capacidad_pasajeros ? v.capacidad_pasajeros + ' personas' : '—', 'fa-users')}
-                </tbody>
-              </table>
-            </div>
-            <!-- Seguro (ancho completo) -->
-            <div class="col-12">
-              <hr class="my-2">
-              <h6 class="fw-bold text-uppercase small text-muted mb-2">
-                <i class="fas fa-shield-alt me-1"></i>Seguro Vehicular
-              </h6>
-              <table class="table table-sm table-borderless mb-0">
-                <tbody>
-                  ${row2('Aseguradora', v.aseguradora, 'fa-building-shield')}
-                  ${row2('Póliza No.',  v.poliza_numero, 'fa-file-contract')}
-                  ${row2('Descripción', v.poliza_descripcion, 'fa-align-left')}
-                  ${row2('Vigencia',    formatDate(v.vigencia_seguro) + ' ' + (days !== null ? (days >= 0 ? `<span class="text-muted small">(${days}d restantes)</span>` : `<span class="text-danger small">(VENCIDA)</span>`) : ''), 'fa-calendar-check')}
-                </tbody>
-              </table>
-            </div>
-            ${v.notas ? `<div class="col-12"><hr class="my-2">
-              <h6 class="fw-bold text-uppercase small text-muted mb-2"><i class="fas fa-sticky-note me-1"></i>Notas</h6>
-              <p class="small text-muted mb-0 ps-2">${v.notas}</p>
-            </div>` : ''}
 
-            <!-- Verificación vehicular y cambio de neumáticos -->
-            <div class="col-12">
-              <hr class="my-2">
-              <h6 class="fw-bold text-uppercase small text-muted mb-2">
-                <i class="fas fa-clipboard-check me-1"></i>Verificación y neumáticos
-              </h6>
-              <div id="veh-ficha-rubros" data-veh="${v.id}">
+            <section class="vf-card">
+              <h6><i class="fas fa-shield-halved"></i>Seguro vehicular<span class="vf-der">${insuranceBadge(v.vigencia_seguro)}</span></h6>
+              <dl class="is-fila">
+                ${dato('Aseguradora', v.aseguradora ? e(v.aseguradora) : '')}
+                ${dato('Póliza', clave(v.poliza_numero))}
+                ${dato('Vigencia', v.vigencia_seguro ? formatDate(v.vigencia_seguro) : '')}
+                ${v.poliza_descripcion ? dato('Descripción', e(v.poliza_descripcion)) : ''}
+              </dl>
+            </section>
+
+            ${v.notas ? `<section class="vf-card vf-notas"><h6><i class="fas fa-note-sticky"></i>Notas</h6><p>${e(v.notas)}</p></section>` : ''}
+
+            <section class="vf-card">
+              <h6><i class="fas fa-folder-open"></i>Verificación y neumáticos</h6>
+              <div id="veh-ficha-rubros" class="vf-rubros" data-veh="${v.id}">
                 ${rubroFichaHTML(v.id, 'verificacion')}${rubroFichaHTML(v.id, 'neumaticos')}
               </div>
-            </div>
+            </section>
 
-            <!-- Mantenimientos realizados -->
-            <div class="col-12" id="veh-ficha-mant">
-              <hr class="my-2">
-              <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-                <h6 class="fw-bold text-uppercase small text-muted mb-0">
-                  <i class="fas fa-wrench me-1"></i>Mantenimientos Realizados
-                </h6>
-                ${state.isAdmin ? `<button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3"
-                        onclick="window.vehiculosModule.openMantModal('${v.id}')">
-                  <i class="fas fa-plus me-1"></i>Registrar mantenimiento
-                </button>` : ''}
-              </div>
+            <section class="vf-card" id="veh-ficha-mant">
+              <h6><i class="fas fa-screwdriver-wrench"></i>Mantenimientos realizados
+                ${state.isAdmin ? `<button type="button" class="vf-btn vf-der" onclick="window.vehiculosModule.openMantModal('${v.id}')"><i class="fas fa-plus"></i>Registrar</button>` : ''}
+              </h6>
               <div id="veh-mant-list" data-veh="${v.id}">
-                <p class="small text-muted text-center py-3 mb-0">
-                  <span class="spinner-border spinner-border-sm me-2"></span>Cargando historial…
-                </p>
+                <p class="vf-nada"><span class="spinner-border spinner-border-sm me-2"></span>Cargando historial…</p>
               </div>
-            </div>
+            </section>
           </div>`;
+        body.scrollTop = 0;
+        // Al bajar, el nombre del vehículo se queda arriba junto a la ✕.
+        const cab = document.querySelector('#veh-detail-modal .modal-header');
+        cab?.classList.remove('is-fija');
+        body.onscroll = () => cab?.classList.toggle('is-fija', body.scrollTop > (body.querySelector('.vf-hero')?.offsetHeight || 300) - 70);
+        body.querySelectorAll('[data-vf-copia]').forEach(b => b.addEventListener('click', () => copiar(b, b.dataset.vfCopia)));
+        // Si la foto no carga, queda el ícono del tipo de vehículo.
+        body.querySelector('.vf-hero img')?.addEventListener('error', ev => {
+            ev.target.parentElement.classList.add('is-sin-foto');
+            body.querySelector('.vf-ampliar')?.remove();
+            ev.target.remove();
+        });
 
         document.getElementById('veh-detail-title').textContent = `${v.codigo_aifa} · ${fullName}`;
 
@@ -1817,8 +1920,7 @@
 
     // ── Mantenimientos: helpers de presentación ───────────────
     function mantTypeBadge(tipo) {
-        const map = { 'Preventivo': 'bg-info text-dark', 'Correctivo': 'bg-warning text-dark' };
-        return `<span class="badge ${map[tipo] || 'bg-secondary'}">${tipo || '—'}</span>`;
+        return pill({ 'Preventivo': 'ok', 'Correctivo': 'ojo' }[tipo] || 'nada', '', escapeHtml(tipo || '—'));
     }
 
     function formatMoney(val) {
@@ -1836,44 +1938,30 @@
     }
 
     function mantenimientosListHTML(rows) {
-        if (!rows.length) {
-            return `<p class="small text-muted text-center py-3 mb-0">Sin mantenimientos registrados.</p>`;
-        }
-        return `
-          <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle mb-0">
-              <thead>
-                <tr class="small text-muted text-uppercase">
-                  <th>Fecha</th><th>PDF</th><th>Tipo</th><th>Descripción</th><th>Km</th>
-                  <th>Costo</th><th>Taller</th><th>Responsable</th><th>Próximo</th>
-                  ${state.isAdmin ? '<th></th>' : ''}
-                </tr>
-              </thead>
-              <tbody>
-                ${rows.map(m => `
-                  <tr>
-                    <td class="small text-nowrap">${formatDate(String(m.fecha).slice(0, 10))}</td>
-                    <td class="text-nowrap">${pdfAccionesHTML(m.origen === 'doc' ? 'doc' : 'mant', m)}</td>
-                    <td>${mantTypeBadge(m.tipo)}</td>
-                    <td class="small">${escapeHtml(m.descripcion)}</td>
-                    <td class="small text-nowrap">${m.kilometraje != null ? Number(m.kilometraje).toLocaleString('es-MX') + ' km' : '—'}</td>
-                    <td class="small text-nowrap">${formatMoney(m.costo)}</td>
-                    <td class="small">${m.taller ? escapeHtml(m.taller) : '—'}</td>
-                    <td class="small">${m.responsable ? escapeHtml(m.responsable) : '—'}</td>
-                    <td class="small text-nowrap">${m.proximo_mantenimiento ? formatDate(m.proximo_mantenimiento) : '—'}</td>
-                    ${state.isAdmin ? `<td class="text-center">
-                      ${m.origen === 'doc'
-                        ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="window.vehiculosModule.deleteDoc('${m.id}')" title="Eliminar registro"><i class="fas fa-trash-alt"></i></button>`
-                        : `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
-                              onclick="window.vehiculosModule.deleteMantenimiento('${m.id}','${m.vehiculo_id}')"
-                              title="Eliminar registro">
-                        <i class="fas fa-trash-alt"></i>
-                      </button>`}
-                    </td>` : ''}
-                  </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>`;
+        if (!rows.length) return `<p class="vf-nada"><i class="fas fa-screwdriver-wrench"></i>Sin mantenimientos registrados.</p>`;
+        const extra = (icon, txt, title) => (txt ? `<span title="${title}"><i class="fas ${icon}"></i>${txt}</span>` : '');
+        return `<ol class="vf-linea">${rows.map(m => {
+            const prox = m.proximo_mantenimiento ? String(m.proximo_mantenimiento).slice(0, 10) : null;
+            return `
+              <li class="${m.tipo === 'Correctivo' ? 'is-correctivo' : ''}">
+                <span class="vf-punto"><i class="fas ${MANT_ICONO[m.tipo] || 'fa-file-lines'}"></i></span>
+                <div class="vf-mant">
+                  <div class="vf-mant-h"><b>${formatDate(String(m.fecha).slice(0, 10))}</b>${mantTypeBadge(m.tipo)}
+                    <span class="vf-der">${pdfAccionesHTML(m.origen === 'doc' ? 'doc' : 'mant', m)}
+                      ${state.isAdmin ? `<button type="button" class="veh-ico vf-borrar" title="Eliminar registro" aria-label="Eliminar registro"
+                          onclick="window.vehiculosModule.${m.origen === 'doc' ? `deleteDoc('${m.id}')` : `deleteMantenimiento('${m.id}','${m.vehiculo_id}')`}"><i class="fas fa-trash-alt"></i></button>` : ''}</span>
+                  </div>
+                  <p>${escapeHtml(m.descripcion || 'Sin descripción')}</p>
+                  <div class="vf-mant-x">
+                    ${extra('fa-gauge-high', m.kilometraje != null ? Number(m.kilometraje).toLocaleString('es-MX') + ' km' : '', 'Kilometraje')}
+                    ${extra('fa-dollar-sign', m.costo != null && m.costo !== '' ? formatMoney(m.costo).replace('$', '') : '', 'Costo')}
+                    ${extra('fa-warehouse', m.taller ? escapeHtml(m.taller) : '', 'Taller')}
+                    ${extra('fa-user', m.responsable ? escapeHtml(m.responsable) : '', 'Responsable')}
+                    ${extra('fa-calendar-day', prox ? 'Próximo: ' + formatDate(prox) : '', 'Próximo mantenimiento')}
+                  </div>
+                </div>
+              </li>`;
+        }).join('')}</ol>`;
     }
 
     async function loadMantenimientos(vehiculoId) {
@@ -2078,15 +2166,6 @@
             console.error('[vehiculos] deleteMantenimiento error:', err);
             showToast('Error al eliminar: ' + (err.message || err), 'danger');
         }
-    }
-
-    function row2(label, value, icon) {
-        return `<tr>
-          <td class="text-muted small py-1" style="width:40%;white-space:nowrap;">
-            <i class="fas ${icon} me-1 opacity-50"></i>${label}
-          </td>
-          <td class="fw-semibold small py-1">${value || '—'}</td>
-        </tr>`;
     }
 
     function closeDetailModal() {
@@ -2597,6 +2676,7 @@
         init,
         reload:          () => load(true),
         openDetail,
+        verFoto,
         openFormModal,
         saveVehiculo,
         deleteVehiculo,
