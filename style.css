@@ -15679,6 +15679,7 @@ body.navdeck-mode .si-nav > a.si-link.si-quick--sms { --qc: #078C72; --qcb: rgba
 /* Accesos rápidos deshabilitados temporalmente. El !important es necesario
    porque el modo navdeck fuerza .si-link a display:flex !important. */
 body.navdeck-mode .si-nav > a.si-link.si-quick--itin,
+body.navdeck-mode .si-nav > a.si-link.si-quick--frec,
 body.navdeck-mode .si-nav > a.si-link.si-quick--punc,
 body.navdeck-mode .si-nav > a.si-link.si-quick--demo {
     display: none !important;
