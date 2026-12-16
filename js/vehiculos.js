@@ -2360,8 +2360,14 @@
     async function leerAvisos() {
         try {
             const c = await window.ensureSupabaseClient();
-            const { data, error } = await c.rpc('vehiculos_avisos_mi_estado');
-            avisos.mio = error ? null : data;
+            // Sin sesión (pantalla de inicio, sesión vencida) no se pregunta: la base lo rechaza
+            // y cada intento quedaba como error «permission denied» en Supabase.
+            const { data: ses } = await c.auth.getSession();
+            if (!ses?.session) { avisos.mio = null; }
+            else {
+                const { data, error } = await c.rpc('vehiculos_avisos_mi_estado');
+                avisos.mio = error ? null : data;
+            }
         } catch (_) { avisos.mio = null; }
         try { avisos.equipo = window.AifaPush ? await window.AifaPush.estado() : 'sin_soporte'; } catch (_) { avisos.equipo = 'sin_soporte'; }
         return avisos;

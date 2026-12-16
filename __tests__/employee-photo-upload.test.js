@@ -94,6 +94,25 @@ describe('carga segura de fotografías de empleados', () => {
         expect(photoUpload.fotoConocida('1541-2')).toBeUndefined();   // ya tiene foto: se vuelve a pedir
     });
 
+    test('con la lista de fotos que existen, no se pide ninguna que no está (ni la primera vez)', async () => {
+        // Sin acceso la función devuelve vacío: no se toma como lista.
+        expect(await photoUpload.cargarLista({ rpc: jest.fn().mockResolvedValue({ data: [], error: null }) })).toBe(false);
+        expect(photoUpload.fotoConocida('7001')).toBeUndefined();
+        const rpc = jest.fn().mockResolvedValue({ data: ['7001.jpg', '7002.png', '7003.webp', '7003.jpg', 'notas.txt'], error: null });
+        expect(await photoUpload.cargarLista({ rpc })).toBe(true);
+        expect(rpc).toHaveBeenCalledWith('colab_fotos_existentes');
+        expect(photoUpload.fotoConocida('7001')).toBe('jpg');
+        expect(photoUpload.fotoConocida('7002')).toBe('png');
+        expect(photoUpload.fotoConocida('7003')).toBe('jpg');          // si hay varias, la jpg
+        expect(photoUpload.fotoConocida('7999')).toBe('');             // no está en la lista: no tiene
+        // Recién subida en este navegador: ya cuenta aunque la lista sea de antes.
+        photoUpload.recordarFoto('7999', 'jpg');
+        expect(photoUpload.fotoConocida('7999')).toBe('jpg');
+        // Ya traída, no se vuelve a pedir enseguida.
+        await photoUpload.cargarLista({ rpc });
+        expect(rpc).toHaveBeenCalledTimes(1);
+    });
+
     test.each([
         [{ statusCode: 400, code: 'NoSuchBucket', message: 'Bucket not found' }, 'BUCKET_NOT_CONFIGURED'],
         [{ statusCode: 401, message: 'Invalid JWT' }, 'AUTHENTICATION_REQUIRED'],

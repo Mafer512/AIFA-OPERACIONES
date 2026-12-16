@@ -145,6 +145,7 @@ function pagina({ estado = { acceso: 'explicito', activo: true, elegido: false }
   };
   w.ensureSupabaseClient = async () => ({
     from: consulta,
+    auth: { getSession: async () => ({ data: { session: w.__sinSesion ? null : { user: { id: 'u1' } } } }) },
     rpc: async (nombre, args) => {
       rpcs.push([nombre, args]);
       if (nombre === 'vehiculos_avisos_elegir') { estado = { ...estado, activo: args.p_activo, elegido: true }; return { data: estado, error: null }; }
@@ -163,6 +164,14 @@ function pagina({ estado = { acceso: 'explicito', activo: true, elegido: false }
 }
 
 describe('en el módulo', () => {
+  test('sin sesión no pregunta a la base por los avisos (evita «permission denied» en Supabase)', async () => {
+    const p = pagina();
+    p.w.__sinSesion = true;
+    p.m.init(); await p.listo();
+    expect(p.rpcs.some(([n]) => n === 'vehiculos_avisos_mi_estado')).toBe(false);
+    expect(p.doc.getElementById('veh-avisos-btn').hidden).toBe(true);
+  });
+
   test('la tabla se ve limpia: placas, responsable con iniciales y lápiz sólo al pasar', async () => {
     const p = pagina();
     p.m.init(); await p.listo(); p.m.setView('list');

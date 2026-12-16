@@ -13580,7 +13580,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/aifa-dialogo.js?v=1"></script>
-                    <script src="js/employee-photo-upload.js?v=20261214-memoria"></script>
+                    <script src="js/employee-photo-upload.js?v=20261216-lista"></script>
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
@@ -14597,12 +14597,17 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                         if (!client) throw new Error('Cliente Supabase no disponible después de esperar');
                                     }
 
+                                    // Al mismo tiempo, qué fotos existen: así no se pide ninguna que no está.
+                                    const listaFotos = window.employeePhotoUpload?.cargarLista
+                                        ? window.employeePhotoUpload.cargarLista(client) : Promise.resolve(false);
                                     const { data, error } = await client
                                         .from('agenda_2026')
                                         .select('*')
                                         .limit(2000);
 
                                     if (error) throw error;
+                                    // Sin esperar de más: si tarda, se pinta igual y las fotos usan la memoria.
+                                    await Promise.race([listaFotos, new Promise(r => setTimeout(r, 2500))]);
                                     colabCache  = data || [];
                                     colabDirectoryUniverse = null;
                                     colabLoadPromise = null; // limpiar para posibles recargas futuras
@@ -17311,11 +17316,14 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                             const ico = document.getElementById('cedit-foto-ico');
                             if (fi && ico) {
                                 const numEmpl = val(gc(c, 'num'));
-                                if (numEmpl) {
-                                    fi.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + EMPLOYEE_PHOTO_EXTS[0];
+                                // Con la memoria de fotos: si ya se sabe que no tiene, ni se pide.
+                                const sabida = numEmpl ? fotoMem().fotoConocida(numEmpl) : '';
+                                if (numEmpl && sabida !== '') {
+                                    fi.onerror = () => { fi.style.display = 'none'; ico.style.display = ''; if (!sabida) fotoMem().recordarFoto(numEmpl, ''); };
+                                    fi.src = EMPLOYEE_PHOTOS_BASE + numEmpl + '.' + (sabida || EMPLOYEE_PHOTO_EXTS[0]);
                                     fi.style.display = 'block'; ico.style.display = 'none';
-                                    fi.onerror = () => { fi.style.display = 'none'; ico.style.display = ''; };
                                 } else {
+                                    fi.removeAttribute('src');
                                     fi.style.display = 'none'; ico.style.display = '';
                                 }
                             }
@@ -18102,7 +18110,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                             const foto = String(gc(r, 'foto') || '').trim();
                             if (!num || (mem === '' && !foto)) return '<span class="cpr-ini">' + ini + '</span>';
                             const src = foto || (EMPLOYEE_PHOTOS_BASE + encodeURIComponent(num) + '.' + (mem || 'jpg'));
-                            return '<img src="' + cprEsc(src) + '" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'cpr-ini\',textContent:\'' + ini + '\'}))">';
+                            // Si no existe, se apunta para no volver a pedirla (memoria de fotos).
+                            const apunta = foto || !/^[\w.-]+$/.test(num) ? '' : 'window.employeePhotoUpload&&window.employeePhotoUpload.recordarFoto(\'' + num + '\',\'\');';
+                            return '<img src="' + cprEsc(src) + '" alt="" loading="lazy" onerror="' + apunta + 'this.replaceWith(Object.assign(document.createElement(\'span\'),{className:\'cpr-ini\',textContent:\'' + ini + '\'}))">';
                         }
 
                         function cprPersonaHTML(r, g, puedeEditar) {
@@ -42973,7 +42983,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/gtrans-preventivos.js?v=2"></script>
     <link rel="stylesheet" href="js/combustibles/combustibles.css?v=1">
     <script src="js/combustibles/combustibles.js?v=1"></script>
-    <script src="js/vehiculos.js?v=7-encabezado"></script>
+    <script src="js/vehiculos.js?v=8-sesion"></script>
     <script src="js/muebles-bienes.js?v=9"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=50">
