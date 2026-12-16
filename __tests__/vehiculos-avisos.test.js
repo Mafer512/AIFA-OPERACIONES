@@ -121,7 +121,9 @@ function pagina({ estado = { acceso: 'explicito', activo: true, elegido: false }
   const w = new JSDOM(`<!doctype html><html><head></head><body>
     <div id="main-app"></div>
     <div id="veh-toast-container"></div><input id="veh-search"><div id="veh-loading"></div><div id="veh-empty"></div>
-    <b id="veh-kpi-total"></b><b id="veh-kpi-activos"></b><b id="veh-kpi-mantenimiento"></b><b id="veh-kpi-vigencia"></b><b id="veh-kpi-verif"></b>
+    <div id="veh-kpi-row">${[['total', 'total'], ['activos', 'activos'], ['mantenimiento', 'mantenimiento'], ['poliza', 'vigencia'], ['verif', 'verif']]
+      .map(([k, id]) => `<button class="veh-kpi" data-veh-kpi="${k}"><b id="veh-kpi-${id}"></b></button>`).join('')}</div>
+    <select id="veh-filter-estado"><option value="all"></option><option>Activo</option><option>Mantenimiento</option><option>Baja</option></select>
     <div id="veh-venc" hidden></div>
     <button id="veh-avisos-btn"><i class="fas fa-bell"></i><span>Avisos</span></button>
     <div id="veh-grid-wrapper"><div id="veh-grid"></div></div>
@@ -164,6 +166,39 @@ function pagina({ estado = { acceso: 'explicito', activo: true, elegido: false }
 }
 
 describe('en el módulo', () => {
+  test('los indicadores sirven: al tocarlos salen justo los vehículos que cuentan, y se quitan', async () => {
+    const p = pagina();
+    p.m.init(); await p.listo();
+    const kpi = (k) => p.doc.querySelector(`[data-veh-kpi="${k}"]`);
+    const vistos = () => [...p.doc.querySelectorAll('#veh-grid [data-veh-id]')].map((x) => x.dataset.vehId);
+    const barra = () => p.doc.getElementById('veh-foco');
+    expect(vistos()).toEqual(['v1', 'v2', 'v3']);
+    expect(barra().hidden).toBe(true);
+    for (const k of ['poliza', 'verif', 'activos', 'mantenimiento']) {
+      kpi(k).click();
+      expect([k, vistos().length]).toEqual([k, Number(kpi(k).querySelector('b').textContent)]);
+      expect(kpi(k).getAttribute('aria-pressed')).toBe('true');
+      expect(p.doc.querySelectorAll('[data-veh-kpi].is-on')).toHaveLength(1);
+    }
+    expect(barra().textContent).toContain('Ningún vehículo está en mantenimiento');
+    kpi('poliza').click();
+    expect(vistos()).toEqual(['v1']);
+    expect(barra().textContent).toContain('Pólizas por vencer · 1 vehículo');
+    kpi('verif').click();
+    expect(vistos()).toEqual(['v2', 'v1']);              // primero la vencida, al final la que no tiene registro
+    // Con una búsqueda puesta, el indicador empieza limpio: salen todos los que cuenta.
+    p.doc.getElementById('veh-search').value = 'nissan';
+    kpi('poliza').click();
+    expect(vistos()).toEqual(['v1']);
+    kpi('poliza').click();                                // otra vez: se quita
+    expect(vistos()).toHaveLength(3);
+    kpi('verif').click();
+    expect(barra().querySelector('button').getAttribute('onclick')).toBe("window.vehiculosModule.tocarIndicador('total')");
+    p.m.tocarIndicador('total');                          // «Quitar filtro»
+    expect(vistos()).toHaveLength(3);
+    expect(barra().hidden).toBe(true);
+  });
+
   test('sin sesión no pregunta a la base por los avisos (evita «permission denied» en Supabase)', async () => {
     const p = pagina();
     p.w.__sinSesion = true;

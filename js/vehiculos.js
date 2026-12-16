@@ -10,6 +10,7 @@
         all: [],          // todos los registros de la BD
         filtered: [],     // subset con filtros aplicados
         view: 'grid',     // 'grid' | 'list'
+        foco: '',         // indicador elegido: 'poliza' | 'verif'
         loaded: false,
         loading: false,
         isAdmin: false,
@@ -127,21 +128,89 @@
         const total      = data.length;
         const activos    = data.filter(v => v.estado === 'Activo').length;
         const mant       = data.filter(v => v.estado === 'Mantenimiento').length;
-        const porVencer  = data.filter(v => {
-            const d = daysUntil(v.vigencia_seguro);
-            return d !== null && d >= 0 && d <= 90;
-        }).length;
+        const porVencer  = data.filter(FOCOS.poliza.entra).length;
 
         const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
         set('veh-kpi-total',       total);
         set('veh-kpi-activos',     activos);
         set('veh-kpi-mantenimiento', mant);
         set('veh-kpi-vigencia',    porVencer);
-        set('veh-kpi-verif',       data.filter(v => v.estado !== 'Baja').filter(v => {
-            const e = estadoVerificacion(principalDe(v.id, 'verificacion'));
-            return !e || e.vencida || e.porVencer;
-        }).length);
+        set('veh-kpi-verif',       data.filter(FOCOS.verif.entra).length);
+        pintarIndicadores();
         pintarVencimientos();
+    }
+
+    // ── Indicadores que filtran: tocar uno muestra sólo esos vehículos ──
+    // El mismo criterio cuenta y filtra, así que el número siempre coincide con lo que sale.
+    const FOCOS = {
+        poliza: {
+            titulo: 'Pólizas por vencer', detalle: 'Vencidas o que vencen en los próximos 90 días; primero la más próxima.',
+            vacio: 'Ninguna póliza vence en los próximos 90 días.',
+            entra: v => { const d = daysUntil(v.vigencia_seguro); return v.estado !== 'Baja' && d !== null && d <= 90; },
+            orden: v => daysUntil(v.vigencia_seguro)
+        },
+        verif: {
+            titulo: 'Verificaciones por atender', detalle: 'Primero las vencidas, luego las que vencen en 30 días y al final las que no tienen registro.',
+            vacio: 'Todas las verificaciones están al día.',
+            entra: v => { const e = estadoVerificacion(principalDe(v.id, 'verificacion')); return v.estado !== 'Baja' && (!e || e.vencida || e.porVencer); },
+            orden: v => { const e = estadoVerificacion(principalDe(v.id, 'verificacion')); return e ? e.dias : 1e6; }
+        }
+    };
+    const ESTADO_KPI = {
+        activos:       { valor: 'Activo',        titulo: 'Vehículos activos',            vacio: 'No hay vehículos activos.' },
+        mantenimiento: { valor: 'Mantenimiento', titulo: 'Vehículos en mantenimiento',   vacio: 'Ningún vehículo está en mantenimiento.' }
+    };
+    const FILTROS = ['veh-filter-tipo', 'veh-filter-estado', 'veh-filter-combustible'];
+
+    /** Cuál indicador está puesto ahora ('' = ninguno). */
+    function indicadorActual() {
+        if (state.foco) return state.foco;
+        const est = document.getElementById('veh-filter-estado')?.value;
+        return Object.keys(ESTADO_KPI).find(k => ESTADO_KPI[k].valor === est) || '';
+    }
+
+    function limpiarFiltros() {
+        state.foco = '';
+        const q = document.getElementById('veh-search');
+        if (q) q.value = '';
+        FILTROS.forEach(id => { const el = document.getElementById(id); if (el) el.value = 'all'; });
+    }
+
+    function tocarIndicador(cual) {
+        const quitar = cual === 'total' || cual === indicadorActual();
+        // Se empieza limpio: así salen tantos vehículos como dice el número.
+        limpiarFiltros();
+        if (!quitar) {
+            if (FOCOS[cual]) state.foco = cual;
+            else { const est = document.getElementById('veh-filter-estado'); if (est) est.value = ESTADO_KPI[cual].valor; }
+        }
+        applyFilters();
+        if (!quitar) document.getElementById('veh-foco')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function pintarIndicadores() {
+        const actual = indicadorActual();
+        document.querySelectorAll('#veh-kpi-row [data-veh-kpi]').forEach(b => {
+            const on = b.dataset.vehKpi === actual;
+            b.classList.toggle('is-on', on);
+            b.setAttribute('aria-pressed', String(on));
+        });
+        const vacio = document.getElementById('veh-empty');
+        if (!vacio) return;
+        let barra = document.getElementById('veh-foco');
+        if (!barra) {
+            barra = document.createElement('div');
+            barra.id = 'veh-foco';
+            barra.className = 'veh-foco';
+            barra.setAttribute('role', 'status');
+            vacio.parentNode.insertBefore(barra, vacio);
+        }
+        barra.hidden = !actual;
+        if (!actual) { barra.innerHTML = ''; return; }
+        const f = FOCOS[actual] || ESTADO_KPI[actual];
+        const n = state.filtered.length;
+        barra.innerHTML = `<i class="fas fa-filter"></i><div><b>${f.titulo} · ${n} ${n === 1 ? 'vehículo' : 'vehículos'}</b><small>${n ? f.detalle || '' : f.vacio}</small></div>
+          <button type="button" onclick="window.vehiculosModule.tocarIndicador('total')"><i class="fas fa-filter-circle-xmark"></i>Quitar filtro</button>`;
     }
 
     // ── Render: tarjeta de vehículo (grid) ───────────────────
@@ -608,6 +677,17 @@
           .veh-hero h1{letter-spacing:-.01em}
           .veh-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem}
           .veh-kpi{display:flex;align-items:center;gap:.75rem;background:#fff;border:1px solid #e3e9f1;border-radius:14px;padding:.85rem 1rem;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+          button.veh-kpi{width:100%;text-align:left;cursor:pointer;position:relative;transition:transform .15s,box-shadow .15s,border-color .15s}
+          button.veh-kpi:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--k) 45%,#e3e9f1);box-shadow:0 12px 24px -16px color-mix(in srgb,var(--k) 70%,transparent)}
+          button.veh-kpi:focus-visible{outline:3px solid color-mix(in srgb,var(--k) 35%,transparent);outline-offset:2px}
+          button.veh-kpi.is-on{border-color:var(--k);background:color-mix(in srgb,var(--k) 6%,#fff);box-shadow:inset 0 -3px 0 var(--k)}
+          button.veh-kpi.is-on .veh-kpi-ic{background:var(--k);color:#fff}
+          .veh-foco{display:flex;align-items:center;gap:.75rem;margin-bottom:1rem;padding:.7rem 1rem;border-radius:14px;color:#fff;background:linear-gradient(135deg,#12304f,#1f5f99);scroll-margin-top:90px}
+          .veh-foco[hidden]{display:none}
+          .veh-foco div{flex:1;min-width:0}.veh-foco b{display:block;font-size:.92rem}.veh-foco small{font-size:.78rem;color:#d6e3f1}
+          .veh-foco button{flex:none;min-height:0;display:inline-flex;align-items:center;gap:.4rem;border:0;border-radius:999px;padding:.45rem .9rem;background:#fff;color:#12304f;font-size:.78rem;font-weight:700}
+          .veh-foco button:hover{background:#e8eff7}
+          @media (max-width:575px){.veh-foco{flex-wrap:wrap}.veh-foco button{width:100%;justify-content:center}}
           .veh-kpi-ic{flex:none;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:var(--k);background:color-mix(in srgb,var(--k) 11%,#fff);font-size:1rem}
           .veh-kpi b{display:block;font-size:1.45rem;font-weight:800;line-height:1;color:#0f172a;font-variant-numeric:tabular-nums}
           .veh-kpi small{display:block;font-size:.74rem;color:#64748b;font-weight:600;margin-top:.2rem}
@@ -1612,6 +1692,7 @@
             if (empty) empty.classList.remove('d-none');
             if (grid) grid.innerHTML = '';
             if (table) table.innerHTML = '';
+            updateKPIs(state.all);
             return;
         }
         if (empty) empty.classList.add('d-none');
@@ -1708,6 +1789,7 @@
             if (tipo !== 'all' && v.tipo_vehiculo !== tipo) return false;
             if (est  !== 'all' && v.estado !== est)         return false;
             if (comb !== 'all' && v.combustible !== comb)   return false;
+            if (state.foco && !FOCOS[state.foco].entra(v))  return false;
             if (q) {
                 const searchable = [
                     v.codigo_aifa, v.marca, v.submarca, v.tipo_vehiculo,
@@ -1719,6 +1801,10 @@
             }
             return true;
         });
+        if (state.foco) {
+            const orden = FOCOS[state.foco].orden;
+            state.filtered.sort((a, b) => orden(a) - orden(b) || String(a.codigo_aifa).localeCompare(String(b.codigo_aifa)));
+        }
         render();
     }
 
@@ -2662,6 +2748,7 @@
         const search = document.getElementById('veh-search');
         if (search && !search.dataset.bound) {
             search.dataset.bound = '1';
+            document.querySelectorAll('#veh-kpi-row [data-veh-kpi]').forEach(b => b.addEventListener('click', () => tocarIndicador(b.dataset.vehKpi)));
             search.addEventListener('input', applyFilters);
             ['veh-filter-tipo','veh-filter-estado','veh-filter-combustible'].forEach(id => {
                 const el = document.getElementById(id);
@@ -2677,6 +2764,7 @@
         reload:          () => load(true),
         openDetail,
         verFoto,
+        tocarIndicador,
         openFormModal,
         saveVehiculo,
         deleteVehiculo,
