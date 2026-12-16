@@ -731,7 +731,7 @@
           #veh-detail-modal,#veh-grid{--vf-fondo:#f3f6fa;--vf-card:#fff;--vf-tx:#0f172a;--vf-mu:#64748b;--vf-bd:#e3e9f1;--vf-suave:#f6f8fb;--vf-marino:#12304f;--vf-acero:#1f5f99}
           body.dark-mode #veh-detail-modal,body.dark-mode #veh-grid{--vf-fondo:#0f1a2b;--vf-card:#17243a;--vf-tx:#e8eef7;--vf-mu:#9db0c8;--vf-bd:#2a3b55;--vf-suave:#1d2d47;--vf-marino:#8cc0ec;--vf-acero:#8cc0ec}
           #veh-detail-modal .modal-dialog{max-width:940px}
-          #veh-detail-modal .modal-content{border:0;background:var(--vf-fondo);box-shadow:0 30px 80px -20px rgba(11,27,51,.6)}
+          #veh-detail-modal .modal-content{max-height:100%;border:0;background:var(--vf-fondo);box-shadow:0 30px 80px -20px rgba(11,27,51,.6)}
           #veh-detail-modal .modal-header{position:absolute;inset:0 0 auto auto;z-index:5;padding:14px;background:none!important}
           #veh-detail-modal .modal-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
           #veh-detail-modal .modal-header.is-fija{left:0;align-items:center;justify-content:space-between;padding:9px 14px 9px 22px;background:linear-gradient(135deg,#0b1b33,#12304f)!important;border-bottom:2px solid #d9a441!important;border-radius:0}
