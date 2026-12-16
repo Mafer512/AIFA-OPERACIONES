@@ -2586,6 +2586,9 @@ async function refreshUserPermissionsFromServer() {
         const _area = roleData?.permissions?.area || _LG[_rr] || (!_GL.includes(_rr) && _rr ? _rr : null);
         if (_area) sessionStorage.setItem('user_area', _area);
         else sessionStorage.removeItem('user_area');
+        // Ya se sabe su área: la barra de Pendientes del Inicio muestra su parte.
+        const _areaDe = (sessionStorage.getItem(SESSION_USER) || '') + '|' + (_area || '');
+        if (window._areaConfirmada !== _areaDe) { window._areaConfirmada = _areaDe; window.dispatchEvent(new CustomEvent('aifa:area')); }
         // Refrescar badge de área/rol en el header si cambió
         const userEl = document.getElementById('current-user');
         if (userEl) {
