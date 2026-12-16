@@ -13584,7 +13584,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <script src="js/employee-document-upload.js?v=20261003a"></script>
                     <script src="js/colab-expediente.js?v=20261003a"></script>
                     <!-- Organigrama: dónde trabaja cada quien, con arrastrar para reacomodar -->
-                    <script src="js/colab-organigrama.js?v=20261216-choque"></script>
+                    <script src="js/colab-organigrama.js?v=20261216-fotos"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -42929,20 +42929,30 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                 };
             }
 
-            // Reemplazo global de imágenes que fallen (ej. logos de aerolíneas faltantes)
-            document.addEventListener('error', function (e) {
-                const t = e.target;
-                if (t && t.tagName === 'IMG') {
-                    // Deja que las imágenes de aerolíneas usen su propio fallback (handleLogoError)
-                    if (t.classList && t.classList.contains('airline-logo')) return;
-                    // Evita loops infinitos
-                    if (t.dataset.fallbackApplied === '1') return;
-                    t.dataset.fallbackApplied = '1';
-                    console.warn('Reemplazando imagen no encontrada:', t.src);
-                    // Usar fallback local consistente (evita dominios externos)
-                    t.src = 'images/airlines/default-airline-logo.svg';
-                }
-            }, true);
+            // Respaldo de imágenes que no cargan. «SIN LOGO AEROLÍNEA» es sólo para logos de
+            // aerolíneas: antes se ponía en cualquier imagen —también en la foto de una persona—
+            // y antes de que la pantalla dueña de la imagen pudiera buscar la foto en otro
+            // formato o poner las iniciales.
+            (function () {
+                const dibujo = d => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#eef1f5"/><g fill="#9aa7b8">' + d + '</g></svg>');
+                const SILUETA = dibujo('<circle cx="32" cy="25" r="11"/><path d="M10 64c0-14 9-22 22-22s22 8 22 22z"/>');
+                const SIN_IMAGEN = dibujo('<path d="M14 16h36a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V20a4 4 0 0 1 4-4zm2 26h32L37 28l-8 10-5-5z"/>');
+                const AEROLINEA = /airline|aerol[ií]nea/i;
+                document.addEventListener('error', function (e) {
+                    const t = e.target;
+                    if (!t || t.tagName !== 'IMG') return;
+                    // Los logos de aerolíneas con respaldo propio (handleLogoError) y toda imagen con su «onerror».
+                    if ((t.classList && t.classList.contains('airline-logo')) || t.getAttribute('onerror') || t.onerror) return;
+                    const fallo = t.getAttribute('src') || '';
+                    if (!fallo || fallo.startsWith('data:') || /default-airline-logo/.test(fallo)) return;
+                    // Primero actúa la pantalla dueña de la imagen; sólo si la dejó igual, se pone el respaldo.
+                    setTimeout(function () {
+                        if (!t.isConnected || t.getAttribute('src') !== fallo || t.naturalWidth > 0) return;
+                        const deAerolinea = AEROLINEA.test(fallo + ' ' + (t.alt || '')) || t.closest('[class*="airline"],[class*="aerolinea"]');
+                        t.src = deAerolinea ? 'images/airlines/default-airline-logo.svg' : /employee-photos/.test(fallo) ? SILUETA : SIN_IMAGEN;
+                    }, 0);
+                }, true);
+            })();
 
             // Fallback de inicio de sesión: DESHABILITADO por seguridad (no se permite auto-login ni bypass del manejador principal)
             // Este bloque se dejó intencionalmente vacío.

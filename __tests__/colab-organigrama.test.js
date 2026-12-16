@@ -1199,7 +1199,9 @@ describe('descargar (PDF, Word, PowerPoint) y moverse sin rueda', () => {
         expect(img.getAttribute('src')).toBe('/fotos/7001.jpg');
         img.dispatchEvent(new Event('error'));                                       // no hay .jpg: prueba .png
         expect(img.getAttribute('src')).toBe('/fotos/7001.png');
-        img.dispatchEvent(new Event('error'));                                       // tampoco: iniciales, y se recuerda
+        img.dispatchEvent(new Event('error'));                                       // tampoco .png: prueba .jpeg
+        expect(img.getAttribute('src')).toBe('/fotos/7001.jpeg');
+        img.dispatchEvent(new Event('error'));                                       // ninguna: iniciales, y se recuerda
         expect(foto('7001').querySelector('img')).toBeNull();
         expect(fotos.fotoConocida('7001')).toBe('');
         delete window.employeePhotoUpload;
