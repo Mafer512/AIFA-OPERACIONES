@@ -357,7 +357,7 @@
                   '<input id="seg-q" type="search" placeholder="Buscar tarea, responsable, oficio…" autocomplete="off" aria-label="Buscar"><kbd>/</kbd></label>' +
                 '<button type="button" class="seg-tool" id="seg-btn-filtros"' + tip('Filtrar', 'Por situación, estatus, prioridad, tipo o responsable.', { ico: 'filter' }) + '><i class="fas fa-filter"></i>Filtros<span class="seg-badge" id="seg-nfiltros" hidden></span></button>' +
                 // Aparece sólo con algún filtro o búsqueda puestos: los quita de un clic.
-                '<button type="button" class="seg-tool seg-tool-limpiar" id="seg-btn-limpiar" hidden' + tip('Quitar filtros', 'Quita la búsqueda y los filtros de situación, estatus, prioridad, tipo y responsable.', { ico: 'filter-circle-xmark' }) + '><i class="fas fa-filter-circle-xmark"></i>Quitar filtros</button>' +
+                '<button type="button" class="seg-tool seg-tool-limpiar" id="seg-btn-limpiar" hidden' + tip('Quitar filtros', 'Regresa a todas las subdirecciones y quita la búsqueda y los filtros de situación, estatus, prioridad, tipo y responsable.', { ico: 'filter-circle-xmark' }) + '><i class="fas fa-filter-circle-xmark"></i>Quitar filtros</button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-agrupar"' + tip('Agrupar la lista', 'Por subdirección, estatus, responsable, prioridad, tipo o vencimiento.', { ico: 'layer-group' }) + '><i class="fas fa-layer-group"></i><span id="seg-agrupar-txt"></span></button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-cerradas"' + tip('Mostrar cerradas', 'Incluye también las completadas y canceladas.', { ico: 'eye' }) + '><i class="fas fa-eye-slash"></i>Cerradas</button>' +
               '</div>' +
@@ -2189,7 +2189,8 @@
     }
     const hayFiltros = () => Boolean(state.filtros.texto) || nFiltrosDetalle() > 0;
     function limpiarFiltros() {
-        Object.assign(state.filtros, { texto: '', estatus: [], prioridades: [], tipos: [], responsable: '', situacion: '' });
+        // También regresa a «Todas» las subdirecciones: las tarjetas de arriba filtran igual que el menú.
+        Object.assign(state.filtros, { texto: '', subdirecciones: [], estatus: [], prioridades: [], tipos: [], responsable: '', situacion: '' });
         const q = $('seg-q');
         if (q) q.value = '';
         renderTodo();
@@ -2247,7 +2248,7 @@
         if (badge) { badge.hidden = !n; badge.textContent = n; }
         $('seg-btn-filtros')?.classList.toggle('is-on', n > 0);
         const lim = $('seg-btn-limpiar');
-        if (lim) lim.hidden = !hayFiltros();
+        if (lim) lim.hidden = !hayFiltros() && !state.filtros.subdirecciones.length;
     }
 
     function pintarKpis() {

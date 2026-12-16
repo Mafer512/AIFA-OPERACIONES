@@ -220,6 +220,16 @@ test('«Quitar filtros» aparece en la barra con un filtro puesto y lo quita de 
     await esperar();
     expect(btn.hidden).toBe(true);
     expect(fila('a2')).not.toBeNull();
+    // Con una tarjeta de subdirección: también es un filtro y se quita igual.
+    document.querySelector('#seg-chips [data-sd="SSO"]').click();
+    await esperar();
+    expect(btn.hidden).toBe(false);
+    expect(fila('a2')).toBeNull();
+    btn.click();
+    await esperar();
+    expect(btn.hidden).toBe(true);
+    expect(fila('a2')).not.toBeNull();
+    expect(document.querySelector('#seg-chips [data-sd=""]').classList.contains('is-on')).toBe(true);
 });
 
 test('la captura rápida guarda la tarea en la subdirección del grupo', async () => {
