@@ -891,10 +891,11 @@
     }
 
     function personaEquipo(p, o, i) {
-        const marcas = (p.origen === 'comision' ? '<em title="Ubicado por su comisión">comisión</em>' : '')
+        const marcas = (p.nivel ? '<em class="og-per-niv" title="' + esc('Nivel ' + p.nivel) + '">' + esc(p.nivel) + '</em>' : '')
+            + (p.origen === 'comision' ? '<em title="Ubicado por su comisión">comisión</em>' : '')
             + (p.tambien && p.tambien.length ? '<em class="og-per-mas" title="' + esc('También a cargo de: ' + p.tambien.map(x => x.nombre).join(', ')) + '">+' + p.tambien.length + ' a cargo</em>' : '');
         return '<div class="og-per" role="button" tabindex="0" data-num="' + esc(p.num) + '" style="--i:' + Math.min(i, 14) + '"'
-            + ' aria-label="' + esc(p.nombre + ', ' + (p.puesto || 'sin puesto capturado') + '. Ver en el panel') + '">'
+            + ' aria-label="' + esc(p.nombre + ', ' + (p.puesto || 'sin puesto capturado') + (p.nivel ? ', nivel ' + p.nivel : '') + '. Ver en el panel') + '">'
             + '<span class="og-per-foto">' + avatar(p, o, true) + '</span>'
             + '<span class="og-per-txt"><b>' + esc(p.nombre) + '</b><small>' + esc(p.puesto || 'Sin puesto capturado') + '</small>' + marcas + '</span></div>';
     }
@@ -1305,6 +1306,7 @@ button.og-eq-tit:hover{text-decoration:underline}
 .og-per-txt b{display:block;font-size:9px;font-weight:700;color:#111827;overflow-wrap:break-word}
 .og-per-txt small{display:block;font-size:8px;color:#64748b;margin-top:1px;overflow-wrap:break-word}
 .og-per-txt em{display:inline-block;margin:2px 3px 0 0;font-style:normal;font-size:7px;font-weight:800;color:#0f766e;background:#e6f6f3;border:1px solid #b5e3da;border-radius:999px;padding:0 4px}
+.og-per-txt em.og-per-niv{font-size:8px;color:#fff;background:#0d2152;border-color:#0d2152}
 .og-per-txt em.og-per-mas{color:#1e40af;background:#eef4ff;border-color:#bfd3f6}
 .og-per-cargo,.og-per-cargo:hover{cursor:default;transform:none;box-shadow:none}
 .og-per-cargo .og-per-foto{color:var(--og-linea);font-size:10px;font-weight:800}
@@ -4478,7 +4480,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 + it('fa-magnifying-glass-plus', '#1f5f99', 'Acercar y alejar', tactil ? 'Pellizca con dos dedos, o usa <b>−</b> y <b>+</b> de arriba.' : 'Con la rueda del mouse, donde esté el cursor. O con <b>−</b> / <b>+</b> de arriba, o <kbd>+</kbd> <kbd>−</kbd> del teclado.')
                 + it('fa-expand', '#0f766e', 'Ver todo', 'El botón <i class="fas fa-expand"></i> (o la tecla <kbd>0</kbd>) acomoda el organigrama completo en la pantalla.')
                 + it('fa-hand-pointer', '#b45309', 'Ver un área', (tactil ? 'Toca' : 'Haz clic en') + ' una tarjeta: a la derecha se abre quién está ahí, su titular y sus plazas. ' + (tactil ? '' : 'Con doble clic la acercas.'))
-                + it('fa-users-viewfinder', '#8f2746', 'Desplegar a su equipo', (tactil ? 'Toca' : 'Haz clic en') + ' el <b>número</b> de una tarjeta: debajo salen las personas a su cargo. Otra vez, y queda sólo el número. Con «Equipos» <i class="fas fa-angles-down"></i> <i class="fas fa-angles-up"></i>, arriba, se hace con todas.')
+                + it('fa-users-viewfinder', '#8f2746', 'Desplegar a su equipo', (tactil ? 'Toca' : 'Haz clic en') + ' el <b>número</b> de una tarjeta: debajo salen las personas a su cargo, con su puesto y su nivel. Otra vez, y queda sólo el número. Con «Equipos» <i class="fas fa-angles-down"></i> <i class="fas fa-angles-up"></i>, arriba, se hace con todas.')
                 + it('fa-search', '#12304f', 'Buscar', 'Escribe un nombre, puesto o área en «Buscar» y elige el resultado: te lleva directo a su tarjeta, o a la persona dentro de su equipo.')
                 + it('fa-image-portrait', '#8f2746', 'Foto en grande', tactil ? 'En el panel, toca la persona para ver su ficha.' : 'Pasa el mouse sobre una foto para verla en grande.')
                 + it('fa-briefcase', '#5d7086', 'Personas o Solo cargos', '«Solo cargos» enseña los puestos y las vacantes, sin nombres: útil para presentar la estructura.')

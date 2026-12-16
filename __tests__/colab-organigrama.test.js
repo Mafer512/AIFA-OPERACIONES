@@ -1329,6 +1329,8 @@ describe('desplegar y compactar el equipo de cada tarjeta', () => {
         expect(equipo(kCarga).querySelector('.og-eq-tit').textContent).toBe('3 a su cargo');
         expect(equipo(kCarga).querySelector('[data-num="9004"]').textContent).toContain('comisión');
         expect(equipo(kCarga).textContent).toContain('1 plaza vacante');
+        expect(Array.from(equipo(kCarga).querySelectorAll('.og-per-niv')).map(x => x.textContent)).toEqual(['N5', 'N4', 'N3']);
+        expect(tarjeta(kCarga).querySelector('.og-per-niv')).toBeNull();     // el nivel sólo va en la gente desplegada
         expect(document.getElementById('og-panel').hidden).toBe(true);     // desplegar no abre el panel
         numero(kCarga).click();
         expect(equipo(kCarga)).toBeNull();
