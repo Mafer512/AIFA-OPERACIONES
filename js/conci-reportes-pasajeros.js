@@ -887,7 +887,7 @@
             ${tablaAerolineas(porAerolinea.mes, bloque2)}`;
         return hoja(
             `NUMERALIA AEROPORTUARIA ${MESES[mes - 1]} ${anio}`,
-            `Fecha de actualización: <strong><u>${fechaLarga(fechaActualizacion(datos))}</u></strong>`,
+            `Fecha de actualización: <strong><u>${fechaLarga(datos.fechaIso)}</u></strong>`,
             cuerpo,
             false,
             { nota: bloque2 + 4 + entradasVisibles(porAerolinea.mes).length }
@@ -1116,7 +1116,7 @@
         const mesTitulo = MESES[datos.mes - 1].charAt(0) + MESES[datos.mes - 1].slice(1).toLowerCase();
         return [
             [`NUMERALIA AEROPORTUARIA ${MESES[datos.mes - 1]} ${datos.anio}`],
-            [`Fecha de actualización: ${fechaLarga(fechaActualizacion(datos))}`],
+            [`Fecha de actualización: ${fechaLarga(datos.fechaIso)}`],
             [],
             ...bloque(datos.porAerolinea.dia, `Del día ${fechaLarga(datos.fechaIso)}`),
             ...bloque(datos.porAerolinea.mes, `Cifras acumuladas: ${mesTitulo}`),
