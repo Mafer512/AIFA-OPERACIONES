@@ -677,7 +677,8 @@ describe('No inventar operaciones: los agregadores respetan el signo', () => {
     });
     // El corte está DESPUÉS del bloque de Subsecretaría y ANTES del de FECHA.
     const bloque = (src) => {
-      const inicio = src.indexOf('for (const fila of filas)');
+      // Pasajeros recorre también lo pendiente del próximo cierre (sólo Plantillas).
+      const inicio = src.search(/for \(const fila of (filas|recorrido)\)/);
       const fin = src.indexOf('return {', inicio);
       return src.slice(inicio, fin);
     };

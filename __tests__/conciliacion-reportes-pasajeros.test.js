@@ -213,6 +213,21 @@ describe('agregación', () => {
     expect(r.porAerolinea.mes.get('VIVA AEROBUS')).toMatchObject({ pax: 350, ops: 2 });
   });
 
+  test('las PLANTILLAS traen lo capturado para el próximo cierre; Subsecretaría no', () => {
+    const cerrado = manifiesto({ fecha: '2026-04-29', cierre: '2026-04-30', aerolinea: 'VOLARIS', pax: 100 });
+    // Del lote del próximo cierre: sin cierre todavía (el lote le pone el del próximo corte).
+    const abierto = { ...manifiesto({ fecha: '2026-04-30', cierre: '2026-05-01', aerolinea: 'VOLARIS', pax: 40 }), cierre_es_carga_reportado: false };
+    const r = api.agregar({ filas: [cerrado], pendientes: [abierto], columnas: COLUMNAS }, '2026-04-30');
+    expect(r.porDia[29].pax.llegada).toBe(40);
+    expect(r.porDia[28].pax.llegada).toBe(100);
+    expect(r.porAerolinea.dia.get('VOLARIS')).toMatchObject({ pax: 40, ops: 1 });
+    expect(r.porAerolinea.mes.get('VOLARIS')).toMatchObject({ pax: 140, ops: 2 });
+    expect(r.pendientes).toBe(1);
+    // El oficio sólo lleva lo cerrado.
+    const mes = r.sub.actual.mes;
+    expect(mes.LLEGADA.NACIONAL.pax + mes.SALIDA.NACIONAL.pax).toBe(100);
+  });
+
   test('PLANTILLA 1 junta el nombre del libro y el del catálogo en un renglón', () => {
     const conReportada = (campos, reportada) => ({ ...manifiesto(campos), cierre_aerolinea_reportada: reportada });
     const r = api.agregar({

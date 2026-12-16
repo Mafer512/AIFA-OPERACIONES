@@ -404,7 +404,16 @@
         let descartadosCarga = 0;
         let invalidos = 0;
 
-        for (const fila of filas) {
+        // datos.pendientes: lo capturado que entrará al próximo cierre (el lote
+        // del Excel "Próximo cierre"). Sólo a las Plantillas, por FECHA: el
+        // oficio de Subsecretaría cuenta lo cerrado.
+        const pendientes = Array.isArray(datos.pendientes) ? datos.pendientes : [];
+        const recorrido = pendientes.length
+            ? filas.concat(pendientes.map(p => ({ ...p, _soloPlantillas: true })))
+            : filas;
+
+        for (const fila of recorrido) {
+            const soloPlantillas = fila._soloPlantillas === true;
             // La tabla mezcla pasajeros y carga; estos reportes son de pasajeros.
             const congelada = columnas.esCargaReportado
                 && fila[columnas.esCargaReportado] !== null
@@ -443,7 +452,7 @@
             // Cada columna del oficio lleva sus propios acumulados, contados
             // hasta su fecha de cierre, no hasta la fecha pedida.
             const cierre = aIso(columnas.cierre ? fila[columnas.cierre] : '');
-            if (cierre && (llegada || salida)) {
+            if (cierre && (llegada || salida) && !soloPlantillas) {
                 const carril = llegada ? 'LLEGADA' : 'SALIDA';
                 const columna = esInternacional(operacion) ? 'INTERNACIONAL' : 'NACIONAL';
                 // El libro cuenta AEROLINEA, no filas.
@@ -569,7 +578,7 @@
         return {
             sub, cierres, anioSub, mesSub,
             porAerolinea, porDia, anioPlantillas,
-            anio, mes, fechaIso, descartadosCarga, invalidos, totalFilas: filas.length,
+            anio, mes, fechaIso, descartadosCarga, invalidos, totalFilas: filas.length, pendientes: pendientes.length,
             actualizacionIso: datos.hasta || fechaIso
         };
     }
@@ -1020,6 +1029,27 @@
         e.textContent = mensaje || '';
     }
 
+    /**
+     * Lo capturado que todavía no tiene cierre y entrará al próximo: el mismo
+     * lote del Excel "Próximo cierre" (ConciExportLoteCierre.leerLote), con la
+     * clasificación y la aerolínea con que lo escribirá el cierre. No entra lo
+     * INFORMATIVO ni lo que el SWEAR no contaría, ni un renglón que las
+     * Plantillas ya cuentan (cargado del libro con su cierre).
+     */
+    async function leerPendientes(datos) {
+        const L = window.ConciExportLoteCierre;
+        if (!L || typeof L.leerLote !== 'function' || typeof L.prepararLote !== 'function') return [];
+        const leido = await L.leerLote(cliente());
+        const lote = L.prepararLote(leido.filas, leido.catalogo, leido.fechaCorte);
+        const c = datos.columnas || {};
+        const yaCuentan = new Set((datos.filas || [])
+            .filter(f => (c.cierre && String(f[c.cierre] ?? '').trim()) || (c.aerolineaReportada && String(f[c.aerolineaReportada] ?? '').trim()))
+            .map(f => String(f.id)));
+        return lote.filter(f => !(f.INFORMATIVO === true || f.INFORMATIVO === 'true')
+            && !(typeof L.motivoNoCuenta === 'function' && L.motivoNoCuenta(f))
+            && !yaCuentan.has(String(f.id)));
+    }
+
     async function generar() {
         if (edicion && !edicion.soltar()) return;
         const campo = el('conci-rep-pax-fecha');
@@ -1039,12 +1069,23 @@
                 try { await window._ensureConciAirlineCatalog(); } catch (_) {}
             }
             const datos = await descargar(corteDeLectura(fechaIso), n => estado(`Leyendo manifiestos… ${numero(n)}`));
-            ultimo = agregar(datos, fechaIso);
+            // Las Plantillas van al día: también lo capturado sin cierre todavía.
+            let pendientes = [];
+            let sinPendientes = '';
+            try {
+                estado('Leyendo lo capturado para el próximo cierre…');
+                pendientes = await leerPendientes(datos);
+            } catch (e) {
+                console.warn('[Reportes Pasajeros] Sin lo capturado del próximo cierre:', e);
+                sinPendientes = ' · ⚠ No se pudo leer lo capturado para el próximo cierre: las Plantillas sólo traen lo cerrado';
+            }
+            ultimo = agregar({ ...datos, pendientes }, fechaIso);
             if (edicion) await edicion.cargar(fechaIso);
             pintar();
                 const carga = ultimo.descartadosCarga ? ` · ${numero(ultimo.descartadosCarga)} de carga descartados` : '';
                 const invalidos = ultimo.invalidos ? ` · ${numero(ultimo.invalidos)} inválidos omitidos` : '';
-                const leido = `${numero(ultimo.totalFilas)} manifiestos leídos${carga}${invalidos}`;
+                const abiertos = ultimo.pendientes ? ` · ${numero(ultimo.pendientes)} capturados para el próximo cierre (sólo Plantillas)` : '';
+                const leido = `${numero(ultimo.totalFilas)} manifiestos leídos${abiertos}${carga}${invalidos}${sinPendientes}`;
                 estado(leido);
                 // Sin el Cierre de Subsecretaría de pasajeros de la fecha, el
                 // oficio del día sale sin ese día: se avisa.
