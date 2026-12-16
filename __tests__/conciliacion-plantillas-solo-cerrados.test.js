@@ -165,11 +165,11 @@ describe('Plantillas: cuentan lo cerrado hasta el día en que se generan, como l
     // El oficio del 30/09 sigue con lo cerrado hasta el 30/09.
     expect(datos.sub.actual.dia.LLEGADA.NACIONAL.pax).toBe(100);
     expect(datos.sub.actual.mes.LLEGADA.NACIONAL.ops).toBe(1);
-    // La Plantilla dice hasta cuándo se actualizó, en el Excel y en pantalla.
-    expect(api.filasPlantilla2(datos)[1][0]).toBe('Fecha de actualización: 06/10/2026');
+    // La fecha de actualización es la del reporte (30e532c), en el Excel y en pantalla.
+    expect(api.filasPlantilla2(datos)[1][0]).toBe('Fecha de actualización: 30/09/2026');
     document.querySelector('[data-conci-rep-pax="plantilla2"]').click();
     const pantalla = document.getElementById('conci-rep-pax-salida').textContent.replace(/\s+/g, ' ');
-    expect(pantalla).toContain('Fecha de actualización: 06/10/2026');
+    expect(pantalla).toContain('Fecha de actualización: 30/09/2026');
     expect(pantalla).toContain('TOTAL 170 0 170');   // pasajeros
     expect(pantalla).toContain('TOTAL 2 0 2');       // operaciones
   });
