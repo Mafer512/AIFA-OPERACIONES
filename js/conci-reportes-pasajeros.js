@@ -183,10 +183,6 @@
      */
     const corteDeLectura = fechaIso => (fechaIso > hoyIso() ? fechaIso : hoyIso());
 
-    /** La "Fecha de actualización" de las Plantillas: hasta dónde se leyó. */
-    const fechaActualizacion = datos => (datos.actualizacionIso && datos.actualizacionIso > datos.fechaIso
-        ? datos.actualizacionIso : datos.fechaIso);
-
     /** AAAA-MM-DD del día anterior, cruzando mes y año. */
     function diaAnterior(iso) {
         const [a, m, d] = iso.split('-').map(Number);
@@ -974,7 +970,7 @@
 
         return hoja(
             `NUMERALIA AEROPORTUARIA ${MESES[mes - 1]} ${anio}`,
-            `Fecha de actualización: <strong><u>${fechaLarga(fechaActualizacion(datos))}</u></strong>`,
+            `Fecha de actualización: <strong><u>${fechaLarga(datos.fechaIso)}</u></strong>`,
             cuerpo,
             true,
             { nota: 12 + D }
@@ -1146,7 +1142,7 @@
 
         return [
             [`NUMERALIA AEROPORTUARIA ${MESES[mes - 1]} ${anio}`],
-            [`Fecha de actualización: ${fechaLarga(fechaActualizacion(datos))}`],
+            [`Fecha de actualización: ${fechaLarga(datos.fechaIso)}`],
             [],
             ['PASAJEROS', '', '', '', '', 'OPERACIONES'],
             ['FECHA', 'LLEGADA', 'SALIDA', 'TOTAL', '', 'FECHA', 'LLEGADA', 'SALIDA', 'TOTAL'],
