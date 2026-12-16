@@ -20,62 +20,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const isAdmin = await window.dataManager.checkAuth();
         console.log('User is admin:', isAdmin);
 
-        // 2. Fetch Operations Summary
-        const summaryData = await window.dataManager.getOperationsSummary();
-        
-        if (summaryData && summaryData.length > 0) {
-            // Transform flat data to nested staticData structure
-            const transformed = {
-                operacionesTotales: { comercial: [], carga: [], general: [] },
-                mensual2025: { comercial: [], comercialPasajeros: [], carga: [], cargaToneladas: [], general: { operaciones: [], pasajeros: [] } }
-            };
-
-            // Helper to find or create year entry
-            const getYearEntry = (array, year) => {
-                let entry = array.find(e => e.periodo === String(year));
-                if (!entry) {
-                    entry = { periodo: String(year), operaciones: 0, pasajeros: 0, toneladas: 0 };
-                    array.push(entry);
-                }
-                return entry;
-            };
-
-            summaryData.forEach(row => {
-                if (row.month === null) {
-                    // Yearly stats
-                    if (row.category === 'comercial') {
-                        const entry = getYearEntry(transformed.operacionesTotales.comercial, row.year);
-                        if (row.metric === 'operaciones') entry.operaciones = Number(row.value);
-                        if (row.metric === 'pasajeros') entry.pasajeros = Number(row.value);
-                    } else if (row.category === 'carga') {
-                        const entry = getYearEntry(transformed.operacionesTotales.carga, row.year);
-                        if (row.metric === 'operaciones') entry.operaciones = Number(row.value);
-                        if (row.metric === 'toneladas') entry.toneladas = Number(row.value);
-                    } else if (row.category === 'general') {
-                        const entry = getYearEntry(transformed.operacionesTotales.general, row.year);
-                        if (row.metric === 'operaciones') entry.operaciones = Number(row.value);
-                        if (row.metric === 'pasajeros') entry.pasajeros = Number(row.value);
-                    }
-                }
-            });
-
-            // Sort yearly data
-            ['comercial', 'carga', 'general'].forEach(cat => {
-                transformed.operacionesTotales[cat].sort((a, b) => Number(a.periodo) - Number(b.periodo));
-            });
-
-            // Update staticData
-            if (typeof staticData !== 'undefined') {
-                staticData.operacionesTotales = transformed.operacionesTotales;
-                console.log('staticData updated from Supabase');
-                
-                // Re-render
-                if (typeof renderOperacionesTotales === 'function') {
-                    renderOperacionesTotales();
-                }
-            }
-        }
-
+        // Los totales anuales salen de staticData: la tabla «operations_summary» ya no existe
+        // y pedirla daba un 404 en cada carga de la página.
     } catch (err) {
         console.error('Error initializing data:', err);
     }

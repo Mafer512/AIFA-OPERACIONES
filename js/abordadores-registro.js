@@ -880,15 +880,14 @@
         // Also fetch directly (in case user never visits the Catálogo tab)
         try {
             const supabase = await window.ensureSupabaseClient();
-            for (const tbl of ['Aerocares', 'aerocares']) {
-                const res = await supabase.from(tbl).select('*').order('id', { ascending: true });
-                if (!res.error && res.data?.length) {
-                    window._aerocaresCatalogData = res.data;
-                    aoFillDatalistFromRows(res.data);
-                    return;
-                }
-                if (res.error) console.warn(`[aoLoadAerocarCatalog] table ${tbl}:`, res.error.message);
+            // Sólo existe «Aerocares»; «aerocares» en minúsculas daba 404 en cada carga.
+            const res = await supabase.from('Aerocares').select('*').order('id', { ascending: true });
+            if (!res.error && res.data?.length) {
+                window._aerocaresCatalogData = res.data;
+                aoFillDatalistFromRows(res.data);
+                return;
             }
+            if (res.error) console.warn('[aoLoadAerocarCatalog]', res.error.message);
             console.warn('[aoLoadAerocarCatalog] No data found in Aerocares table.');
             if (aoCatalogo === null) { aoCatalogo = []; aoRepintarCombosAerocar(); }
         } catch (e) {

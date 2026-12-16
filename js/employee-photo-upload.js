@@ -282,7 +282,9 @@
         if (_lista && Date.now() - _listaT < VIDA_LISTA) return Promise.resolve(true);
         if (_listaPromesa) return _listaPromesa;
         if (!client || typeof client.rpc !== 'function') return Promise.resolve(false);
-        _listaPromesa = Promise.resolve(client.rpc('colab_fotos_existentes'))
+        // Sin sesión (pantalla de inicio) no se pregunta: la base lo rechaza con «permission denied».
+        _listaPromesa = Promise.resolve().then(() => client.auth.getSession())
+            .then(({ data }) => (data && data.session ? client.rpc('colab_fotos_existentes') : { data: null, error: null }))
             .then(({ data, error }) => {
                 // Sin acceso la función devuelve vacío: no sirve como lista (parecería que nadie tiene foto).
                 if (error || !Array.isArray(data) || !data.length) return false;

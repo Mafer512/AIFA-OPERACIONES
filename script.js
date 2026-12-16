@@ -15901,8 +15901,11 @@ function normalizeParteOperacionesType(value) {
         .toLowerCase();
 }
 
+// La captura a mano del Parte de Operaciones ya no tiene pantalla y su tabla
+// («custom_parte_operaciones») no existe en la base: pedirla sólo dejaba un 404 en Supabase
+// en cada carga. Lo que algún navegador haya guardado antes se sigue mostrando ahí.
 function shouldUseParteOperacionesRemoteBackend() {
-    return !!window.supabaseClient;
+    return false;
 }
 
 // --- HISTORIAL DE CAMBIOS INTELIGENTE ---

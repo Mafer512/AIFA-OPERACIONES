@@ -95,11 +95,16 @@ describe('carga segura de fotografías de empleados', () => {
     });
 
     test('con la lista de fotos que existen, no se pide ninguna que no está (ni la primera vez)', async () => {
+        const conSesion = { getSession: async () => ({ data: { session: { access_token: 't' } } }) };
+        // Sin sesión ni se pregunta (la base respondía «permission denied»).
+        const rpcSinSesion = jest.fn();
+        expect(await photoUpload.cargarLista({ auth: { getSession: async () => ({ data: { session: null } }) }, rpc: rpcSinSesion })).toBe(false);
+        expect(rpcSinSesion).not.toHaveBeenCalled();
         // Sin acceso la función devuelve vacío: no se toma como lista.
-        expect(await photoUpload.cargarLista({ rpc: jest.fn().mockResolvedValue({ data: [], error: null }) })).toBe(false);
+        expect(await photoUpload.cargarLista({ auth: conSesion, rpc: jest.fn().mockResolvedValue({ data: [], error: null }) })).toBe(false);
         expect(photoUpload.fotoConocida('7001')).toBeUndefined();
         const rpc = jest.fn().mockResolvedValue({ data: ['7001.jpg', '7002.png', '7003.webp', '7003.jpg', 'notas.txt'], error: null });
-        expect(await photoUpload.cargarLista({ rpc })).toBe(true);
+        expect(await photoUpload.cargarLista({ auth: conSesion, rpc })).toBe(true);
         expect(rpc).toHaveBeenCalledWith('colab_fotos_existentes');
         expect(photoUpload.fotoConocida('7001')).toBe('jpg');
         expect(photoUpload.fotoConocida('7002')).toBe('png');
@@ -109,7 +114,7 @@ describe('carga segura de fotografías de empleados', () => {
         photoUpload.recordarFoto('7999', 'jpg');
         expect(photoUpload.fotoConocida('7999')).toBe('jpg');
         // Ya traída, no se vuelve a pedir enseguida.
-        await photoUpload.cargarLista({ rpc });
+        await photoUpload.cargarLista({ auth: conSesion, rpc });
         expect(rpc).toHaveBeenCalledTimes(1);
     });
 
