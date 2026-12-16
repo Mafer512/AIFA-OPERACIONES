@@ -18939,6 +18939,9 @@ async function _ensureConciAirlineCatalog() {
                     .select('id, name, iata, aliases, color, text_color, types, active')
                     .limit(2000);
                 if (scopedError) throw scopedError;
+                // La presentación de carga toma de aquí las aerolíneas de carga
+                // nuevas (ConciCargaCatalogo.extras).
+                window._conciCatalogoAerolineasFilas = scopedAirlines || [];
 
                 (scopedAirlines || []).forEach(item => {
                     const iataUpper = String(item.iata || '').trim().toUpperCase();

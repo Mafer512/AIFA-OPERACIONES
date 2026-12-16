@@ -29,8 +29,11 @@
             tops: [1.968, 3.093, 4.218, 5.339, 6.464], logoAlto: 0.48, puntos: 9 },
         4: { columnas: [0.366, 2.742, 5.121, 7.502], primerRenglon: 2, ancho: 2.128, alto: 0.510,
             tops: [1.921, 3.053, 4.185, 5.314, 6.447], logoAlto: 0.48, puntos: 9 },
+        // libres: el hueco de arriba a la derecha (sin el avión desde el 29/11),
+        // para la primera aerolínea nueva de fletamento.
         5: { columnas: [0.336, 2.720, 5.106, 7.495], primerRenglon: 3, ancho: 2.135, alto: 0.509,
-            tops: [1.966, 3.195, 4.327, 5.463, 6.599], logoAlto: 0.48, puntos: 9 },
+            tops: [1.966, 3.195, 4.327, 5.463, 6.599], logoAlto: 0.48, puntos: 9,
+            libres: [{ renglon: 0, columna: 3 }] },
         6: { columnas: [0.519, 3.622, 6.734], primerRenglon: 3, ancho: 2.787, alto: 0.667,
             tops: [3.238, 4.718], logoAlto: 0.60, puntos: 12 }
     };
@@ -67,10 +70,13 @@
     }
 
     /** Posición de la tarjeta i: el primer renglón lleva menos (el avión ocupa la derecha). */
+    // Llena la cuadrícula y después los huecos libres de la lámina.
     function posicion(cuad, i) {
         if (i < cuad.primerRenglon) return { renglon: 0, columna: i };
-        const resto = i - cuad.primerRenglon;
         const porRenglon = cuad.columnas.length;
+        const llenos = cuad.primerRenglon + (cuad.tops.length - 1) * porRenglon;
+        if (i >= llenos && cuad.libres && cuad.libres[i - llenos]) return { ...cuad.libres[i - llenos] };
+        const resto = i - cuad.primerRenglon;
         return { renglon: 1 + Math.floor(resto / porRenglon), columna: resto % porRenglon };
     }
 
@@ -204,6 +210,78 @@
         return xml;
     }
 
+    // Renglones de la baraja: la tabla de la lámina 2 trae 60 aerolíneas y la
+    // lista de fletamento de la lámina 9, 37. Las nuevas se agregan clonando el
+    // último renglón de cada una.
+    const RENGLONES_LAMINA_2 = 60;
+    const RENGLONES_LAMINA_9 = 37;
+    const COLOR_GRUPO = { regular: 'B4C6E7', mixta: 'C6E0B4', fletamento: 'FFE699' };
+
+    // Cada renglón lleva un identificador propio (a16:rowId).
+    let siguienteRowId = 4100000000;
+    const nuevoRowId = renglon => renglon.replace(/(<a16:rowId\b[^>]*\bval=")\d+"/, (_, a) => `${a}${siguienteRowId++}"`);
+
+    /** Lámina 2: un renglón por cada aerolínea después de la 60, con su marcador y el color de su grupo. */
+    function ajustarAerolineas(xml, filas) {
+        const extra = (filas || []).slice(RENGLONES_LAMINA_2);
+        if (!extra.length) return xml;
+        const m = xml.match(new RegExp(`<a:tr\\b[^>]*>(?:(?!<\\/a:tr>)[\\s\\S])*?\\{\\{H1_OPS_${RENGLONES_LAMINA_2}\\}\\}[\\s\\S]*?<\\/a:tr>`));
+        if (!m) throw new Error(`La plantilla no trae el renglón ${RENGLONES_LAMINA_2} de la tabla de aerolíneas`);
+        const base = m[0];
+        const nombreBase = (base.match(/<a:t>([^<{]*)<\/a:t>/) || [])[1];
+        const clones = extra.map((f, k) => {
+            const n = RENGLONES_LAMINA_2 + k + 1;
+            let r = base.replace(/H1_OPS_\d+/g, `H1_OPS_${n}`).replace(/H1_TON_\d+/g, `H1_TON_${n}`);
+            if (nombreBase !== undefined) r = r.replace(`<a:t>${nombreBase}</a:t>`, () => `<a:t>${escaparXml(f.nombre)}</a:t>`);
+            // El color del grupo va en la primera celda (la del nombre).
+            const color = COLOR_GRUPO[f.grupo];
+            if (color) r = r.replace(/(<a:tc>[\s\S]*?<a:solidFill><a:srgbClr val=")[0-9A-F]{6}("\/><\/a:solidFill><\/a:tcPr>)/, (_, a, b) => `${a}${color}${b}`);
+            return nuevoRowId(r);
+        });
+        return compactarTabla(xml.replace(base, () => base + clones.join('')),
+            `{{H1_OPS_${RENGLONES_LAMINA_2}}}`, (RENGLONES_LAMINA_2 + 2) / (RENGLONES_LAMINA_2 + 2 + extra.length));
+    }
+
+    /**
+     * Una tabla que creció se compacta para no salirse de la diapositiva: alto
+     * de renglón y tamaño de letra por `factor` (los renglones que tenía entre
+     * los que tiene ahora), en la tabla que contiene `marcador`.
+     */
+    function compactarTabla(xml, marcador, factor) {
+        if (!(factor < 1)) return xml;
+        const i = xml.indexOf(marcador);
+        if (i < 0) return xml;
+        const a = xml.lastIndexOf('<a:tbl>', i);
+        const b = xml.indexOf('</a:tbl>', i) + '</a:tbl>'.length;
+        if (a < 0 || b < a) return xml;
+        const tabla = xml.slice(a, b)
+            .replace(/(<a:tr\b[^>]*\bh=")(\d+)"/g, (_, p, h) => `${p}${Math.round(Number(h) * factor)}"`)
+            .replace(/\bsz="(\d+)"/g, (_, sz) => `sz="${Math.max(500, Math.floor(Number(sz) * factor / 25) * 25)}"`);
+        return xml.slice(0, a) + tabla + xml.slice(b);
+    }
+
+    /** Lámina 9: las razones sociales de fletamento después de la 37, numeradas. */
+    function ajustarListaFletamento(xml, razones) {
+        const extra = (razones || []).slice(RENGLONES_LAMINA_9);
+        if (!extra.length) return xml;
+        const renglones = [...xml.matchAll(/<a:tr\b[^>]*>[\s\S]*?<\/a:tr>/g)];
+        const ultimo = renglones.find(r => r[0].includes(`<a:t>${RENGLONES_LAMINA_9}</a:t>`));
+        if (!ultimo) throw new Error(`La plantilla no trae el renglón ${RENGLONES_LAMINA_9} de la lista de fletamento`);
+        const base = ultimo[0];
+        const textos = [...base.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(t => t[1]);
+        const nombreBase = textos[1];
+        const clones = extra.map((razon, k) => {
+            const n = RENGLONES_LAMINA_9 + k + 1;
+            let r = base.replace(`<a:t>${RENGLONES_LAMINA_9}</a:t>`, `<a:t>${n}</a:t>`);
+            if (nombreBase !== undefined) r = r.replace(`<a:t>${nombreBase}</a:t>`, () => `<a:t>${escaparXml(razon)}</a:t>`);
+            return nuevoRowId(r);
+        });
+        const total = RENGLONES_LAMINA_9 + extra.length;
+        const crecida = xml.replace(base, () => base + clones.join(''))
+            .replace(new RegExp(`rowSpan="${RENGLONES_LAMINA_9}"`, 'g'), `rowSpan="${total}"`);
+        return compactarTabla(crecida, 'rowSpan=', (RENGLONES_LAMINA_9 + 1) / (total + 1));
+    }
+
     /** Dibuja las tarjetas de una diapositiva y registra sus logotipos. */
     async function dibujarTarjetas(zip, n, tarjetas, cargar, medios) {
         const cuad = CUADRICULAS[n];
@@ -224,15 +302,28 @@
             const y = cuad.tops[renglon];
             if (y === undefined) throw new Error(`La diapositiva ${n} no tiene lugar para ${tarjetas.length} tarjetas`);
 
+            let medio = null;
             if (t.logo) {
                 if (!medios.has(t.logo)) {
-                    const bytes = await cargar(t.logo);
-                    const dim = dimensionesImagen(bytes);
-                    const archivo = `logo-${String(t.logo).split('/').pop()}`;
-                    zip.file(`ppt/media/${archivo}`, bytes);
-                    medios.set(t.logo, { archivo, dim });
+                    let bytes = null;
+                    // Una aerolínea nueva puede no tener todavía su logotipo.
+                    try { bytes = await cargar(t.logo); } catch (_) { bytes = null; }
+                    if (!bytes || !dimensionesImagen(bytes)) { medios.set(t.logo, null); }
+                    else {
+                        const dim = dimensionesImagen(bytes);
+                        const archivo = `logo-${String(t.logo).split('/').pop()}`;
+                        zip.file(`ppt/media/${archivo}`, bytes);
+                        medios.set(t.logo, { archivo, dim });
+                    }
                 }
-                const medio = medios.get(t.logo);
+                medio = medios.get(t.logo);
+            }
+            if (!medio) {
+                formas.push(forma({
+                    id: ++id, nombre: `Nombre ${t.nombre}`, x, y: y - cuad.logoAlto - 0.02, w: cuad.ancho, h: cuad.logoAlto,
+                    texto: [t.nombre], puntos: cuad.puntos + 1, alinear: 'ctr'
+                }));
+            } else {
                 if (!ridPorMedio.has(medio.archivo)) {
                     rid += 1;
                     ridPorMedio.set(medio.archivo, `rId${rid}`);
@@ -278,12 +369,19 @@
         for (const n of [1, 2, 7]) {
             const ruta = `ppt/slides/slide${n}.xml`;
             let xml = await zip.file(ruta).async('string');
-            if (n === 2) xml = ajustarAnios(xml, modelo.anios);
+            if (n === 2) xml = ajustarAerolineas(ajustarAnios(xml, modelo.anios), modelo.filas);
             // Lo corregido a mano en la vista previa, diapositiva por diapositiva.
             const extra = modelo.porLamina || {};
             xml = marcar(xml, (extra.marcas && extra.marcas[n]) || {});
             const valores = { ...modelo.texto, ...((extra.texto && extra.texto[n]) || {}) };
             zip.file(ruta, sustituir(xml, valores, `la diapositiva ${n}`));
+        }
+
+        // Lámina 9: las aerolíneas de fletamento nuevas al final de la lista.
+        if (modelo.razones && modelo.razones.fletamento) {
+            const ruta9 = 'ppt/slides/slide9.xml';
+            const xml9 = await zip.file(ruta9).async('string');
+            zip.file(ruta9, ajustarListaFletamento(xml9, modelo.razones.fletamento));
         }
 
         const medios = new Map();

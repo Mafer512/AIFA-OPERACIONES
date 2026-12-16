@@ -24024,6 +24024,14 @@ body.dark-mode .conci-rep-hoja {
    object-fit: contain;
 }
 
+/* Aerolínea nueva sin logotipo todavía: su nombre en el lugar del logo. */
+.cp-logo .cc-logo-nombre {
+   font-size: 1.6cqw;
+   font-weight: 700;
+   text-align: center;
+   line-height: 1.1;
+}
+
 /* Recuadro crema: la etiqueta a la izquierda y la cifra centrada en el 38 % derecho. */
 .cp-card {
    display: grid;

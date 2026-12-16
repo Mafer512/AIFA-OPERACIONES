@@ -188,6 +188,79 @@
 
     const porNombre = new Map(AEROLINEAS.map(a => [a.nombre, a]));
 
+    /* ── aerolíneas nuevas ──────────────────────────────────────────────── */
+
+    // Lugares de la lámina 5 (la última de fletamento): 19 de la baraja más el
+    // hueco de arriba a la derecha que dejó el avión.
+    const LUGARES_LAMINA_5 = 20;
+
+    let extrasCache = null;
+
+    // Marcadas como carga en el catálogo de la tabla pero que la presentación
+    // no lleva (16/12/2026: la única nueva es Personas y Paquetes por Aire).
+    // Sus manifiestos de carga siguen en los totales ("Otras aerolíneas").
+    const NO_VAN_EN_LA_PRESENTACION = new Set(['SUN COUNTRY AIRLINES', 'SUN COUNTRY', 'OMNI AIR INTERNATIONAL', 'OMNI AIR']);
+
+    /**
+     * Las aerolíneas que se dan de alta en el catálogo de la tabla
+     * (conciliacion_catalogo_aerolineas) sólo como carga y que la baraja no
+     * trae: entran como fletamento —las regulares necesitan contrato y las
+     * mixtas llevan pasajeros—, con renglón en la tabla de la lámina 2, tarjeta
+     * en la lámina 5, renglón en la lista de la lámina 9 y en el conteo de
+     * "OPERANDO ACTUALMENTE". Su logotipo va en logos/<nombre>.png; sin él, la
+     * tarjeta lleva el nombre.
+     */
+    function extras() {
+        const filas = Array.isArray(window._conciCatalogoAerolineasFilas) ? window._conciCatalogoAerolineasFilas : [];
+        const firma = filas.length + '|' + filas.map(f => `${f.id}:${f.name}:${f.iata}:${f.active}:${(f.types || []).join(',')}`).join(';');
+        if (extrasCache && extrasCache.firma === firma) return extrasCache.lista;
+        const fijos = new Map();
+        for (const a of AEROLINEAS) for (const clave of [a.nombre, ...a.alias]) fijos.set(normaliza(clave), a);
+        const lista = [];
+        for (const f of filas) {
+            if (!f || f.active === false) continue;
+            const tipos = (Array.isArray(f.types) ? f.types : []).map(t => String(t || '').trim().toLowerCase());
+            if (!tipos.some(t => t === 'carga' || t === 'cargo') || tipos.some(t => t.includes('pasajeros'))) continue;
+            const razon = String(f.name || '').trim();
+            if (!razon) continue;
+            const alias = (Array.isArray(f.aliases) ? f.aliases : []).map(a => String(a || '').trim()).filter(Boolean);
+            const iata = String(f.iata || '').trim().toUpperCase();
+            // Ya está en la baraja con otro nombre (por nombre, alias o IATA).
+            if ([razon, ...alias].some(c => fijos.has(normaliza(c)))) continue;
+            if ([razon, ...alias].some(c => NO_VAN_EN_LA_PRESENTACION.has(normaliza(c)))) continue;
+            if (iata && AEROLINEAS.some(a => [a.nombre, ...a.alias].some(c => iataDe(c) === iata))) continue;
+            const nombre = normaliza(razon);
+            if (lista.some(a => a.nombre === nombre)) continue;
+            lista.push({ nombre, grupo: 'fletamento', alias: [...alias, ...(iata ? [iata] : [])], razon, nueva: true });
+        }
+        indice = null;
+        extrasCache = { firma, lista };
+        return lista;
+    }
+
+    /** Las de la baraja y, al final, las nuevas. */
+    const lista = () => [...AEROLINEAS, ...extras()];
+
+    /**
+     * Las tarjetas de cada lámina con las nuevas al final de la 5. Las que ya
+     * no caben quedan en `sinLugar` (no tienen tarjeta; sí renglón y conteo).
+     */
+    function tarjetas() {
+        const nuevas = extras().map(a => a.nombre);
+        const libres = Math.max(0, LUGARES_LAMINA_5 - TARJETAS[5].nombres.length);
+        return {
+            3: TARJETAS[3], 4: TARJETAS[4], 6: TARJETAS[6],
+            5: { ...TARJETAS[5], nombres: [...TARJETAS[5].nombres, ...nuevas.slice(0, libres)] },
+            sinLugar: nuevas.slice(libres)
+        };
+    }
+
+    /** Las razones sociales de las láminas 8 y 9, con las nuevas al final de fletamento. */
+    const razones = () => ({
+        regular: RAZONES.regular,
+        fletamento: [...RAZONES.fletamento, ...extras().map(a => a.razon)]
+    });
+
     function iataDe(nombre) {
         try {
             const meta = typeof window._conciResolveAirlineMeta === 'function'
@@ -205,7 +278,7 @@
     function construirIndice() {
         const nombres = new Map();
         const iatas = new Map();
-        for (const a of AEROLINEAS) {
+        for (const a of lista()) {
             for (const clave of [a.nombre, ...a.alias]) {
                 nombres.set(normaliza(clave), a);
                 const iata = iataDe(clave);
@@ -217,6 +290,7 @@
 
     /** La entrada del catálogo que corresponde a un nombre capturado, o null. */
     function entradaDe(nombre, iata) {
+        extras();   // si cambió el catálogo de la tabla, rehace el índice
         if (!indice) indice = construirIndice();
         const directa = indice.nombres.get(normaliza(nombre));
         if (directa) return directa;
@@ -230,7 +304,7 @@
      */
     // Con `anio`, las mixtas llevan las operaciones fijas del libro (OPS_MIXTAS).
     function cifras(porAerolinea, anio) {
-        const catalogo = new Map(AEROLINEAS.map(a => [a.nombre, { ops: 0, kg: 0, hay: false }]));
+        const catalogo = new Map(lista().map(a => [a.nombre, { ops: 0, kg: 0, hay: false }]));
         const sinCatalogo = [];
         for (const [nombre, v] of porAerolinea || []) {
             const e = entradaDe(nombre, v && v.iata);
@@ -250,12 +324,14 @@
 
     // "OPERANDO ACTUALMENTE" de la lámina 2: las aerolíneas de la tabla por
     // modalidad, como el libro (30/11: 18 / 37 / 5 con FLY 7 AIR).
-    const cuenta = grupo => AEROLINEAS.filter(a => a.grupo === grupo).length;
+    // Con las nuevas: una aerolínea dada de alta como carga suma a FLETAMENTO.
+    const cuenta = grupo => lista().filter(a => a.grupo === grupo).length;
     const conteos = () => ({ regular: cuenta('regular'), fletamento: cuenta('fletamento'), mixta: cuenta('mixta') });
 
     window.ConciCargaCatalogo = {
-        AEROLINEAS, TARJETAS, RAZONES, WET_LEASE, BASE_HISTORICA,
+        AEROLINEAS, TARJETAS, RAZONES, WET_LEASE, BASE_HISTORICA, LUGARES_LAMINA_5,
         porNombre, normaliza, slug, logoDe, trunc2, round2, OPS_MIXTAS, opsMixta, entradaDe, cifras, conteos,
-        _reiniciar: () => { indice = null; }
+        extras, lista, tarjetas, razones,
+        _reiniciar: () => { indice = null; extrasCache = null; }
     };
 })();

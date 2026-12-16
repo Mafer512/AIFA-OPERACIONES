@@ -285,3 +285,111 @@ describe('el .pptx', () => {
     expect(dim.alto).toBeGreaterThan(0);
   });
 });
+
+describe('una aerolínea de carga nueva en el catálogo de la tabla', () => {
+  // Como se dio de alta: Personas y Paquetes por Aire, PPQ, internacional y carga.
+  const PPA = { id: 900, name: 'Personas y Paquetes por Aire', iata: 'PPQ', aliases: [], types: ['internacional', 'carga'], active: true };
+  const conCatalogo = filas => {
+    const w = cargar();
+    w._conciCatalogoAerolineasFilas = filas;
+    return w;
+  };
+
+  test('entra como fletamento: renglón, conteo, tarjeta en el hueco de la lámina 5 y lista de la lámina 9', () => {
+    const { ConciCargaCatalogo: C } = conCatalogo([PPA,
+      // Las que ya están en la baraja, las de pasajeros y las inactivas no.
+      { id: 1, name: 'Air Atlanta Europe', iata: 'CT', types: ['internacional', 'carga'], active: true },
+      { id: 2, name: 'Arajet', iata: 'DM', types: ['internacional', 'pasajeros'], active: true },
+      { id: 3, name: 'Carguera Vieja', iata: 'ZZ', types: ['carga'], active: false }]);
+    expect(C.extras().map(a => a.nombre)).toEqual(['PERSONAS Y PAQUETES POR AIRE']);
+    expect(C.lista()).toHaveLength(61);
+    expect(C.conteos()).toEqual({ regular: 18, fletamento: 38, mixta: 5 });
+    const t = C.tarjetas();
+    expect(t[5].nombres).toHaveLength(20);
+    expect(t[5].nombres[19]).toBe('PERSONAS Y PAQUETES POR AIRE');
+    expect(t.sinLugar).toEqual([]);
+    expect(C.razones().fletamento[37]).toBe('Personas y Paquetes por Aire');
+    expect(C.entradaDe('Personas y Paquetes por Aire').nombre).toBe('PERSONAS Y PAQUETES POR AIRE');
+    expect(fs.existsSync(path.join(raiz, C.logoDe('PERSONAS Y PAQUETES POR AIRE')))).toBe(true);
+  });
+
+  test('su tarjeta va arriba a la derecha de la lámina 5', () => {
+    const w = conCatalogo([PPA]);
+    const P = w.ConciPresentacionCarga;
+    expect(P.posicion(P.CUADRICULAS[5], 19)).toEqual({ renglon: 0, columna: 3 });
+    expect(P.posicion(P.CUADRICULAS[5], 18)).toEqual({ renglon: 4, columna: 3 });
+  });
+
+  test('Sun Country y Omni Air, aunque estén como carga, no entran: la nueva es Personas y Paquetes por Aire', () => {
+    const { ConciCargaCatalogo: C } = conCatalogo([
+      { id: 10, name: 'Sun Country Airlines', iata: 'SY', types: ['internacional', 'carga'], active: true },
+      { id: 11, name: 'Omni Air International', iata: 'OY', types: ['internacional', 'carga'], active: true },
+      PPA]);
+    expect(C.extras().map(a => a.razon)).toEqual(['Personas y Paquetes por Aire']);
+    expect(C.tarjetas()[5].nombres[19]).toBe('PERSONAS Y PAQUETES POR AIRE');
+  });
+
+  test('una segunda nueva ya no tiene tarjeta, pero sí renglón y conteo', () => {
+    const { ConciCargaCatalogo: C } = conCatalogo([PPA, { id: 901, name: 'Otra Carga', iata: 'OC', types: ['carga'], active: true }]);
+    expect(C.tarjetas().sinLugar).toEqual(['OTRA CARGA']);
+    expect(C.conteos().fletamento).toBe(39);
+  });
+
+  test('el .pptx la lleva en la lámina 2, la 5 y la 9', async () => {
+    const w = conCatalogo([PPA]);
+    const api = w.conciReportesCarga;
+    const datos = api.agregar({
+      filas: [manifiesto({ fecha: '2026-12-15', int: 5000, aerolinea: 'Personas y Paquetes por Aire' })],
+      columnas: COLUMNAS
+    }, '2026-12-15');
+    const modelo = api.modeloPresentacion(datos);
+    expect(modelo.filas[60]).toMatchObject({ nombre: 'PERSONAS Y PAQUETES POR AIRE', grupo: 'fletamento', ops: '1', ton: '5.00' });
+    const zip = await JSZip.loadAsync(await w.ConciPresentacionCarga.construir({ JSZip, cargar: leerDelRepo }, modelo));
+    const leer = p => zip.file(p).async('string');
+
+    const s2 = await leer('ppt/slides/slide2.xml');
+    expect(s2).not.toMatch(/\{\{/);
+    expect(s2).toContain('<a:t>PERSONAS Y PAQUETES POR AIRE</a:t>');
+    expect(s2).toContain('<a:t>AMERISTAR AIR CARGO</a:t>');
+    const renglonPpa = s2.slice(s2.lastIndexOf('<a:tr', s2.indexOf('PERSONAS Y PAQUETES')), s2.indexOf('</a:tr>', s2.indexOf('PERSONAS Y PAQUETES')));
+    expect(renglonPpa).toContain('FFE699');
+    expect(renglonPpa).toContain('<a:t>5.00</a:t>');
+    expect(s2).toMatch(/>38<\/a:t>/);   // FLETAMENTO en "OPERANDO ACTUALMENTE"
+
+    const s5 = await leer('ppt/slides/slide5.xml');
+    expect((s5.match(/name="Tarjeta /g) || [])).toHaveLength(20);
+    expect(s5).toContain('name="Logo PERSONAS Y PAQUETES POR AIRE"');
+
+    const s9 = await leer('ppt/slides/slide9.xml');
+    expect(s9).toContain('<a:t>Personas y Paquetes por Aire</a:t>');
+    expect(s9).toContain('<a:t>38</a:t>');
+    expect(s9).toContain('rowSpan="38"');
+    expect(s9).not.toContain('rowSpan="37"');
+    // Con un renglón más la lista no se sale: letra y renglones un poco más chicos.
+    const tbl9 = s9.slice(s9.indexOf('<a:tbl>'), s9.indexOf('</a:tbl>'));
+    // 9.5 → 9.25 en los nombres; 10 → 9.5 en las celdas combinadas.
+    expect(tbl9).toContain('sz="925"');
+    expect(tbl9).not.toContain('sz="1000"');
+    expect(tbl9.match(/sz="925"/g).length).toBeGreaterThan(70);
+    const alto9 = [...tbl9.matchAll(/<a:tr h="(\d+)"/g)].reduce((a, m) => a + Number(m[1]), 0);
+    expect(alto9 / 914400).toBeLessThanOrEqual(6.53);
+    const tbl2 = s2.slice(s2.lastIndexOf('<a:tbl>', s2.indexOf('PERSONAS Y PAQUETES')), s2.indexOf('</a:tbl>', s2.indexOf('PERSONAS Y PAQUETES')));
+    const alto2 = [...tbl2.matchAll(/<a:tr h="(\d+)"/g)].reduce((a, m) => a + Number(m[1]), 0);
+    expect(alto2 / 914400).toBeLessThanOrEqual(7.20);
+    expect(tbl2).not.toContain('sz="700"');
+    // El renglón nuevo lleva su propio identificador (la plantilla ya repetía el de FLY 7 AIR).
+    const i9 = s9.indexOf('Personas y Paquetes por Aire');
+    const idNuevo = s9.slice(i9, s9.indexOf('</a:tr>', i9)).match(/a16:rowId [^>]*val="(\d+)"/)[1];
+    expect(s9.split(`val="${idNuevo}"`)).toHaveLength(2);
+  });
+
+  test('sin logotipo, la tarjeta del .pptx lleva el nombre', async () => {
+    const w = conCatalogo([{ id: 902, name: 'Sin Logo Cargo', iata: 'SL', types: ['carga'], active: true }]);
+    const api = w.conciReportesCarga;
+    const datos = api.agregar({ filas: [manifiesto({ fecha: '2026-12-15', int: 1000 })], columnas: COLUMNAS }, '2026-12-15');
+    const zip = await JSZip.loadAsync(await w.ConciPresentacionCarga.construir({ JSZip, cargar: leerDelRepo }, api.modeloPresentacion(datos)));
+    const s5 = await zip.file('ppt/slides/slide5.xml').async('string');
+    expect(s5).toContain('name="Nombre SIN LOGO CARGO"');
+    expect(s5).not.toContain('name="Logo SIN LOGO CARGO"');
+  });
+});

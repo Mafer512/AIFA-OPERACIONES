@@ -967,12 +967,15 @@
         } catch (_) { return []; }
     }
 
+    // Una aerolínea nueva sin logotipo todavía: en su lugar, el nombre.
+    const LOGO_SIN_ARCHIVO = "this.onerror=null;this.replaceWith(Object.assign(document.createElement('span'),{textContent:this.alt,className:'cc-logo-nombre'}))";
+
     function tarjetaHtml({ nombre, logos, ops, ton }) {
         const [primero, ...resto] = logos || [];
         const logo = primero
             ? `<img src="${escapar(primero)}" alt="${escapar(nombre)}" loading="lazy"${resto.length
                 ? ` data-cands="${escapar(logos.join('|'))}" data-cand-idx="0" onerror="window.handleLogoError && window.handleLogoError(this)"`
-                : ''}>`
+                : ` onerror="${LOGO_SIN_ARCHIVO}"`}>`
             : `<span>${escapar(nombre)}</span>`;
         return `<div class="cc-tarjeta" title="${escapar(nombre)}">
                 <div class="cc-logo">${logo}</div>
@@ -1175,17 +1178,24 @@
             const v = catalogo.get(nombre);
             return v && v.hay ? { ops: entero(v.ops), ton: dosDec(ton(v.kg)) } : { ops: entero(0), ton: dosDec(0) };   // sin operaciones: 0, no en blanco
         };
-        const filas = C.AEROLINEAS.map((a, i) => {
+        // Las de la baraja y, al final, las dadas de alta como carga en el
+        // catálogo de la tabla (ConciCargaCatalogo.extras).
+        const filas = C.lista().map((a, i) => {
             const c = cifrasDe(a.nombre);
             texto[`H1_OPS_${i + 1}`] = c.ops;
             texto[`H1_TON_${i + 1}`] = c.ton;
-            return { nombre: a.nombre, grupo: a.grupo, ...c };
+            return { nombre: a.nombre, grupo: a.grupo, nueva: !!a.nueva, ...c };
         });
+        const porLamina = C.tarjetas();
         const tarjetas = {};
         for (const n of [3, 4, 5, 6]) {
-            tarjetas[n] = C.TARJETAS[n].nombres.map(nombre => ({ nombre, logo: C.logoDe(nombre), ...cifrasDe(nombre) }));
+            tarjetas[n] = porLamina[n].nombres.map(nombre => ({ nombre, logo: C.logoDe(nombre), ...cifrasDe(nombre) }));
         }
-        return { texto, anios: anios.length, filas, tarjetas, sinCatalogo, resumen: { anios, dia, acumulado, total } };
+        return {
+            texto, anios: anios.length, filas, tarjetas, sinCatalogo,
+            razones: C.razones(), sinLugar: porLamina.sinLugar,
+            resumen: { anios, dia, acumulado, total }
+        };
     }
 
     /* Vista en pantalla: cada diapositiva es un lienzo de 10 × 7.5 pulgadas y
@@ -1225,7 +1235,7 @@
                 const x = cuad.columnas[columna];
                 const y = cuad.tops[renglon];
                 return `<div class="cp-logo" style="${caja(x, y - cuad.logoAlto - 0.02, cuad.ancho, cuad.logoAlto)}">`
-                    + `<img src="${escapar(c.logo)}" alt="${escapar(c.nombre)}" loading="lazy"></div>`
+                    + `<img src="${escapar(c.logo)}" alt="${escapar(c.nombre)}" loading="lazy" onerror="${LOGO_SIN_ARCHIVO}"></div>`
                     + `<div class="cp-card" data-tj="${n}:${i}" style="${caja(x, y, cuad.ancho, cuad.alto)};${pt(cuad.puntos)}">`
                     + `<span>No. de operaciones</span><b data-tj-campo="ops">${escapar(c.ops)}</b>`
                     + `<span>Total de carga en Tn.</span><b data-tj-campo="ton">${escapar(c.ton)}</b></div>`;
@@ -1277,7 +1287,7 @@
                     ${C.WET_LEASE.map(([a, b]) => `<tr><td>${escapar(a)}</td><td>${escapar(b)}</td></tr>`).join('')}
                 </table></div>`
                 + img('avion-frente.jpg', -0.03, 5.50, 5.43, 1.84)
-                + `<div class="cp-abs" style="${caja(5.40, 0.29, 4.33, 7.00)}"><table class="cp-tabla cp-t3" style="${pt(7)}"><colgroup><col style="width:39.8%"><col style="width:24.8%"><col style="width:35.4%"></colgroup>
+                + `<div class="cp-abs" style="${caja(5.40, 0.29, 4.33, 7.00)}"><table class="cp-tabla cp-t3" style="${pt(7 * Math.min(1, 62 / (m.filas.length + 2)))}"><colgroup><col style="width:39.8%"><col style="width:24.8%"><col style="width:35.4%"></colgroup>
                     <tr><th>AEROLÍNEA</th><th>OPERACIONES</th><th>CARGA EN TONELADAS</th></tr>
                     ${m.filas.map((f, i) => `<tr><td style="background:${COLOR_GRUPO[f.grupo]}">${escapar(f.nombre)}</td>
                         <td data-ph="H1_OPS_${i + 1}">${escapar(f.ops)}</td><td data-ph="H1_TON_${i + 1}">${escapar(f.ton)}</td></tr>`).join('')}
@@ -1301,7 +1311,7 @@
 
             lamina(8, img('fondo.svg', 0, 0.02, 10, 7.5) + img('logo-defensa.svg', 7.18, 0.33, 2.29, 0.57)
                 + txt(0.52, 0.28, 5.24, 1.04, '<b>Aerolíneas de carga que operan en el AIFA</b>', pt(28))
-                + `<div class="cp-abs" style="${caja(0.57, 1.59, 8.87, 4.46)}">${tablaCatalogo(C.RAZONES.regular,
+                + `<div class="cp-abs" style="${caja(0.57, 1.59, 8.87, 4.46)}">${tablaCatalogo(m.razones.regular,
                     '<b>Regular</b> con contrato de Servicios Aeroportuarios', 12)}</div>`
                 + txt(0.52, 6.10, 8.87, 0.57, 'Las aerolíneas <b>Volaris, Conviasa, Mexicana, Viva Aerobús y Aeroméxico</b> '
                     + 'realizan operaciones mixtas <b>(pasajeros y carga)</b>.', `${pt(14)};color:#000;text-align:justify`)),
@@ -1310,8 +1320,8 @@
             // la baraja del 29/11.
             lamina(9, img('fondo.svg', 0, 0.02, 10, 7.5) + img('logo-defensa.svg', 7.18, 0.11, 2.29, 0.57)
                 + txt(0.20, 0.18, 6.89, 0.50, '<b>Aerolíneas de carga que operan en el AIFA</b>', pt(24))
-                + `<div class="cp-abs" style="${caja(0.11, 0.68, 9.61, 6.52)}">${tablaCatalogo(C.RAZONES.fletamento,
-                    '<b>Fletamento de Carga,</b><br>(no necesitan contrato)', 9.5)}</div>`),
+                + `<div class="cp-abs" style="${caja(0.11, 0.68, 9.61, 6.52)}">${tablaCatalogo(m.razones.fletamento,
+                    '<b>Fletamento de Carga,</b><br>(no necesitan contrato)', 9.5 * Math.min(1, 38 / (m.razones.fletamento.length + 1)))}</div>`),
 
             lamina(10, img('recuadro-fecha.svg', 0, 2.69, 6.13, 1.49) + img('fondo.svg', 0, 0.02, 10, 7.5)
                 + txt(0.80, 2.99, 4.91, 0.67, 'GRACIAS', pt(34))
@@ -1324,7 +1334,12 @@
                 presentación: ${m.sinCatalogo.map(s => `${escapar(s.nombre)} (${entero(s.ops)} op.)`).join(', ')}.
                 Cuentan en los totales, pero no tienen renglón ni tarjeta propios.</p>`
             : '';
-        return `${aviso}<div class="cp-baraja" id="conci-rep-hoja">${slides.join('')}</div>`;
+        const avisoLugar = m.sinLugar && m.sinLugar.length
+            ? `<p class="conci-rep-aviso">La lámina 5 ya no tiene lugar para la tarjeta de
+                ${m.sinLugar.map(escapar).join(', ')}: sí lleva su renglón en la lámina 2, su conteo y su renglón en
+                la lámina 9. Hace falta otra lámina de fletamento.</p>`
+            : '';
+        return `${aviso}${avisoLugar}<div class="cp-baraja" id="conci-rep-hoja">${slides.join('')}</div>`;
     }
 
     /**
