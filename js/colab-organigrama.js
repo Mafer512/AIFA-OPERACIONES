@@ -163,8 +163,10 @@
         return Boolean(JEFE[nivel] && JEFE[nivel].test(p));
     }
 
+    // Un solo comparador para todos: armar uno por cada comparación (localeCompare) es lo lento.
+    const ALFABETO = new Intl.Collator('es');
     function porRango(a, b) {
-        return (puntajeNivel(b.nivel) - puntajeNivel(a.nivel)) || a.nombre.localeCompare(b.nombre, 'es');
+        return (puntajeNivel(b.nivel) - puntajeNivel(a.nivel)) || ALFABETO.compare(a.nombre, b.nombre);
     }
 
     /**
@@ -689,6 +691,140 @@
         if (f && typeof f.recordarFoto === 'function') f.recordarFoto(num, ext);
     }
 
+    /* ---------- Miniaturas ----------
+       Muchas fotos son de 4,000 × 4,000 puntos (más de 1 MB, y unos 60 MB ya abiertas) y aquí
+       se ven en un círculo de 30 a 84. Con los equipos desplegados eran cientos a la vez y el
+       mapa se trababa. Ahora de cada una se hace una miniatura fuera del hilo que dibuja, sólo
+       cuando su círculo está a la vista y de tres en tres. Se quedan en memoria, no en el
+       equipo: son fotos de personas. Donde el navegador no sepa hacerlo, la foto va directa. */
+    const LADO_MINI = 176;
+    const A_LA_VEZ = 3;
+    let _minis = new Map();          // dirección de la foto → { promesa, url, blob, falta }
+    let _minisDesde = 0;
+    const _filaMinis = [];
+    let _haciendo = 0;
+
+    function hayMiniaturas() {
+        return Boolean(root && typeof root.createImageBitmap === 'function' && typeof root.fetch === 'function' && typeof root.MutationObserver === 'function');
+    }
+    function imgMini(src, url, ini) {
+        return '<img src="' + esc(url) + '" alt="" decoding="async" draggable="false" data-grande="' + esc(src) + '" data-ini="' + ini + '">';
+    }
+    /** Recorta al centro y deja la foto en un cuadrito ligero. */
+    async function hacerMiniatura(src) {
+        const r = await root.fetch(src);
+        if (!r.ok) return { falta: r.status === 400 || r.status === 404 };
+        // Se abre ya reducida (el navegador lo hace fuera del hilo que dibuja el mapa).
+        const bmp = await root.createImageBitmap(await r.blob(), { resizeWidth: Math.round(LADO_MINI * 1.4), resizeQuality: 'medium' });
+        const lado = Math.min(bmp.width, bmp.height);
+        const c = root.document.createElement('canvas');
+        c.width = c.height = LADO_MINI;
+        c.getContext('2d').drawImage(bmp, (bmp.width - lado) / 2, (bmp.height - lado) / 2, lado, lado, 0, 0, LADO_MINI, LADO_MINI);
+        bmp.close();
+        const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.86));
+        c.width = c.height = 0;
+        return blob ? { blob, url: root.URL.createObjectURL(blob) } : {};
+    }
+    /** La miniatura de esa foto: hecha, en camino o a la fila. `sirve` avisa si ya no hace falta. */
+    function miniatura(src, sirve) {
+        const ya = _minis.get(src);
+        if (ya) { ya.sirve = ya.sirve && sirve ? algunaDe(ya.sirve, sirve) : null; return ya.promesa; }
+        const x = { sirve: sirve || null };
+        x.promesa = new Promise(ok => { x.ok = ok; });
+        _minis.set(src, x);
+        _filaMinis.push([src, x]);
+        avanzarMinis();
+        return x.promesa;
+    }
+    function algunaDe(a, b) { return () => a() || b(); }
+    function avanzarMinis() {
+        while (_haciendo < A_LA_VEZ && _filaMinis.length) {
+            const [src, x] = _filaMinis.pop();                       // primero lo último que se puso a la vista
+            if (x.sirve && !x.sirve()) { if (_minis.get(src) === x) _minis.delete(src); x.ok({ saltada: true }); continue; }
+            _haciendo++;
+            hacerMiniatura(src).catch(() => ({})).then(m => {
+                _haciendo--;
+                Object.assign(x, m);
+                if (!m.url && !m.falta && _minis.get(src) === x) _minis.delete(src);      // falló la red: se podrá volver a intentar
+                x.ok(m);
+                avanzarMinis();
+            });
+        }
+    }
+    /** Cada tanto se olvidan, por si alguien cambió su foto. */
+    function renovarMinis() {
+        if (Date.now() - _minisDesde < 10 * 60 * 1000) return;
+        const viejas = _minis;
+        _minis = new Map();
+        _minisDesde = Date.now();
+        setTimeout(() => viejas.forEach(x => { if (x.url) root.URL.revokeObjectURL(x.url); }), 60000);
+    }
+
+    const _esperan = new Set();      // círculos con iniciales que aún no tienen su foto
+    let _fotosT = null;
+    /** Su círculo está en la pantalla y a un tamaño en que se reconoce a alguien. */
+    function seDistingue(span, cajas) {
+        const M = 80;
+        const dentro = r => r.right > -M && r.bottom > -M && r.left < root.innerWidth + M && r.top < root.innerHeight + M;
+        if (!span.isConnected) return false;
+        // Primero su equipo: si está fuera de la pantalla, ni se mide a cada quien.
+        const eq = cajas && span.closest('.og-eq');
+        if (eq) {
+            if (!cajas.has(eq)) cajas.set(eq, dentro(eq.getBoundingClientRect()));
+            if (!cajas.get(eq)) return false;
+        }
+        const r = span.parentElement.getBoundingClientRect();
+        return r.width >= 13 && dentro(r);
+    }
+    /** Trae las fotos de lo que se está viendo. Se espera a que el mapa se quede quieto. */
+    function programarFotos() {
+        if (!_esperan.size) return;
+        clearTimeout(_fotosT);
+        _fotosT = setTimeout(() => {
+            const cajas = new Map();
+            const toca = [];
+            _esperan.forEach(s => {
+                if (!s.isConnected) _esperan.delete(s);
+                else if (seDistingue(s, cajas)) toca.push(s);
+            });
+            toca.reverse().forEach(s => { _esperan.delete(s); traerFoto(s); });      // la fila atiende primero lo último
+        }, 120);
+    }
+    /** Apunta los círculos con iniciales conforme se van dibujando, en el mapa y en el panel. */
+    function vigilarFotos(el) {
+        if (!hayMiniaturas()) return;
+        const apuntar = x => { if (x.dataset.foto) _esperan.add(x); else x.querySelectorAll('[data-foto]').forEach(s => _esperan.add(s)); };
+        new root.MutationObserver(ms => {
+            ms.forEach(m => m.addedNodes.forEach(x => { if (x.nodeType === 1) apuntar(x); }));
+            programarFotos();
+        }).observe(el, { childList: true, subtree: true });
+        el.addEventListener('scroll', programarFotos, { passive: true, capture: true });
+        el.addEventListener('shown.bs.modal', programarFotos);
+        apuntar(el);
+        programarFotos();
+    }
+    async function traerFoto(span) {
+        let src = span.dataset.foto;
+        const num = span.dataset.num;
+        let ext = span.dataset.ext;
+        for (;;) {
+            const m = await miniatura(src, () => seDistingue(span));
+            if (m.url) {
+                if (num && ext && ext !== 'jpg') recordarFoto(num, ext);
+                if (span.isConnected) span.outerHTML = imgMini(src, m.url, esc(span.dataset.ini)).replace('<img ', '<img class="og-llega" ');
+                return;
+            }
+            // Cuando le tocaba ya no se veía: se vuelve a vigilar por si regresa.
+            if (m.saltada && span.isConnected) { _esperan.add(span); programarFotos(); }
+            if (!m.falta) return;                                   // sin red: se queda con sus iniciales
+            // Unos cuantos sólo tienen su foto en png o jpeg: se prueba y se recuerda.
+            const otra = { jpg: 'png', png: 'jpeg' }[ext];
+            if (!num || !otra) { if (num) recordarFoto(num, ''); return; }
+            ext = otra;
+            src = src.replace(/\.(?:jpg|png)(\?.*)?$/, '.' + otra);
+        }
+    }
+
     function iniciales(nombre) {
         return String(nombre || '').trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('') || '?';
     }
@@ -709,10 +845,22 @@
         const src = p.foto || (o.fotoBase && p.num ? o.fotoBase + encodeURIComponent(p.num) + '.' + ext : '');
         if (!src) return '<span class="og-ini">' + ini + '</span>';
         const pista = !p.foto && o.fotoBase && p.num ? ' data-num="' + esc(p.num) + '" data-ext="' + esc(ext) + '"' : '';
+        // En pantalla, la miniatura: si ya está hecha, sale de una vez; si no, sus iniciales mientras llega.
+        if (!o.exportar && hayMiniaturas() && /^https?:/i.test(src)) {
+            const lista = _minis.get(src);
+            return lista && lista.url ? imgMini(src, lista.url, ini)
+                : '<span class="og-ini" data-foto="' + esc(src) + '" data-ini="' + ini + '"' + pista + '>' + ini + '</span>';
+        }
         return '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false"' + (chico ? ' width="34" height="34"' : '') + ' data-ini="' + ini + '"' + pista + '>';
     }
 
     /* ---------- El equipo de cada tarjeta: compacto (sólo el número) o desplegado ---------- */
+
+    /** Si hay a quién enseñar, sin armar la lista (se pregunta por cada tarjeta). */
+    function hayEquipo(n, o) {
+        const p = n.titular && n.titular.persona;
+        return n.personas.some(x => x !== p) || (o.modo === 'cargos' && n.vacantes.length > 0);
+    }
 
     /** A quién se enseña al desplegar: la gente del área sin su titular (ya está en la tarjeta).
         En «Solo cargos», los puestos con cuántas plazas hay de cada uno, sin nombres. */
@@ -733,7 +881,7 @@
     }
 
     function estaAbierto(n, o) {
-        return Boolean((o.todosAbiertos || (o.abiertos && o.abiertos.has(n.clave))) && equipoDe(n, o).length);
+        return Boolean((o.todosAbiertos || (o.abiertos && o.abiertos.has(n.clave))) && hayEquipo(n, o));
     }
 
     /** Cuántas columnas: pocos, en una; muchos, a lo ancho, para que no quede una tira larguísima. */
@@ -782,7 +930,7 @@
     /** El número de la tarjeta. Si hay a quién enseñar, es el botón que despliega y compacta. */
     function numeroTarjeta(n, o, cuenta, cuentaTxt) {
         if (!cuenta) return '';
-        if (o.exportar || !equipoDe(n, o).length) return '<span class="og-cnt" title="' + esc(cuentaTxt) + '">' + cuenta + '</span>';
+        if (o.exportar || !hayEquipo(n, o)) return '<span class="og-cnt" title="' + esc(cuentaTxt) + '">' + cuenta + '</span>';
         const abierto = estaAbierto(n, o);
         return '<button type="button" class="og-cnt og-cnt-b" data-equipo="' + esc(n.clave) + '" aria-expanded="' + abierto + '"'
             + ' title="' + esc(cuentaTxt + '. Toca para desplegar o compactar a su equipo') + '" aria-label="' + esc(cuentaTxt + '. Desplegar o compactar el equipo de ' + n.nombre) + '">'
@@ -1111,14 +1259,17 @@ ul.og-suelta>li{padding-top:0}
 .og-t{position:relative;width:162px;min-height:54px;padding-left:28px;cursor:pointer;z-index:1;outline:0;user-select:none}
 .og-t[draggable=true]{cursor:grab}
 .og-foto{position:absolute;left:0;top:50%;transform:translateY(-50%);width:54px;height:54px;border-radius:50%;background:#fff;
-  border:2px solid var(--og-linea);overflow:hidden;display:flex;align-items:center;justify-content:center;z-index:2;
+  border:2px solid var(--og-linea);display:flex;align-items:center;justify-content:center;z-index:2;
   box-shadow:0 2px 6px rgba(0,0,0,.18);color:#9aa3b2;font-size:1.3rem}
-.og-foto img{width:100%;height:100%;object-fit:cover}
+/* Redonda la foto misma, sin recortar su círculo: cientos de recortes hacen lento el mapa. */
+.og-foto img,.og-per-foto img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 .og-ini{font-weight:800;font-size:1rem;color:var(--og-linea)}
+.og-llega{animation:og-llega .25s ease-out}
+@keyframes og-llega{from{opacity:0}}
 .og-vacia .og-foto{background:#eef0f4;color:#6b7280}
-.og-caja{background:#fff;border:1px solid var(--og-linea);border-radius:7px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.og-caja{background:#fff;border:1px solid var(--og-linea);border-radius:7px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .og-cargo{background:linear-gradient(180deg,var(--og-c-coordinacion,#cf6a1d),var(--og-c-coordinacion-2,#a24a0e));color:var(--og-c-coordinacion-t,#fff);font-weight:800;font-size:10.5px;line-height:1.2;
-  padding:4px 13px 4px 30px;text-align:center;overflow-wrap:break-word;hyphens:manual}
+  padding:4px 13px 4px 30px;border-radius:6px 6px 0 0;text-align:center;overflow-wrap:break-word;hyphens:manual}
 /* Nombres largos: letra un poco más chica, pero siempre completos. */
 .og-cargo.og-largo{font-size:9.5px;line-height:1.15}
 .og-nombre{font-size:10.5px;line-height:1.25;font-weight:600;padding:4px 6px 5px 30px;text-align:center;color:#111827;min-height:18px}
@@ -1139,7 +1290,7 @@ button.og-cnt[aria-expanded=true] i{transform:rotate(180deg)}
 .og-eq::before{content:'';position:absolute;left:50%;top:-14px;height:26px;border-left:2px solid var(--og-linea)}
 .og-col>.og-eq{margin-top:-16px}
 .og-eq.og-eq-anim{overflow:hidden}
-.og-eq-caja{flex:none;background:#fbf6ee;border:1px solid var(--og-linea);border-radius:10px;padding:0 5px 5px;box-shadow:0 6px 16px -8px rgba(122,31,61,.35)}
+.og-eq-caja{flex:none;background:#fbf6ee;border:1px solid var(--og-linea);border-radius:10px;padding:0 5px 5px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
 .og-eq-tit{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;border:0;background:none;color:var(--og-linea);font-family:inherit;font-size:9.5px;font-weight:700;line-height:1.2;padding:5px 4px;white-space:nowrap}
 .og-eq-tit b{font-weight:800}
 .og-eq-tit i{font-size:7px;margin-left:3px}
@@ -1148,8 +1299,7 @@ button.og-eq-tit:hover{text-decoration:underline}
 .og-per{display:flex;align-items:center;gap:6px;min-width:0;background:#fff;border:1px solid #eadfd2;border-radius:8px;padding:4px 5px;text-align:left;cursor:pointer;outline:0;transition:border-color .15s,box-shadow .15s,transform .15s}
 .og-per:hover{border-color:var(--og-linea);box-shadow:0 4px 10px -4px rgba(122,31,61,.4);transform:translateY(-1px)}
 .og-per.on{border-color:#b7791f;box-shadow:0 0 0 2px #f0cf8a}
-.og-per-foto{flex:none;width:30px;height:30px;border-radius:50%;overflow:hidden;border:1.5px solid var(--og-linea);background:#fff;color:#9aa3b2;display:flex;align-items:center;justify-content:center;font-size:.75rem}
-.og-per-foto img{width:100%;height:100%;object-fit:cover}
+.og-per-foto{flex:none;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--og-linea);background:#fff;color:#9aa3b2;display:flex;align-items:center;justify-content:center;font-size:.75rem}
 .og-per-foto .og-ini{font-size:.62rem}
 .og-per-txt{flex:1;min-width:0;line-height:1.15}
 .og-per-txt b{display:block;font-size:9px;font-weight:700;color:#111827;overflow-wrap:break-word}
@@ -1170,7 +1320,7 @@ button.og-eq-tit:hover{text-decoration:underline}
 .og-equipos button:disabled{opacity:.35;cursor:default;background:none}
 /* En el teléfono, un solo botón: el que toca. */
 @media (max-width:820px){.og-equipos{padding-left:2px}.og-equipos em,.og-equipos button:disabled,.og-equipos.og-alguno [data-equipos=abrir]{display:none}}
-@media (prefers-reduced-motion:reduce){.og-eq-nuevo .og-per{animation:none}.og-per,button.og-cnt,button.og-cnt i{transition:none}}
+@media (prefers-reduced-motion:reduce){.og-llega{animation:none}.og-eq-nuevo .og-per{animation:none}.og-per,button.og-cnt,button.og-cnt i{transition:none}}
 .og-n-direccion{width:300px;min-height:84px;padding-left:44px}
 .og-n-direccion .og-foto{width:84px;height:84px;border-width:3px}
 .og-n-direccion .og-cargo{background:#111;font-size:15px;padding:7px 10px 7px 48px}
@@ -1733,7 +1883,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     function conEquipo() {
         const o = opciones();
         const lista = [];
-        if (st.modelo) st.modelo.nodos.forEach(n => { if (equipoDe(n, o).length) lista.push(n); });
+        if (st.modelo) st.modelo.nodos.forEach(n => { if (hayEquipo(n, o)) lista.push(n); });
         return lista;
     }
 
@@ -1838,7 +1988,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const quiere = abrir == null ? !abierto : Boolean(abrir);
         const sig = t.nextElementSibling;
         let eq = sig && sig.classList.contains('og-eq') ? sig : null;
-        if (quiere && !equipoDe(n, o).length) return null;
+        if (quiere && !hayEquipo(n, o)) return null;
         if (quiere) st.abiertos.add(clave); else st.abiertos.delete(clave);
         marcarNumero(t, quiere);
         pintarBotonesEquipos();
@@ -2105,6 +2255,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const v = $('og-zoom-v');
         if (v) v.textContent = Math.round(st.zoom * 100) + '%';
         programarNitidez();
+        programarFotos();
     }
 
     /* Mientras se acerca, la capa se estira (rápido pero algo borroso). Al
@@ -3149,7 +3300,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         let p = null;
         if (t) { const n = st.modelo.nodos.get(t.dataset.clave); p = n && n.titular && n.titular.persona; }
         else if (c) p = personaPorNum(c.dataset.num);
-        v.innerHTML = '<img alt="" src="' + esc(img.currentSrc || img.src) + '">'
+        v.innerHTML = '<img alt="" src="' + esc(img.dataset.grande || img.currentSrc || img.src) + '">'
             + (p ? '<b>' + esc(p.nombre) + '</b>' + (p.puesto ? '<small>' + esc(p.puesto) + '</small>' : '') : '');
         const r = img.getBoundingClientRect();
         const ancho = root.innerWidth || 1024;
@@ -3272,7 +3423,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             ro.observe(scroll);
         }
 
-        // Foto que no carga → iniciales.
+        vigilarFotos(el);
+        // Foto que no carga → iniciales (cuando va directa, sin miniatura).
         el.addEventListener('error', e => {
             const img = e.target;
             if (!img || img.tagName !== 'IMG') return;
@@ -3873,7 +4025,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     async function fotosListas(caja) {
         await Promise.all(Array.from(caja.querySelectorAll('img')).map(async img => {
             const src = img.getAttribute('src');
-            let url = await fotoParaExportar(src);
+            // Las miniaturas ya hechas sirven tal cual; las que falten se hacen de pocas en pocas.
+            const mini = hayMiniaturas() && /^https?:/i.test(src) ? await miniatura(src) : null;
+            let url = mini && mini.url ? mini.url : mini && mini.falta ? null : await fotoParaExportar(src);
             if (!url && img.dataset.ext === 'jpg') url = await fotoParaExportar(src.replace(/\.jpg(\?.*)?$/, '.png'));
             if (url) {
                 img.removeAttribute('loading');
@@ -4399,6 +4553,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
      */
     async function abrir(ctx) {
         st.ctx = ctx;
+        renovarMinis();
         const el = crearModal();
         terminarColocar();           // cada vez que se abre, empieza limpio
         st.sel = null;

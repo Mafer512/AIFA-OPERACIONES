@@ -1458,3 +1458,95 @@ describe('desplegar y compactar el equipo de cada tarjeta', () => {
         }
     });
 });
+
+describe('fotos ligeras: miniaturas sólo de lo que se ve', () => {
+    const DOP = 'Dirección de Operación';
+    const kCarga = clave({ direccion: DOP, subdireccion: SSC, gerencia: CARGA });
+    const BASE = 'https://fotos.invalid/';
+    let pedidas, sinFoto, medidas, guardado, activas, tope;
+    beforeEach(() => {
+        pedidas = []; sinFoto = new Set(); activas = 0; tope = 0;
+        guardado = { rect: Element.prototype.getBoundingClientRect, ctx: HTMLCanvasElement.prototype.getContext, blob: HTMLCanvasElement.prototype.toBlob, url: URL.createObjectURL, quitar: URL.revokeObjectURL };
+        medidas = { left: 100, top: 100, right: 140, bottom: 140, width: 40, height: 40 };
+        Element.prototype.getBoundingClientRect = () => medidas;
+        HTMLCanvasElement.prototype.getContext = () => ({ drawImage: () => {} });
+        HTMLCanvasElement.prototype.toBlob = function (ok) { ok(new Blob(['x'])); };
+        URL.createObjectURL = () => 'blob:mini';
+        URL.revokeObjectURL = () => {};
+        window.createImageBitmap = async () => ({ width: 200, height: 250, close: () => {} });
+        window.fetch = async u => {
+            pedidas.push(u.replace(BASE, ''));
+            activas++; tope = Math.max(tope, activas);
+            await new Promise(r => setTimeout(r, 5));
+            activas--;
+            const falta = sinFoto.has(u.replace(BASE, ''));
+            return { ok: !falta, status: falta ? 400 : 200, blob: async () => new Blob(['x']) };
+        };
+    });
+    afterEach(() => {
+        Element.prototype.getBoundingClientRect = guardado.rect;
+        HTMLCanvasElement.prototype.getContext = guardado.ctx;
+        HTMLCanvasElement.prototype.toBlob = guardado.blob;
+        URL.createObjectURL = guardado.url; URL.revokeObjectURL = guardado.quitar;
+        delete window.createImageBitmap; delete window.fetch; delete window.employeePhotoUpload;
+    });
+    const abrir = async desde => {
+        const filas = Array.from({ length: 9 }, (_, i) => fila({ gerencia: CARGA, num: String(desde + i), puesto: i ? 'Analista' : 'Gerente de Carga', nivel: i ? 'N4' : 'N32' }));
+        document.body.innerHTML = '<div id="colaboradores-section"></div>';
+        await org.abrir({
+            contenedor: document.getElementById('colaboradores-section'), cargar: async () => filas, get, columna: k => k, policy,
+            puedeEditar: false, cliente: async () => null, guardar: async () => {}, historial: async () => {}, fotoBase: BASE, fotoExts: ['jpg'],
+        });
+        const c = document.querySelector('[data-equipos="cerrar"]');
+        if (!c.disabled) c.click();
+    };
+    const numero = () => Array.from(document.querySelectorAll('#og-lienzo .og-t')).find(t => t.dataset.clave === kCarga).querySelector('.og-cnt');
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+
+    test('la gente sin desplegar no pide su foto; al desplegar, primero iniciales y luego la miniatura, de tres en tres y una sola vez', async () => {
+        await abrir(81000);
+        await espera(200);
+        expect(pedidas).toEqual(['81000.jpg']);                                  // sólo quien encabeza, que es quien se ve
+        numero().click();
+        const eq = document.querySelector('.og-eq');
+        expect(eq.querySelectorAll('img')).toHaveLength(0);
+        expect(eq.querySelectorAll('.og-ini')).toHaveLength(8);
+        await espera(260);
+        expect(eq.querySelectorAll('img[src="blob:mini"]')).toHaveLength(8);
+        expect(eq.querySelector('img').dataset.grande).toMatch(/^https:\/\/fotos\.invalid\/8100\d\.jpg$/);   // para verla en grande
+        expect(tope).toBeLessThanOrEqual(3);
+        numero().click();
+        numero().click();                                                        // ya hechas: salen de una vez
+        expect(document.querySelectorAll('.og-eq img')).toHaveLength(8);
+        expect(pedidas).toHaveLength(9);
+    });
+
+    test('lo que está fuera de la pantalla o tan lejos que no se distingue no se baja', async () => {
+        medidas = { left: 9000, top: 100, right: 9040, bottom: 140, width: 40, height: 40 };
+        await abrir(82000);
+        numero().click();
+        await espera(220);
+        expect(pedidas).toEqual([]);
+        medidas = { left: 100, top: 100, right: 108, bottom: 108, width: 8, height: 8 };
+        document.querySelector('[data-zoom="-"]').click();
+        await espera(220);
+        expect(pedidas).toEqual([]);
+        medidas = { left: 100, top: 100, right: 140, bottom: 140, width: 40, height: 40 };
+        document.querySelector('[data-zoom="+"]').click();
+        await espera(300);
+        expect(pedidas).toHaveLength(9);
+    });
+
+    test('la que sólo existe en png se encuentra; quien no tiene se queda con sus iniciales y se recuerda', async () => {
+        const fotos = require('../js/employee-photo-upload.js');
+        window.employeePhotoUpload = fotos;
+        ['83000.jpg', '83001.jpg', '83001.png', '83001.jpeg'].forEach(x => sinFoto.add(x));
+        await abrir(83000);
+        numero().click();
+        await espera(400);
+        expect(document.querySelector('#og-lienzo .og-t img').dataset.grande).toBe(BASE + '83000.png');
+        expect(fotos.fotoConocida('83000')).toBe('png');
+        expect(document.querySelector('.og-per[data-num="83001"] .og-ini')).not.toBeNull();
+        expect(fotos.fotoConocida('83001')).toBe('');
+    });
+});
