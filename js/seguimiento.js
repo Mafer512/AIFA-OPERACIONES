@@ -356,6 +356,8 @@
                 '<label class="seg-search"' + tip('Buscar', 'Por nombre, responsable, oficio, folio (SSO-001) o etiqueta.', { kbd: '/', ico: 'magnifying-glass' }) + '><i class="fas fa-magnifying-glass"></i>' +
                   '<input id="seg-q" type="search" placeholder="Buscar tarea, responsable, oficio…" autocomplete="off" aria-label="Buscar"><kbd>/</kbd></label>' +
                 '<button type="button" class="seg-tool" id="seg-btn-filtros"' + tip('Filtrar', 'Por situación, estatus, prioridad, tipo o responsable.', { ico: 'filter' }) + '><i class="fas fa-filter"></i>Filtros<span class="seg-badge" id="seg-nfiltros" hidden></span></button>' +
+                // Aparece sólo con algún filtro o búsqueda puestos: los quita de un clic.
+                '<button type="button" class="seg-tool seg-tool-limpiar" id="seg-btn-limpiar" hidden' + tip('Quitar filtros', 'Quita la búsqueda y los filtros de situación, estatus, prioridad, tipo y responsable.', { ico: 'filter-circle-xmark' }) + '><i class="fas fa-filter-circle-xmark"></i>Quitar filtros</button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-agrupar"' + tip('Agrupar la lista', 'Por subdirección, estatus, responsable, prioridad, tipo o vencimiento.', { ico: 'layer-group' }) + '><i class="fas fa-layer-group"></i><span id="seg-agrupar-txt"></span></button>' +
                 '<button type="button" class="seg-tool" id="seg-btn-cerradas"' + tip('Mostrar cerradas', 'Incluye también las completadas y canceladas.', { ico: 'eye' }) + '><i class="fas fa-eye-slash"></i>Cerradas</button>' +
               '</div>' +
@@ -2244,6 +2246,8 @@
         const badge = $('seg-nfiltros');
         if (badge) { badge.hidden = !n; badge.textContent = n; }
         $('seg-btn-filtros')?.classList.toggle('is-on', n > 0);
+        const lim = $('seg-btn-limpiar');
+        if (lim) lim.hidden = !hayFiltros();
     }
 
     function pintarKpis() {
@@ -7166,6 +7170,7 @@
             tq = setTimeout(() => { state.filtros.texto = e.target.value; renderTodo(); }, 160);
         });
         $('seg-btn-filtros').addEventListener('click', e => abrirFiltros(e.currentTarget));
+        $('seg-btn-limpiar').addEventListener('click', () => { clearTimeout(tq); limpiarFiltros(); });
         $('seg-btn-agrupar').addEventListener('click', e => abrirMenu(e.currentTarget, {
             titulo: 'Agrupar por',
             items: C.AGRUPACIONES.map(a => ({ valor: a.clave, texto: a.nombre, sel: a.clave === state.agrupar,

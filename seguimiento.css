@@ -1551,6 +1551,12 @@ body.dark-mode .seg-view.is-active { background: var(--seg-hover); color: var(--
 .seg-tool > i { color: var(--seg-faint); }
 .seg-tool:hover > i, .seg-tool.is-on > i { color: inherit; }
 .seg-tool.is-on { border-color: color-mix(in srgb, var(--seg-accent) 30%, transparent); }
+/* «Quitar filtros»: sólo aparece con filtros puestos; tono rojizo sobrio para que se note. */
+.seg-tool.seg-tool-limpiar { color: #b4233a; background: color-mix(in srgb, #b4233a 7%, transparent); border-color: color-mix(in srgb, #b4233a 22%, transparent); }
+.seg-tool.seg-tool-limpiar > i { color: inherit; }
+.seg-tool.seg-tool-limpiar:hover { background: color-mix(in srgb, #b4233a 13%, transparent); border-color: color-mix(in srgb, #b4233a 38%, transparent); }
+.seg-tool.seg-tool-limpiar[hidden] { display: none; }
+body.dark-mode .seg-tool.seg-tool-limpiar { color: #f4a3b0; background: rgba(244, 163, 176, .1); border-color: rgba(244, 163, 176, .3); }
 
 /* ---------- Filtro por subdirección ---------- */
 .seg-chips { gap: 4px; padding: 2px 0 10px; }
