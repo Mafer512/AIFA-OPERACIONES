@@ -11,8 +11,12 @@
 --        · Además pide el número de empleado; a los 8 intentos fallidos el enlace
 --          se bloquea. Un QR que alguien fotografíe no enseña nada por sí solo.
 --        · La persona sólo ve su nombre y esas tres vigencias. Nada más sale.
+--        · Puede mandar también la foto de cada documento. Entra sólo con su enlace y su
+--          número, se guarda aparte y nunca se devuelve a esa página (sólo si ya hay o no).
 --   2. La aprobación. Lo que manda NO cambia su ficha: queda «por aprobar» y un
---      editor de Colaboradores decide. Al aprobar se escribe la ficha y su historial.
+--      editor de Colaboradores decide. Al aprobar se escribe la ficha y su historial;
+--      la foto aprobada pasa al almacén privado de documentos y la copia pendiente se
+--      borra, igual que cuando no se aprueba.
 --   3. Los avisos, sólo para quien los active: los lunes a las 8:00, cuántas vencen
 --      (cuentas, sin nombres: el aviso se ve con el teléfono bloqueado), y el día en
 --      que llegue una corrección por aprobar.
@@ -56,6 +60,22 @@ REVOKE ALL ON public.colab_vigencias_solicitudes FROM PUBLIC, anon, authenticate
 GRANT SELECT ON public.colab_vigencias_solicitudes TO authenticated;
 DROP POLICY IF EXISTS "vigencias: leen los editores" ON public.colab_vigencias_solicitudes;
 CREATE POLICY "vigencias: leen los editores" ON public.colab_vigencias_solicitudes
+  FOR SELECT TO authenticated USING ((SELECT public.is_colab_editor()));
+
+-- Las fotos por aprobar. Aparte para que listar las correcciones no las cargue; se borran
+-- en cuanto alguien las revisa. Quedan fuera de la auditoría y del tiempo real.
+CREATE TABLE IF NOT EXISTS public.colab_vigencias_fotos (
+  solicitud_id bigint NOT NULL REFERENCES public.colab_vigencias_solicitudes(id) ON DELETE CASCADE,
+  tipo         text NOT NULL CHECK (tipo IN ('foto_tia', 'foto_ine', 'foto_ine_rev', 'foto_licencia')),
+  imagen       text NOT NULL,            -- data:image/jpeg;base64,…
+  creado_en    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (solicitud_id, tipo)
+);
+ALTER TABLE public.colab_vigencias_fotos ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.colab_vigencias_fotos FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.colab_vigencias_fotos TO authenticated;
+DROP POLICY IF EXISTS "vigencias: los editores ven las fotos" ON public.colab_vigencias_fotos;
+CREATE POLICY "vigencias: los editores ven las fotos" ON public.colab_vigencias_fotos
   FOR SELECT TO authenticated USING ((SELECT public.is_colab_editor()));
 
 CREATE TABLE IF NOT EXISTS public.colab_vigencias_avisos (
@@ -132,7 +152,11 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public._colab_vigencias_validar(text, text) FROM PUBLIC, anon, authenticated;
 
--- Lo que ve la persona: su nombre, sus tres vigencias y en qué va lo que mandó.
+-- Lo capturado a veces es una marca («0», «P»); como foto sólo cuenta una imagen o su dirección.
+CREATE OR REPLACE FUNCTION public._colab_vigencias_es_foto(p text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT coalesce(btrim(p) ~* '^(data:image/|https?://|storage://)', false) $$;
+
+-- Lo que ve la persona: su nombre, sus tres vigencias, de qué ya hay foto y en qué va lo que mandó.
 CREATE OR REPLACE FUNCTION public.colab_vigencias_abrir(p_llave text, p_num text)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -143,14 +167,17 @@ BEGIN
   IF v.error IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'error', v.error); END IF;
   SELECT x."Nombre" AS nombre, x."Vigencia de la TIA" AS tia, x."Vigencia de INE" AS ine,
          x."Licencia de Manejo" AS tiene,
-         coalesce(nullif(btrim(x."Licencia Vigencia"), ''), x.U&"Licencia\000AVigencia") AS licencia
+         coalesce(nullif(btrim(x."Licencia Vigencia"), ''), x.U&"Licencia\000AVigencia") AS licencia,
+         jsonb_build_object('foto_tia', public._colab_vigencias_es_foto(x.foto_cred), 'foto_ine', public._colab_vigencias_es_foto(x."Fotografia de INE"),
+                            'foto_ine_rev', public._colab_vigencias_es_foto(x.foto_ine_rev), 'foto_licencia', public._colab_vigencias_es_foto(x."Fotografia de licencia")) AS fotos
     INTO a FROM public.agenda_2026 x
    WHERE btrim(x."No. Empleado") = v.num AND lower(btrim(coalesce(x."Estatus", ''))) = 'activo' LIMIT 1;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'enlace'); END IF;
-  SELECT q.estado, q.campos, q.nota, q.creado_en INTO s
+  SELECT q.estado, q.campos, q.nota, q.creado_en,
+         (SELECT coalesce(jsonb_agg(f.tipo ORDER BY f.tipo), '[]'::jsonb) FROM public.colab_vigencias_fotos f WHERE f.solicitud_id = q.id) AS fotos INTO s
     FROM public.colab_vigencias_solicitudes q WHERE q.num_empleado = v.num ORDER BY q.id DESC LIMIT 1;
-  RETURN jsonb_build_object('ok', true, 'nombre', a.nombre, 'tia', a.tia, 'ine', a.ine, 'licencia', a.licencia, 'tiene_licencia', a.tiene,
-    'ultima', CASE WHEN s.estado IS NULL THEN NULL ELSE jsonb_build_object('estado', s.estado, 'campos', s.campos, 'nota', s.nota, 'fecha', s.creado_en) END);
+  RETURN jsonb_build_object('ok', true, 'nombre', a.nombre, 'tia', a.tia, 'ine', a.ine, 'licencia', a.licencia, 'tiene_licencia', a.tiene, 'fotos', a.fotos,
+    'ultima', CASE WHEN s.estado IS NULL THEN NULL ELSE jsonb_build_object('estado', s.estado, 'campos', s.campos, 'nota', s.nota, 'fecha', s.creado_en, 'fotos', s.fotos) END);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.colab_vigencias_abrir(text, text) FROM PUBLIC;
@@ -168,17 +195,22 @@ EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.colab_vigencias_enviar(p_llave text, p_num text, p_campos jsonb)
+-- p_fotos: { foto_tia | foto_ine | foto_ine_rev | foto_licencia: 'data:image/jpeg;base64,…' }, de hasta 3 MB.
+DROP FUNCTION IF EXISTS public.colab_vigencias_enviar(text, text, jsonb);
+CREATE OR REPLACE FUNCTION public.colab_vigencias_enviar(p_llave text, p_num text, p_campos jsonb, p_fotos jsonb DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v record;
   c jsonb := '{}'::jsonb;
+  f jsonb := coalesce(nullif(p_fotos, 'null'::jsonb), '{}'::jsonb);
   x text;
+  r record;
+  v_id bigint;
 BEGIN
   SELECT * INTO v FROM public._colab_vigencias_validar(p_llave, p_num);
   IF v.error IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'error', v.error); END IF;
-  IF jsonb_typeof(p_campos) IS DISTINCT FROM 'object' THEN RETURN jsonb_build_object('ok', false, 'error', 'datos'); END IF;
+  IF jsonb_typeof(p_campos) IS DISTINCT FROM 'object' OR jsonb_typeof(f) <> 'object' THEN RETURN jsonb_build_object('ok', false, 'error', 'datos'); END IF;
 
   x := p_campos ->> 'tia';
   IF x IS NOT NULL THEN
@@ -197,10 +229,28 @@ BEGIN
     END IF;
     c := c || jsonb_build_object('licencia', x);
   END IF;
-  IF c = '{}'::jsonb THEN RETURN jsonb_build_object('ok', false, 'error', 'vacio'); END IF;
+  IF c ->> 'licencia' = 'no_tengo' THEN f := f - 'foto_licencia'; END IF;
+  -- La página siempre manda JPEG. Se revisa que de verdad lo sea y que no pese de más.
+  FOR r IN SELECT key, value FROM jsonb_each_text(f) LOOP
+    IF r.key NOT IN ('foto_tia', 'foto_ine', 'foto_ine_rev', 'foto_licencia') THEN f := f - r.key; CONTINUE; END IF;
+    IF length(r.value) > 4200000 THEN RETURN jsonb_build_object('ok', false, 'error', 'foto', 'campo', r.key); END IF;
+    BEGIN
+      IF r.value IS NULL OR NOT starts_with(r.value, 'data:image/jpeg;base64,')
+         OR substring(decode(substr(r.value, 24), 'base64') FROM 1 FOR 3) <> '\xffd8ff'::bytea THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'foto', 'campo', r.key);
+      END IF;
+    EXCEPTION WHEN OTHERS THEN RETURN jsonb_build_object('ok', false, 'error', 'foto', 'campo', r.key);
+    END;
+  END LOOP;
+  IF c = '{}'::jsonb AND f = '{}'::jsonb THEN RETURN jsonb_build_object('ok', false, 'error', 'vacio'); END IF;
 
-  INSERT INTO public.colab_vigencias_solicitudes (num_empleado, campos) VALUES (v.num, c)
-  ON CONFLICT (num_empleado) WHERE estado = 'pendiente' DO UPDATE SET campos = excluded.campos, creado_en = now();
+  -- Si ya tenía una por aprobar, lo nuevo se le suma: lo repetido queda como lo último que mandó.
+  INSERT INTO public.colab_vigencias_solicitudes AS q (num_empleado, campos) VALUES (v.num, c)
+  ON CONFLICT (num_empleado) WHERE estado = 'pendiente' DO UPDATE SET campos = q.campos || excluded.campos, creado_en = now()
+  RETURNING q.id INTO v_id;
+  INSERT INTO public.colab_vigencias_fotos (solicitud_id, tipo, imagen) SELECT v_id, key, value FROM jsonb_each_text(f)
+  ON CONFLICT (solicitud_id, tipo) DO UPDATE SET imagen = excluded.imagen, creado_en = now();
+  IF c ->> 'licencia' = 'no_tengo' THEN DELETE FROM public.colab_vigencias_fotos WHERE solicitud_id = v_id AND tipo = 'foto_licencia'; END IF;
 
   -- A quien activó los avisos, una vez al día. Si algo falla aquí, la corrección ya quedó.
   BEGIN
@@ -215,12 +265,16 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.colab_vigencias_enviar(text, text, jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.colab_vigencias_enviar(text, text, jsonb) TO anon, authenticated;
+REVOKE ALL ON FUNCTION public.colab_vigencias_enviar(text, text, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.colab_vigencias_enviar(text, text, jsonb, jsonb) TO anon, authenticated;
 
 -- 4. Aprobar o regresar --------------------------------------------------------------
--- p_campos: cuáles se aprueban ('tia', 'ine', 'licencia'). Ninguno = se regresa con la nota.
-CREATE OR REPLACE FUNCTION public.colab_vigencias_resolver(p_id bigint, p_campos text[], p_nota text DEFAULT NULL, p_nombre text DEFAULT NULL)
+-- p_campos: cuáles se aprueban ('tia', 'ine', 'licencia', 'foto_tia'…). Ninguno = se regresa con la nota.
+-- p_fotos: dónde quedó cada foto aprobada en el almacén privado de documentos (la sube quien aprueba,
+--   con su propio permiso): { foto_tia: 'storage://employee-document-images/<num>/credential-….jpg' }.
+-- p_visto: el creado_en que tenía en pantalla. Si la persona mandó algo después, no se aprueba a ciegas.
+DROP FUNCTION IF EXISTS public.colab_vigencias_resolver(bigint, text[], text, text);
+CREATE OR REPLACE FUNCTION public.colab_vigencias_resolver(p_id bigint, p_campos text[], p_nota text DEFAULT NULL, p_nombre text DEFAULT NULL, p_fotos jsonb DEFAULT NULL, p_visto timestamptz DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -230,6 +284,9 @@ DECLARE
   v_tia   text; v_ine text; v_lic text; v_tiene text;
   v_quien text;
   x       text;
+  v_fotos text[];
+  v_sube  jsonb := '{}'::jsonb;
+  v_antes jsonb;
 BEGIN
   IF NOT public.is_colab_editor() THEN
     RAISE EXCEPTION 'Sólo un editor de Colaboradores puede aprobar correcciones' USING ERRCODE = '42501';
@@ -237,14 +294,27 @@ BEGIN
   SELECT * INTO s FROM public.colab_vigencias_solicitudes WHERE id = p_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Esa corrección ya no existe'; END IF;
   IF s.estado <> 'pendiente' THEN RAISE EXCEPTION 'Otra persona ya la revisó'; END IF;
+  IF p_visto IS NOT NULL AND p_visto <> s.creado_en THEN RAISE EXCEPTION 'La persona mandó algo nuevo. Revísalo otra vez'; END IF;
 
   SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO v_ok
     FROM unnest(coalesce(p_campos, '{}')) k WHERE k IN ('tia', 'ine', 'licencia') AND s.campos ? k;
+  SELECT coalesce(array_agg(f.tipo ORDER BY f.tipo), '{}') INTO v_fotos
+    FROM public.colab_vigencias_fotos f WHERE f.solicitud_id = p_id AND f.tipo = ANY (coalesce(p_campos, '{}'));
+  FOREACH x IN ARRAY v_fotos LOOP
+    -- Sólo una foto de esta persona y de ese documento, en el almacén privado.
+    IF coalesce(p_fotos ->> x, '') !~ '^storage://employee-document-images/[A-Za-z0-9_-]+/[a-z_]+-[A-Za-z0-9_-]+\.jpg$'
+       OR NOT starts_with(p_fotos ->> x, 'storage://employee-document-images/' || left(regexp_replace(s.num_empleado, '[^a-zA-Z0-9_-]', '_', 'g'), 64) || '/'
+            || CASE x WHEN 'foto_tia' THEN 'credential' WHEN 'foto_ine' THEN 'ine_front' WHEN 'foto_ine_rev' THEN 'ine_back' ELSE 'license' END || '-') THEN
+      RAISE EXCEPTION 'No se recibió bien una de las fotos. Recarga la página e inténtalo otra vez';
+    END IF;
+    v_sube := v_sube || jsonb_build_object(x, p_fotos ->> x);
+  END LOOP;
   SELECT coalesce(nullif(btrim(p_nombre), ''), nullif(u.raw_user_meta_data ->> 'full_name', ''), u.email, 'Usuario') INTO v_quien
     FROM auth.users u WHERE u.id = auth.uid();
 
-  IF array_length(v_ok, 1) > 0 THEN
-    SELECT t."Vigencia de la TIA" AS tia, t."Vigencia de INE" AS ine, t."Licencia Vigencia" AS lic, t."Licencia de Manejo" AS tiene
+  IF array_length(v_ok || v_fotos, 1) > 0 THEN
+    SELECT t."Vigencia de la TIA" AS tia, t."Vigencia de INE" AS ine, t."Licencia Vigencia" AS lic, t."Licencia de Manejo" AS tiene,
+           t.foto_cred AS f_tia, t."Fotografia de INE" AS f_ine, t.foto_ine_rev AS f_rev, t."Fotografia de licencia" AS f_lic
       INTO a FROM public.agenda_2026 t WHERE btrim(t."No. Empleado") = s.num_empleado LIMIT 1 FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Esa persona ya no está en el directorio'; END IF;
     v_tia := a.tia; v_ine := a.ine; v_lic := a.lic; v_tiene := a.tiene;
@@ -256,13 +326,22 @@ BEGIN
       v_tiene := CASE WHEN x = 'no_tengo' THEN 'No' WHEN lower(btrim(coalesce(a.tiene, ''))) IN ('si', 'sí') THEN a.tiene ELSE 'Sí' END;
     END IF;
     UPDATE public.agenda_2026 t
-       SET "Vigencia de la TIA" = v_tia, "Vigencia de INE" = v_ine, "Licencia Vigencia" = v_lic, "Licencia de Manejo" = v_tiene
+       SET "Vigencia de la TIA" = v_tia, "Vigencia de INE" = v_ine, "Licencia Vigencia" = v_lic, "Licencia de Manejo" = v_tiene,
+           foto_cred = coalesce(v_sube ->> 'foto_tia', a.f_tia), "Fotografia de INE" = coalesce(v_sube ->> 'foto_ine', a.f_ine),
+           foto_ine_rev = coalesce(v_sube ->> 'foto_ine_rev', a.f_rev), "Fotografia de licencia" = coalesce(v_sube ->> 'foto_licencia', a.f_lic)
      WHERE btrim(t."No. Empleado") = s.num_empleado;
     INSERT INTO public.colab_historial (num_empleado, campo, valor_anterior, valor_nuevo, usuario_id, usuario_nombre, fecha)
     SELECT s.num_empleado, h.campo, h.antes, h.despues, auth.uid(), v_quien || ' (aprobó corrección por QR)', now()
-      FROM (VALUES ('vig_credencial', a.tia, v_tia), ('vig_ine', a.ine, v_ine), ('vig_licencia', a.lic, v_lic), ('licencia', a.tiene, v_tiene)) h(campo, antes, despues)
+      FROM (VALUES ('vig_credencial', a.tia, v_tia), ('vig_ine', a.ine, v_ine), ('vig_licencia', a.lic, v_lic), ('licencia', a.tiene, v_tiene),
+                   ('foto_cred', a.f_tia, coalesce(v_sube ->> 'foto_tia', a.f_tia)), ('foto_ine', a.f_ine, coalesce(v_sube ->> 'foto_ine', a.f_ine)),
+                   ('foto_ine_rev', a.f_rev, coalesce(v_sube ->> 'foto_ine_rev', a.f_rev)), ('foto_licencia', a.f_lic, coalesce(v_sube ->> 'foto_licencia', a.f_lic))) h(campo, antes, despues)
      WHERE h.antes IS DISTINCT FROM h.despues;
+    -- Lo que se reemplazó, para que quien aprueba limpie el archivo viejo.
+    v_antes := jsonb_strip_nulls(jsonb_build_object('foto_tia', CASE WHEN v_sube ? 'foto_tia' THEN a.f_tia END, 'foto_ine', CASE WHEN v_sube ? 'foto_ine' THEN a.f_ine END,
+      'foto_ine_rev', CASE WHEN v_sube ? 'foto_ine_rev' THEN a.f_rev END, 'foto_licencia', CASE WHEN v_sube ? 'foto_licencia' THEN a.f_lic END));
   END IF;
+  DELETE FROM public.colab_vigencias_fotos WHERE solicitud_id = p_id;
+  v_ok := v_ok || v_fotos;
 
   UPDATE public.colab_vigencias_solicitudes
      SET estado = CASE WHEN array_length(v_ok, 1) > 0 THEN 'revisada' ELSE 'regresada' END,
@@ -270,11 +349,12 @@ BEGIN
          revisado_por = auth.uid(), revisado_nombre = v_quien, revisado_en = now()
    WHERE id = p_id;
   RETURN jsonb_build_object('ok', true, 'num', s.num_empleado, 'aplicados', to_jsonb(v_ok),
-                            'tia', v_tia, 'ine', v_ine, 'licencia', v_lic, 'tiene_licencia', v_tiene);
+                            'tia', v_tia, 'ine', v_ine, 'licencia', v_lic, 'tiene_licencia', v_tiene,
+                            'fotos', v_sube, 'anteriores', coalesce(v_antes, '{}'::jsonb));
 END;
 $$;
-REVOKE ALL ON FUNCTION public.colab_vigencias_resolver(bigint, text[], text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.colab_vigencias_resolver(bigint, text[], text, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.colab_vigencias_resolver(bigint, text[], text, text, jsonb, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.colab_vigencias_resolver(bigint, text[], text, text, jsonb, timestamptz) TO authenticated;
 
 -- 5. Avisos -----------------------------------------------------------------------------
 -- La misma regla que is_colab_editor(), para una cuenta que no es la de la sesión.

@@ -323,6 +323,17 @@
 .vig-cambio input{width:1.15rem;height:1.15rem;accent-color:#0f766e}
 .vig-cambio del{color:#64748b;text-decoration:none}
 .vig-cambio b{color:#0f5f58}
+.vig-grupo{border-top:1px dashed #dfe6ef}
+.vig-grupo .vig-cambio{border-top:0}
+.vig-fotos{display:flex;flex-wrap:wrap;gap:.7rem;padding:.1rem .3rem .7rem 2.1rem}
+.vig-foto{width:176px;max-width:100%}
+.vig-mini{display:grid;place-items:center;width:100%;height:112px;padding:0;border:1px solid #cfd9e6;border-radius:.7rem;background:#f1f5fa;color:#64748b;overflow:hidden;font-size:.76rem}
+.vig-mini img{width:100%;height:100%;object-fit:cover}
+.vig-mini:hover:not(:disabled){border-color:#0d2152;box-shadow:0 0 0 2px #d7e3f5}
+.vig-foto label{display:flex;gap:.4rem;align-items:center;font-size:.78rem;font-weight:700;color:#334155;margin-top:.3rem;line-height:1.2}
+.vig-foto input{width:1.1rem;height:1.1rem;accent-color:#0f766e;flex:none}
+.vig-dlg>div.vig-grande{width:min(920px,100%)}
+.vig-grande img{display:block;max-width:100%;max-height:calc(100vh - 15rem);margin:.7rem auto 0;border-radius:.6rem}
 .vig-sol-pie{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;justify-content:flex-end}
 .vig-sol-pie input{flex:1 1 220px;font-size:.83rem;border:1px solid #cfd9e6;border-radius:.6rem;padding:.36rem .7rem}
 .vig-dlg{position:absolute;inset:0;z-index:20;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:1rem}
@@ -344,11 +355,11 @@
   .vig-fila{flex-wrap:wrap;gap:.5rem .7rem}.vig-quien{flex:1 1 60%}.vig-docs{flex:1 1 100%;order:3}.vig-acc{order:2}
   .vig-fil input[type=search],.vig-fil .vig-sub{max-width:none;width:100%;flex:1 1 100%}
   .vig-meses{overflow-x:auto;gap:.15rem;padding:.6rem .4rem .4rem}
-  .vig-cambio{grid-template-columns:auto 1fr;gap:.15rem .6rem}.vig-cambio>i{display:none}.vig-cambio>del,.vig-cambio>b{grid-column:2}
+  .vig-cambio{grid-template-columns:auto 1fr;gap:.15rem .6rem}.vig-cambio>i{display:none}.vig-cambio>del,.vig-cambio>b{grid-column:2}.vig-fotos{padding-left:.3rem}.vig-foto{width:calc(50% - .35rem)}
 }
 @media (prefers-reduced-motion:reduce){.vig-barrido{animation:none}.vig-t,.vig-toast{transition:none}}`;
 
-    const st = { ctx: null, personas: [], cursos: [], f: {}, vista: 'radar', sol: [], solOk: null, cuantas: 60, avisos: null, hoy: new Date(), luz: null };
+    const st = { ctx: null, personas: [], cursos: [], f: {}, vista: 'radar', sol: [], solOk: null, fotos: {}, cuantas: 60, avisos: null, hoy: new Date(), luz: null };
     const $ = id => root.document.getElementById(id);
     let _t = null;
 
@@ -532,7 +543,69 @@
     /* ---------- Por aprobar ---------- */
 
     const CAMPO = { tia: 'TIA', ine: 'INE', licencia: 'Licencia' };
+    // Fotos que puede traer cada documento: cómo las guarda db/colab_vigencias.sql, el tipo con
+    // que se suben (js/employee-document-upload.js) y el campo de la ficha donde quedan.
+    const FOTOS = [
+        { t: 'foto_tia', de: 'tia', kind: 'credential', campo: 'foto_cred', n: 'Foto de la TIA' },
+        { t: 'foto_ine', de: 'ine', kind: 'ine_front', campo: 'foto_ine', n: 'INE, frente' },
+        { t: 'foto_ine_rev', de: 'ine', kind: 'ine_back', campo: 'foto_ine_rev', n: 'INE, atrás' },
+        { t: 'foto_licencia', de: 'licencia', kind: 'license', campo: 'foto_licencia', n: 'Foto de la licencia' },
+    ];
+    const FOTO = Object.fromEntries(FOTOS.map(f => [f.t, f]));
     const persona = num => st.personas.find(p => p.num === num);
+    const fotosDe = id => st.fotos[id] || {};   // { foto_tia: '' (sin cargar) | 'data:image/…' }
+
+    async function traerFoto(id, tipo) {
+        if (fotosDe(id)[tipo]) return fotosDe(id)[tipo];
+        const c = await st.ctx.cliente();
+        const { data, error } = await c.from('colab_vigencias_fotos').select('tipo,imagen').eq('solicitud_id', id).eq('tipo', tipo).limit(1);
+        if (error) throw error;
+        const v = data && data[0] && data[0].imagen;
+        if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v || '')) throw new Error('esa foto ya no está');
+        if (st.fotos[id]) st.fotos[id][tipo] = v;
+        return v;
+    }
+
+    /** Las miniaturas se piden cuando su tarjeta está a la vista: son fotos, pesan. */
+    let _ojo = null;
+    function cargarMiniaturas() {
+        if (_ojo) _ojo.disconnect();
+        const cargar = async b => {
+            const id = Number(b.closest('.vig-sol').dataset.id), t = b.dataset.t;
+            try {
+                const v = await traerFoto(id, t);
+                b.innerHTML = '<img alt="" src="' + v + '">';
+            } catch (_) { b.textContent = 'No se pudo cargar. Toca para reintentar.'; }
+        };
+        const faltan = [...$('vig-cu').querySelectorAll('.vig-mini')].filter(b => !b.querySelector('img'));
+        if (!root.IntersectionObserver) { faltan.forEach(cargar); return; }
+        _ojo = new root.IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { _ojo.unobserve(e.target); cargar(e.target); } }), { root: $('vig-cu'), rootMargin: '300px' });
+        faltan.forEach(b => _ojo.observe(b));
+    }
+
+    async function verFoto(b) {
+        const art = b.closest('.vig-sol');
+        const s = st.sol.find(x => x.id === Number(art.dataset.id));
+        const f = FOTO[b.dataset.t];
+        if (!s || !f) return;
+        try {
+            const v = await traerFoto(s.id, f.t);
+            if (!b.querySelector('img')) b.innerHTML = '<img alt="" src="' + v + '">';
+            const p = persona(s.num_empleado);
+            const dice = s.campos && s.campos[f.de] != null ? 'Escribió: <b>' + esc(leerEnviado(f.de, s.campos[f.de])) + '</b>. Comprueba que sea lo que dice la foto.' : 'No cambió la fecha; sólo mandó la foto.';
+            dialogo('<h6>' + esc(f.n) + ' · ' + esc(p ? p.nombre : 'No. ' + s.num_empleado) + '</h6><p>' + dice + '</p><img src="' + v + '" alt="' + esc(f.n) + '">'
+                + '<div class="vig-dlg-pie"><button type="button" class="vig-btn pri" data-vig="cerrar-dlg">Cerrar</button></div>').firstElementChild.classList.add('vig-grande');
+            // Queda en la bitácora quién vio el documento de quién.
+            if (typeof root.colabBitacora === 'function') root.colabBitacora('documento', s.num_empleado, { titulo: f.n + ', por aprobar' });
+        } catch (err) { aviso('No se pudo abrir la foto: ' + mensaje(err), true); }
+    }
+
+    function archivoDe(dataUrl) {
+        const bin = root.atob(dataUrl.slice(dataUrl.indexOf(',') + 1));
+        const u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        return new root.File([u], 'foto.jpg', { type: 'image/jpeg' });
+    }
 
     function pintarAprobar() {
         const cu = $('vig-cu');
@@ -547,14 +620,21 @@
             return '<article class="vig-caja vig-sol" data-id="' + s.id + '"><div class="vig-sol-cab"><span class="vig-ini" style="--c:#0d2152" aria-hidden="true">' + esc(iniciales(p ? p.nombre : '?')) + '</span>'
                 + '<div class="vig-quien"><b>' + esc(p ? p.nombre : 'No. ' + s.num_empleado) + '</b><small>' + esc(p ? [p.puesto, p.ger || p.sub].filter(Boolean).join(' · ') : 'Ya no está entre el personal activo') + '</small></div>'
                 + '<time>' + fechaCorta(c) + '</time>' + (p ? '<button type="button" class="vig-btn" data-vig="ficha" data-num="' + esc(p.num) + '"><i class="fas fa-address-card me-1" aria-hidden="true"></i>Comparar con su ficha</button>' : '') + '</div>'
-                + '<div class="mt-2">' + Object.keys(CAMPO).filter(k => s.campos && s.campos[k] != null).map(k => {
+                + '<div class="mt-2">' + Object.keys(CAMPO).map(k => {
+                    const cambia = s.campos && s.campos[k] != null;
+                    const suyas = FOTOS.filter(f => f.de === k && f.t in fotosDe(s.id));
+                    if (!cambia && !suyas.length) return '';
                     const d = p && p.docs.find(x => x.tipo === k);
                     const hoy = d && d.texto && d.estado !== 'sin_dato' ? (d.estado === 'revisar' ? d.texto : leyenda(d).split(' · ')[0]) : 'Sin dato';
-                    return '<label class="vig-cambio"><input type="checkbox" data-campo="' + k + '" checked aria-label="Aprobar ' + CAMPO[k] + '"><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><i class="fas fa-arrow-right text-secondary" aria-hidden="true"></i><b>' + esc(leerEnviado(k, s.campos[k])) + '</b></label>';
+                    const tiras = suyas.length ? '<div class="vig-fotos">' + suyas.map(f => '<div class="vig-foto"><button type="button" class="vig-mini" data-vig="foto" data-t="' + f.t + '" aria-label="Ver en grande: ' + f.n + '">'
+                        + (fotosDe(s.id)[f.t] ? '<img alt="" src="' + fotosDe(s.id)[f.t] + '">' : 'Cargando…') + '</button><label><input type="checkbox" data-campo="' + f.t + '" checked> ' + f.n + '</label></div>').join('') + '</div>' : '';
+                    if (!cambia) return '<div class="vig-grupo"><div class="vig-cambio"><span></span><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><span></span><span class="text-secondary">Sólo mandó la foto</span></div>' + tiras + '</div>';
+                    return '<div class="vig-grupo"><label class="vig-cambio"><input type="checkbox" data-campo="' + k + '" checked aria-label="Aprobar ' + CAMPO[k] + '"><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><i class="fas fa-arrow-right text-secondary" aria-hidden="true"></i><b>' + esc(leerEnviado(k, s.campos[k])) + '</b></label>' + tiras + '</div>';
                 }).join('') + '</div>'
                 + '<div class="vig-sol-pie"><input type="text" maxlength="400" placeholder="Nota para la persona (por ejemplo: no coincide con tu credencial)" aria-label="Nota para la persona">'
                 + '<button type="button" class="vig-btn" data-vig="regresar">No aprobar</button><button type="button" class="vig-btn ok" data-vig="aprobar"><i class="fas fa-check me-1" aria-hidden="true"></i>Aprobar lo marcado</button></div></article>';
         }).join('') + '</div>';
+        cargarMiniaturas();
     }
 
     async function resolver(art, aprobar) {
@@ -565,19 +645,44 @@
         if (!aprobar && !nota) { aviso('Escribe por qué, para que la persona sepa qué corregir.', true); art.querySelector('.vig-sol-pie input').focus(); return; }
         const bs = [...art.querySelectorAll('button')];
         bs.forEach(b => { b.disabled = true; });
+        const elegidas = campos.filter(k => FOTO[k]).map(k => FOTO[k]);
+        const sol = st.sol.find(s => s.id === id);
+        const almacen = root.employeeDocumentUpload;
+        const subidas = [];
+        let c = null, preguntada = false;
         try {
-            const c = await st.ctx.cliente();
-            const { data, error } = await c.rpc('colab_vigencias_resolver', { p_id: id, p_campos: campos, p_nota: nota || null, p_nombre: st.ctx.usuario ? st.ctx.usuario() : null });
+            c = await st.ctx.cliente();
+            const pedido = { p_visto: sol.creado_en, p_id: id, p_campos: campos, p_nota: nota || null, p_nombre: st.ctx.usuario ? st.ctx.usuario() : null };
+            if (elegidas.length) {
+                if (!almacen) throw new Error('no se cargó lo necesario para guardar las fotos. Recarga la página');
+                aviso(elegidas.length === 1 ? 'Guardando la foto…' : 'Guardando las fotos…');
+                for (const f of elegidas) {
+                    const r = await almacen.upload({ client: c, file: archivoDe(await traerFoto(id, f.t)), employeeNumber: sol.num_empleado, kind: f.kind });
+                    subidas.push({ f, ref: r.storageReference });
+                }
+                pedido.p_fotos = Object.fromEntries(subidas.map(x => [x.f.t, x.ref]));
+            }
+            preguntada = true;
+            const { data, error } = await c.rpc('colab_vigencias_resolver', pedido);
             if (error) throw error;
-            if (campos.length && st.ctx.alAprobar) st.ctx.alAprobar(data.num, { vig_credencial: data.tia, vig_ine: data.ine, vig_licencia: data.licencia, licencia: data.tiene_licencia });
+            if (campos.length && st.ctx.alAprobar) {
+                const cambios = { vig_credencial: data.tia, vig_ine: data.ine, vig_licencia: data.licencia, licencia: data.tiene_licencia };
+                subidas.forEach(x => { cambios[x.f.campo] = x.ref; });
+                st.ctx.alAprobar(data.num, cambios);
+            }
+            // La foto anterior ya no se usa; igual que al cambiarla desde la ficha.
+            subidas.forEach(x => { const v = (data.anteriores || {})[x.f.t]; if (v && almacen.isStorageReference(v)) almacen.remove(c, v, x.f.kind).catch(() => false); });
+            delete st.fotos[id];
             st.sol = st.sol.filter(s => s.id !== id);
             calcular();
             pintar();
             aviso(campos.length ? 'Listo: la ficha ya quedó actualizada.' : 'Listo: la persona verá tu nota al abrir su QR.');
         } catch (err) {
             bs.forEach(b => { b.disabled = false; });
-            aviso('No se guardó: ' + mensaje(err), true);
-            if (/ya la revis/.test(mensaje(err))) { await cargarSolicitudes(); pintar(); }
+            // Si no se guardó, lo subido sobra. Si se cortó la conexión pudo haber quedado guardado: no se borra.
+            if (!preguntada || err.code) subidas.forEach(x => almacen.remove(c, x.ref, x.f.kind).catch(() => false));
+            aviso('No se guardó: ' + ((err && err.userMessage) || mensaje(err)), true);
+            if (/ya la revis|algo nuevo/.test(mensaje(err))) { await cargarSolicitudes(); pintar(); }
         }
     }
 
@@ -618,7 +723,7 @@
             const [r] = await pedirLlaves([num]);
             if (!r) throw new Error('esa persona no está como Activo en el directorio');
             const url = direccionQr(r.llave);
-            dialogo('<h6>QR de ' + esc(p.nombre) + '</h6><p>Que lo escanee con su teléfono. Le pedirá su <b>número de empleado</b> y podrá corregir su TIA, su INE y su licencia.</p>'
+            dialogo('<h6>QR de ' + esc(p.nombre) + '</h6><p>Que lo escanee con su teléfono. Le pedirá su <b>número de empleado</b> y podrá actualizar la fecha y la foto de su TIA, su INE y su licencia.</p>'
                 + '<div class="vig-qr"><img src="' + dibujarQr(url, 240) + '" width="240" height="240" alt="Código QR"></div>'
                 + '<p>Sirve hasta el <b>' + fechaCorta(new Date(r.expira)) + '</b>. Lo que mande queda «Por aprobar».</p>'
                 + '<div class="vig-dlg-pie"><button type="button" class="vig-btn" data-vig="copiar" data-url="' + esc(url) + '"><i class="fas fa-link me-1" aria-hidden="true"></i>Copiar enlace</button>'
@@ -655,7 +760,7 @@
 
     function hojas(lista) {
         const t = x => '<div class="q"><img src="' + dibujarQr(x.url, 300) + '" alt=""><div><h2>' + esc(x.p.nombre) + '</h2><p class="a">' + esc(x.p.ger || x.p.sub || '') + '</p>'
-            + '<p>Revisa hasta cuándo valen tu <b>TIA</b>, tu <b>INE</b> y tu <b>licencia</b>.</p><ol><li>Escanea el código con tu teléfono.</li><li>Escribe tu número de empleado.</li><li>Corrige lo que no esté bien y envía.</li></ol>'
+            + '<p>Revisa hasta cuándo valen tu <b>TIA</b>, tu <b>INE</b> y tu <b>licencia</b>.</p><ol><li>Escanea el código con tu teléfono.</li><li>Escribe tu número de empleado.</li><li>Actualiza la fecha, toma la foto y envía.</li></ol>'
             + '<p class="p">Es sólo para ti. Sirve hasta el ' + fechaCorta(new Date(x.expira)) + '.</p></div></div>';
         return '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>QR para revisar vigencias</title><style>'
             + '@page{size:letter;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1e293b}'
@@ -731,6 +836,10 @@
             if (error) throw error;
             st.sol = data || [];
             st.solOk = true;
+            st.fotos = {};
+            // Sólo cuáles hay; la imagen se pide al verla. Si falta la tabla, se sigue sin fotos.
+            const fo = st.sol.length ? await c.from('colab_vigencias_fotos').select('solicitud_id,tipo').limit(2000) : { data: [] };
+            if (!fo.error) (fo.data || []).forEach(f => { if (FOTO[f.tipo]) (st.fotos[f.solicitud_id] = st.fotos[f.solicitud_id] || {})[f.tipo] = ''; });
             const a = await c.rpc('colab_vigencias_avisos_mios');
             st.avisos = a.error ? null : a.data;
         } catch (_) { st.sol = []; st.solOk = false; st.avisos = null; }
@@ -753,6 +862,7 @@
         if (a === 'vista') { st.vista = k; pintar(); $('vig-cu').scrollTop = 0; } else if (a === 'estado') { st.f.estado = st.f.estado === k ? '' : k; st.f.mes = ''; st.cuantas = 60; pintarRadar(); } else if (a === 'mes') { st.f.mes = st.f.mes === k ? '' : k; st.f.estado = ''; st.cuantas = 60; pintarRadar(); } else if (a === 'tipo') { st.f.tipo = k; st.cuantas = 60; pintarRadar(); } else if (a === 'sector') ponerTipo(k);
         else if (a === 'quitar') { st.f = {}; st.cuantas = 60; pintarRadar(); } else if (a === 'mas') { st.cuantas += 60; pintarLista(); } else if (a === 'punto') irAPunto(b);
         else if (a === 'ficha') verFicha(b.dataset.num);
+        else if (a === 'foto') verFoto(b);
         else if (a === 'qr') qrDe(b.dataset.num);
         else if (a === 'qr-todos') qrTodos();
         else if (a === 'imprimir-lote') imprimirLote(b);

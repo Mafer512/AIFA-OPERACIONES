@@ -110,12 +110,22 @@ describe('en palabras', () => {
 });
 
 describe('la pantalla', () => {
-    let rpcs, rpc, abierto;
+    let rpcs, rpc, abierto, fotos = [];
+    const FOTO_DEMO = 'data:image/jpeg;base64,/9j/4AAQ';
     const solicitudes = [{ id: 7, num_empleado: '102', campos: { tia: '2028-05-09', licencia: 'no_tengo' }, creado_en: '2026-12-16T18:00:00Z' }];
     const tabla = n => {
         const a = {};
         ['select', 'eq', 'order', 'limit'].forEach(k => { a[k] = () => a; });
-        a.then = (o, m) => Promise.resolve({ data: n === 'colab_cursos' ? [] : solicitudes, error: null }).then(o, m);
+        const col = {};
+        a.select = c => { col.c = c; return a; };
+        a.eq = (c, v) => { col[c] = v; return a; };
+        const datos = () => {
+            if (n === 'colab_cursos') return [];
+            if (n !== 'colab_vigencias_fotos') return solicitudes;
+            if (/imagen/.test(col.c)) return [{ tipo: col.tipo, imagen: FOTO_DEMO }];
+            return fotos.map(tipo => ({ solicitud_id: 7, tipo }));
+        };
+        a.then = (o, m) => Promise.resolve({ data: datos(), error: null }).then(o, m);
         return a;
     };
     const abrir = async (extra, vista) => {
@@ -162,7 +172,7 @@ describe('la pantalla', () => {
         tocar('[data-vig="aprobar"]');
         await esperar(); await esperar();
         const r = rpcs.find(x => x[0] === 'colab_vigencias_resolver');
-        expect(r[1]).toEqual({ p_id: 7, p_campos: ['tia'], p_nota: null, p_nombre: 'Editora Demo' });
+        expect(r[1]).toEqual({ p_id: 7, p_campos: ['tia'], p_nota: null, p_nombre: 'Editora Demo', p_visto: '2026-12-16T18:00:00Z' });
         expect(abierto.alAprobar).toHaveBeenCalledWith('102', { vig_credencial: '09/05/2028', vig_ine: '2030', vig_licencia: 'Permanente', licencia: 'Sí' });
         expect($('.vig-sol')).toBeNull();
     });
@@ -178,6 +188,72 @@ describe('la pantalla', () => {
         expect($('.vig-sol')).not.toBeNull();
         expect($('[data-vig="regresar"]').disabled).toBe(false);
         expect($('#vig-toast').textContent).toContain('sin conexión');
+    });
+    describe('con fotos', () => {
+        const REF = 'storage://employee-document-images/102/';
+        let quitadas;
+        beforeEach(() => {
+            fotos = ['foto_tia', 'foto_ine'];
+            quitadas = [];
+            window.employeeDocumentUpload = {
+                upload: jest.fn(async o => ({ storageReference: REF + o.kind + '-nueva.jpg' })),
+                remove: jest.fn(async (c, v) => { quitadas.push(v); return true; }),
+                isStorageReference: v => /^storage:/.test(v),
+            };
+        });
+        afterEach(() => { fotos = []; delete window.employeeDocumentUpload; delete window.colabBitacora; });
+        const varias = async () => { for (let i = 0; i < 12; i++) await esperar(); };
+
+        test('se ven junto a la fecha, también la de quien sólo mandó foto, y en grande queda anotado', async () => {
+            window.colabBitacora = jest.fn();
+            await abrir({}, 'aprobar');
+            await varias();
+            expect([...document.querySelectorAll('.vig-mini')].map(b => b.dataset.t)).toEqual(['foto_tia', 'foto_ine']);
+            expect($('.vig-mini img').getAttribute('src')).toBe(FOTO_DEMO);
+            expect($('.vig-sol').textContent).toContain('Sólo mandó la foto');
+            tocar('.vig-mini[data-t="foto_tia"]');
+            await varias();
+            expect($('#vig-dlg').hidden).toBe(false);
+            expect($('#vig-dlg').textContent).toContain('9 may 2028');
+            expect(window.colabBitacora).toHaveBeenCalledWith('documento', '102', { titulo: 'Foto de la TIA, por aprobar' });
+        });
+        test('al aprobar se suben sólo las marcadas, se corrige la ficha y se quita la anterior', async () => {
+            await abrir({}, 'aprobar');
+            const antes = rpc;
+            rpc = async (n, p) => { const r = await antes(n, p); if (n === 'colab_vigencias_resolver') r.data.anteriores = { foto_tia: REF + 'credential-vieja.jpg' }; return r; };
+            $('input[data-campo="foto_ine"]').checked = false;
+            tocar('[data-vig="aprobar"]');
+            await varias();
+            const up = window.employeeDocumentUpload.upload;
+            expect(up).toHaveBeenCalledTimes(1);
+            expect(up.mock.calls[0][0]).toMatchObject({ employeeNumber: '102', kind: 'credential' });
+            expect(up.mock.calls[0][0].file.type).toBe('image/jpeg');
+            const r = rpcs.find(x => x[0] === 'colab_vigencias_resolver')[1];
+            expect(r.p_campos).toEqual(['tia', 'foto_tia', 'licencia']);
+            expect(r.p_fotos).toEqual({ foto_tia: REF + 'credential-nueva.jpg' });
+            expect(abierto.alAprobar.mock.calls[0][1].foto_cred).toBe(REF + 'credential-nueva.jpg');
+            expect(quitadas).toEqual([REF + 'credential-vieja.jpg']);
+        });
+        test('si la base dice que no, se borra lo subido; si se cortó la conexión, no', async () => {
+            for (const [error, borradas] of [[{ code: 'P0001', message: 'no' }, 2], [{ code: '', message: 'Failed to fetch' }, 0]]) {
+                quitadas.length = 0;
+                await abrir({}, 'aprobar');
+                rpc = async () => ({ data: null, error });
+                tocar('[data-vig="aprobar"]');
+                await varias();
+                expect(quitadas).toHaveLength(borradas);
+                expect($('.vig-sol')).not.toBeNull();
+            }
+        });
+        test('si una foto no sube, no se aprueba nada', async () => {
+            await abrir({}, 'aprobar');
+            window.employeeDocumentUpload.upload.mockImplementationOnce(async () => ({ storageReference: REF + 'x.jpg' })).mockImplementationOnce(async () => { throw new Error('sin red'); });
+            tocar('[data-vig="aprobar"]');
+            await varias();
+            expect(rpcs.some(x => x[0] === 'colab_vigencias_resolver')).toBe(false);
+            expect(quitadas).toEqual([REF + 'x.jpg']);
+            expect($('#vig-toast').textContent).toContain('sin red');
+        });
     });
     test('sin el SQL, el radar funciona y lo demás lo dice', async () => {
         await abrir({ cliente: async () => ({ from: () => { throw new Error('x'); }, rpc: async () => ({ error: { code: 'PGRST202' } }) }) });
@@ -199,7 +275,11 @@ describe('la página del QR', () => {
     const $ = s => document.querySelector(s);
     let pedidos, respuesta;
     const ficha = { ok: true, nombre: 'Ana Demo', tia: '12/1/26', ine: '2031', licencia: 'Permanente', tiene_licencia: 'si', ultima: null };
+    let camaras;
     const cargar = llave => {
+        camaras = {};
+        // El recuadro de la foto tiene sus propias pruebas (documento-foto.test.js).
+        window.DocumentoFoto = { conectar: o => { o.contenedor.innerHTML = '<div class="df-vacia"><span></span></div>'; camaras[o.contenedor.dataset.foto] = o.alCambiar; } };
         document.body.innerHTML = '<p id="sub"></p><main id="main"></main>';
         history.replaceState(null, '', '/mis-vigencias.html#' + llave);
         pedidos = [];
@@ -261,6 +341,82 @@ describe('la página del QR', () => {
         expect(pedidos).toHaveLength(1);
         expect($('#e').textContent).toContain('cuatro cifras');
     });
+    describe('con fotos', () => {
+        const sin = { foto_tia: false, foto_ine: true, foto_ine_rev: false, foto_licencia: false };
+        const F = 'data:image/jpeg;base64,/9j/AAAA';
+        const abrirCon = async extra => {
+            respuesta = u => (/abrir$/.test(u) ? Object.assign({}, ficha, { fotos: sin }, extra) : { ok: true });
+            cargar('a'.repeat(64));
+            await entrar('100');
+        };
+        test('manda la fecha y la foto juntas', async () => {
+            await abrirCon();
+            expect(Object.keys(camaras)).toEqual(['foto_tia']);
+            expect($('[data-doc="tia"] .falta').textContent).toContain('falta la foto');
+            expect($('[data-doc="ine"] .falta')).toBeNull();
+            $('#v-tia').value = '2028-02-10';
+            camaras.foto_tia(F);
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1]).toMatchObject({ p_campos: { tia: '2028-02-10' }, p_fotos: { foto_tia: F } });
+            expect($('.listo').textContent).toContain('Foto de tu TIA: recibida');
+        });
+        test('sin la foto pregunta una vez y deja enviar', async () => {
+            await abrirCon();
+            $('#v-tia').value = '2028-02-10';
+            tocar('#enviar');
+            await esperar();
+            expect(pedidos).toHaveLength(1);
+            expect($('#e').textContent).toContain('Falta la foto de: TIA');
+            expect($('#enviar').textContent).toBe('Enviar sin foto');
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1]).not.toHaveProperty('p_fotos');
+        });
+        test('se puede mandar sólo la foto; la de la licencia no, si dice que no tiene', async () => {
+            await abrirCon();
+            tocar('[data-ed="licencia"]');
+            camaras.foto_tia(F);
+            camaras.foto_licencia(F);
+            tocar('[data-lic="no_tengo"]');
+            expect($('#fotos-licencia').hidden).toBe(true);
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1]).toMatchObject({ p_campos: { licencia: 'no_tengo' }, p_fotos: { foto_tia: F } });
+            expect(pedidos[1][1].p_fotos).not.toHaveProperty('foto_licencia');
+        });
+        test('con una en revisión, compara con lo que ya mandó', async () => {
+            await abrirCon({ ultima: { estado: 'pendiente', campos: { tia: '2028-02-10' }, fotos: ['foto_tia'] } });
+            expect($('.aviso').textContent).toContain('Foto de tu TIA: recibida');
+            expect($('[data-doc="tia"] .falta')).toBeNull();
+            tocar('[data-ed="tia"]');
+            expect($('#v-tia').value).toBe('2028-02-10');
+            expect($('.df-vacia').textContent).toContain('Ya mandaste esta foto');
+            tocar('#enviar');
+            await esperar();
+            expect($('#e').textContent).toContain('No cambiaste nada');
+            $('#v-tia').value = '2028-02-11';
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1].p_campos).toEqual({ tia: '2028-02-11' });
+        });
+        test('si la base no pudo con una foto, dice cuál y no se pierde lo escrito', async () => {
+            await abrirCon();
+            respuesta = () => ({ ok: false, error: 'foto', campo: 'foto_tia' });
+            $('#v-tia').value = '2028-02-10';
+            camaras.foto_tia(F);
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect($('#e').textContent).toContain('foto de tu TIA (frente)');
+            expect($('#v-tia').value).toBe('2028-02-10');
+            expect($('#enviar').disabled).toBe(false);
+        });
+        test('mientras la base no reciba fotos, no se ofrecen', async () => {
+            await abrirCon({ fotos: undefined });
+            expect(camaras).toEqual({});
+            expect($('.falta')).toBeNull();
+        });
+    });
     test('no carga nada de otros sitios y el servidor sí la entrega', () => {
         expect(html).not.toMatch(/(?:src|href)="(?:https?:)?\/\//);
         expect(html).toContain('noindex');
@@ -292,5 +448,20 @@ describe('cómo se conecta', () => {
         expect(anon).toEqual(['colab_vigencias_abrir', 'colab_vigencias_enviar']);
         expect(sql).toContain("encode(sha256(convert_to(llave, 'UTF8')), 'hex')");
         expect(sql).not.toMatch(/GRANT (?:ALL|INSERT|UPDATE|DELETE)/);
+    });
+    test('las fotos: sólo las leen los editores, al público nunca se le devuelven y se borran al revisarlas', () => {
+        expect(sql).toContain('ALTER TABLE public.colab_vigencias_fotos ENABLE ROW LEVEL SECURITY');
+        expect(sql).toContain('REVOKE ALL ON public.colab_vigencias_fotos FROM PUBLIC, anon, authenticated');
+        const abrirSql = /FUNCTION public\.colab_vigencias_abrir[\s\S]*?\n\$\$;/.exec(sql)[0];
+        expect(abrirSql).not.toContain('imagen');
+        expect(abrirSql).not.toMatch(/'foto_\w+', x\./);
+        expect(/FUNCTION public\.colab_vigencias_resolver[\s\S]*?\n\$\$;/.exec(sql)[0]).toContain('DELETE FROM public.colab_vigencias_fotos WHERE solicitud_id = p_id');
+        // Los tipos con que se suben son los que acepta el almacén.
+        const tipos = Object.keys(require('../js/employee-document-upload.js').TYPES);
+        [...leer('js/colab-vigencias.js').matchAll(/kind: '(\w+)', campo: '(\w+)'/g)].forEach(m => {
+            expect(tipos).toContain(m[1]);
+            expect(sql).toContain("'" + m[1] + "'");
+            expect(index).toContain("field: '" + m[2] + "'");
+        });
     });
 });

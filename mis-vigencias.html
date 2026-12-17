@@ -36,6 +36,18 @@
     .est{display:inline-block;margin-top:.25rem;font-weight:700;font-size:.9rem;color:var(--c);overflow-wrap:anywhere}
     .cab button{flex:none;padding:.4rem .85rem;min-height:2.5rem;font-size:.9rem}
     .ed[hidden],[hidden]{display:none!important}
+    .falta{display:block;font-size:.84rem;color:#475569;margin-top:.15rem}
+    .fotos{--accent:#0d2152;--accent-dark:#0d2152;--ink-soft:#1e293b;--muted:#475569;display:grid;gap:.7rem;margin-top:.9rem}
+    .fotos>p{margin:0}
+    .fotos .df-cab{font-size:.92rem;color:#1e293b}
+    .fotos .df-btn{min-height:2.9rem;font-size:.95rem}
+    .fotos .df-btn:focus-within{outline:3px solid #f0cf8a;outline-offset:2px}
+    .fotos .df-vista{min-height:5.5rem}
+    .fotos .df-vista img{max-height:260px}
+    .fotos .df-quitar{min-height:2.5rem;font-size:.9rem}
+    .fotos .df-estado{font-size:.9rem}
+    .fotos .df-vacia{color:#64748b;font-size:.88rem}
+    .fotos .opt-tag{display:none}
     .ops{display:grid;gap:.45rem;margin:.8rem 0 .2rem}
     .ops button{text-align:left;font-weight:700}
     .ops button[aria-pressed=true]{background:#e6f4f2;border-color:#0f766e;color:#0b5f59}
@@ -52,12 +64,13 @@
   <header>
     <img src="images/aifa-logo.png" alt="Aeropuerto Internacional Felipe Ángeles">
     <h1>Mis vigencias</h1>
-    <p id="sub">Revisa hasta cuándo valen tu TIA, tu INE y tu licencia</p>
+    <p id="sub">Actualiza la fecha y la foto de tu TIA, tu INE y tu licencia</p>
   </header>
   <main id="main" aria-live="polite"></main>
 
   <script src="js/supabase-client.js"></script>
-  <script src="js/colab-vigencias.js?v=20261217a"></script>
+  <script src="js/documento-foto.js?v=20261217a"></script>
+  <script src="js/colab-vigencias.js?v=20261217b"></script>
   <script>
   (function () {
     'use strict';
@@ -71,7 +84,13 @@
       { k: 'ine', t: 'INE', d: 'Al frente dice «Vigencia» con uno o dos años: escribe el último.' },
       { k: 'licencia', t: 'Licencia de manejo', d: 'La fecha de vencimiento que trae tu licencia.' },
     ];
-    let num = '', datos = null, edita = {}, modoLic = '';
+    // Las fotos de cada documento, con los nombres que usa db/colab_vigencias.sql.
+    const FOTOS = {
+      tia: [{ t: 'foto_tia', n: 'Foto de tu TIA (frente)' }],
+      ine: [{ t: 'foto_ine', n: 'Foto de tu INE (frente)' }, { t: 'foto_ine_rev', n: 'Foto de tu INE (atrás)' }],
+      licencia: [{ t: 'foto_licencia', n: 'Foto de tu licencia (frente)' }],
+    };
+    let num = '', datos = null, edita = {}, modoLic = '', fotos = {}, sinFoto = false;
 
     const ERR = {
       enlace: 'Este código ya no sirve. Pide uno nuevo a quien te lo dio.',
@@ -111,7 +130,7 @@
         const b = ev.target.querySelector('button');
         b.disabled = true; b.textContent = 'Buscando…';
         const r = await rpc('colab_vigencias_abrir', { p_llave: llave, p_num: num });
-        if (r && r.ok) { datos = r; edita = {}; modoLic = ''; pintar(); } else if (r && (r.error === 'enlace' || r.error === 'bloqueado')) sinCodigo(r.error);
+        if (r && r.ok) { datos = r; edita = {}; modoLic = ''; fotos = {}; pintar(); } else if (r && (r.error === 'enlace' || r.error === 'bloqueado')) sinCodigo(r.error);
         else entrada(texto(r && r.error));
       });
     }
@@ -119,6 +138,34 @@
     const leido = k => V.leerDocumento(k, datos[k], new Date(), datos.tiene_licencia);
     const COLOR = Object.fromEntries(V.ESTADOS.map(e => [e.k, e.c]));
     const iso = d => d ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : '';
+
+    const pendiente = () => (datos.ultima && datos.ultima.estado === 'pendiente' ? datos.ultima : null);
+    const enviadas = () => (pendiente() && pendiente().fotos) || [];
+    /** Con qué se compara lo que escriba: lo que ya mandó y sigue en revisión o, si no, lo que tenemos. */
+    function base(k) {
+      const v = pendiente() && pendiente().campos[k];
+      if (v == null) return leido(k);
+      return v === 'no_tengo' ? { estado: 'no_aplica', noTengo: true } : V.leerDocumento(k, v, new Date(), 'si');
+    }
+
+    function cajaFotos(k) {
+      // Sin datos.fotos, la base todavía no recibe fotos (falta correr el SQL): no se ofrecen.
+      if (!datos.fotos || !window.DocumentoFoto) return '';
+      return '<div class="fotos" id="fotos-' + k + '"' + (k === 'licencia' && !/^(fecha|permanente)$/.test(modoLic) ? ' hidden' : '') + '>'
+        + FOTOS[k].map(f => '<div data-foto="' + f.t + '"></div>').join('') + '</div>';
+    }
+    function conectarFotos(k) {
+      FOTOS[k].forEach(f => {
+        const caja = main.querySelector('[data-foto="' + f.t + '"]');
+        if (!caja) return;
+        window.DocumentoFoto.conectar({
+          contenedor: caja, titulo: f.n, valor: fotos[f.t] || '',
+          alCambiar: v => { if (v) fotos[f.t] = v; else delete fotos[f.t]; nuevoIntento(); },
+        });
+        if (enviadas().includes(f.t)) caja.querySelector('.df-vacia span').textContent = 'Ya mandaste esta foto. Pon otra sólo si quieres cambiarla.';
+        else if (datos.fotos[f.t]) caja.querySelector('.df-vacia span').textContent = 'Ya tenemos una. Si renovaste tu documento, pon la nueva.';
+      });
+    }
 
     function editor(k, d) {
       if (k === 'ine') return '<label class="l" for="v-ine">Último año de vigencia</label><input id="v-ine" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Por ejemplo, 2031" value="' + (d.fecha ? d.fecha.getFullYear() : '') + '">';
@@ -129,10 +176,12 @@
         + '<div id="lic-f"' + (modoLic === 'fecha' ? '' : ' hidden') + '><label class="l" for="v-licencia">Fecha en que vence</label>' + f + '</div>';
     }
 
+    const losNombres = tipos => DOC.filter(x => FOTOS[x.k].some(f => tipos.includes(f.t))).map(x => 'Foto de tu ' + (x.k === 'licencia' ? 'licencia' : x.t) + ': <b>recibida</b>');
+
     function ultima() {
       const u = datos.ultima;
       if (!u) return '';
-      if (u.estado === 'pendiente') return '<section class="caja aviso"><h2>Tu corrección está en revisión</h2><p>' + DOC.filter(x => u.campos[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, u.campos[x.k])) + '</b>').join('<br>') + '</p><p>Si algo está mal, corrígelo abajo y envía de nuevo: se cambia por lo último que mandes.</p></section>';
+      if (u.estado === 'pendiente') return '<section class="caja aviso"><h2>Tu corrección está en revisión</h2><p>' + DOC.filter(x => u.campos[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, u.campos[x.k])) + '</b>').concat(losNombres(u.fotos || [])).join('<br>') + '</p><p>Si algo está mal o te faltó algo, ponlo abajo y envía de nuevo.</p></section>';
       if (u.estado === 'regresada') return '<section class="caja aviso"><h2>Tu última corrección no se aprobó</h2>' + (u.nota ? '<p>«' + esc(u.nota) + '»</p>' : '') + '<p>Revisa tus datos y envíalos otra vez.</p></section>';
       return '<section class="caja aviso ok"><h2>Tu última corrección ya se revisó</h2><p>Abajo ves cómo quedaron tus datos.</p>' + (u.nota ? '<p>Nota: «' + esc(u.nota) + '»</p>' : '') + '</section>';
     }
@@ -143,11 +192,12 @@
       main.innerHTML = ultima() + DOC.map(x => {
         const d = leido(x.k);
         const leyenda = d.estado === 'no_aplica' ? 'Sin licencia capturada' : d.estado === 'sin_dato' ? 'Nos falta este dato' : V.leyenda(d);
-        return '<section class="caja doc" style="--c:' + (COLOR[d.estado] || '#64748b') + '" data-doc="' + x.k + '"><div class="cab"><div><b>' + x.t + '</b><span class="est">' + esc(leyenda.charAt(0).toUpperCase() + leyenda.slice(1)) + '</span></div>'
-          + '<button type="button" data-ed="' + x.k + '" aria-expanded="false">' + (d.estado === 'sin_dato' || d.estado === 'no_aplica' ? 'Agregar' : 'Corregir') + '</button></div>'
+        return '<section class="caja doc" style="--c:' + (COLOR[d.estado] || '#64748b') + '" data-doc="' + x.k + '"><div class="cab"><div><b>' + x.t + '</b><span class="est">' + esc(leyenda.charAt(0).toUpperCase() + leyenda.slice(1)) + '</span>'
+          + (datos.fotos && d.estado !== 'no_aplica' && !datos.fotos[FOTOS[x.k][0].t] && !enviadas().includes(FOTOS[x.k][0].t) ? '<span class="falta">Nos falta la foto</span>' : '') + '</div>'
+          + '<button type="button" data-ed="' + x.k + '" aria-expanded="false">' + (d.estado === 'sin_dato' || d.estado === 'no_aplica' ? 'Agregar' : 'Actualizar') + '</button></div>'
           + '<div class="ed" id="ed-' + x.k + '" hidden></div></section>';
       }).join('') + '<div><p class="err" id="e" role="alert" hidden style="text-align:center"></p><button type="button" class="pri" id="enviar" hidden>Enviar para revisión</button></div>'
-        + '<p class="nota">Lo que envíes lo revisa una persona antes de cambiar tu expediente. Ten tus documentos a la mano.</p>';
+        + '<p class="nota">Lo que envíes lo revisa una persona antes de cambiar tu expediente. Las fotos sólo las ve quien revisa.</p>';
       // Lo que falta o no se entiende se abre solo, salvo que ya esté en revisión.
       if (!pend) DOC.forEach(x => { if (['sin_dato', 'revisar', 'vencido'].includes(leido(x.k).estado)) abrirEd(x.k, true); });
       window.scrollTo(0, 0);
@@ -156,33 +206,49 @@
     function abrirEd(k, si) {
       const caja = $('ed-' + k), b = main.querySelector('[data-ed="' + k + '"]');
       edita[k] = si;
+      FOTOS[k].forEach(f => { delete fotos[f.t]; });
       caja.hidden = !si;
       b.setAttribute('aria-expanded', String(si));
       if (si) {
-        const d = leido(k);
-        if (k === 'licencia') modoLic = d.permanente ? 'permanente' : d.fecha ? 'fecha' : '';
-        caja.innerHTML = '<p>' + DOC.find(x => x.k === k).d + '</p>' + editor(k, d);
+        const d = base(k);
+        if (k === 'licencia') modoLic = d.noTengo ? 'no_tengo' : d.permanente ? 'permanente' : d.fecha ? 'fecha' : '';
+        caja.innerHTML = '<p>' + DOC.find(x => x.k === k).d + '</p>' + editor(k, d) + cajaFotos(k);
+        conectarFotos(k);
         b.textContent = 'Dejar igual';
-      } else b.textContent = ['sin_dato', 'no_aplica'].includes(leido(k).estado) ? 'Agregar' : 'Corregir';
+      } else b.textContent = ['sin_dato', 'no_aplica'].includes(leido(k).estado) ? 'Agregar' : 'Actualizar';
       $('enviar').hidden = !DOC.some(x => edita[x.k]);
+      nuevoIntento();
+    }
+
+    /** Algo cambió: se quita el mensaje y, si se había ofrecido enviar sin foto, se vuelve a preguntar. */
+    function nuevoIntento() {
+      sinFoto = false;
       $('e').hidden = true;
+      $('enviar').textContent = 'Enviar para revisión';
     }
 
     function reunir() {
       const c = {};
       for (const { k } of DOC) {
         if (!edita[k]) continue;
-        const d = leido(k);
+        const d = base(k);
         let v = '';
         if (k === 'licencia' && modoLic !== 'fecha') v = modoLic; else v = $('v-' + k).value.trim();
         if (!v) continue;
         if (k === 'ine' && !/^20[1-5]\d$/.test(v)) return { error: 'El año de tu INE debe llevar cuatro cifras, por ejemplo 2031.', foco: 'v-ine' };
         if (k !== 'ine' && !/^(permanente|no_tengo)$/.test(v) && (v < '2015-01-01' || v > '2060-12-31')) return { error: 'Revisa la fecha de tu ' + (k === 'tia' ? 'TIA' : 'licencia') + '.', foco: 'v-' + k };
         // Si quedó igual a lo que ya teníamos, no hay nada que revisar.
-        const igual = k === 'ine' ? d.fecha && String(d.fecha.getFullYear()) === v : d.permanente ? v === 'permanente' : d.fecha && iso(d.fecha) === v;
+        const igual = d.noTengo ? v === 'no_tengo' : k === 'ine' ? d.fecha && String(d.fecha.getFullYear()) === v : d.permanente ? v === 'permanente' : d.fecha && iso(d.fecha) === v;
         if (!igual) c[k] = v;
       }
-      return { c };
+      const f = {};
+      DOC.forEach(({ k }) => {
+        if (!edita[k] || (k === 'licencia' && !/^(fecha|permanente)$/.test(modoLic))) return;
+        FOTOS[k].forEach(x => { if (fotos[x.t]) f[x.t] = fotos[x.t]; });
+      });
+      // Cambió la fecha pero no viene la foto del documento (ni la mandó antes).
+      const faltan = datos.fotos ? DOC.filter(x => c[x.k] && c[x.k] !== 'no_tengo' && !f[FOTOS[x.k][0].t] && !enviadas().includes(FOTOS[x.k][0].t)) : [];
+      return { c, f, faltan };
     }
 
     function mostrarError(t, foco) {
@@ -200,21 +266,38 @@
         modoLic = b.dataset.lic;
         main.querySelectorAll('[data-lic]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
         $('lic-f').hidden = modoLic !== 'fecha';
+        if ($('fotos-licencia')) $('fotos-licencia').hidden = modoLic === 'no_tengo';
+        nuevoIntento();
         return;
       }
       if (b.id === 'otra') { entrada(); return; }
       if (b.id !== 'enviar') return;
       const r = reunir();
       if (r.error) { mostrarError(r.error, r.foco); return; }
-      if (!Object.keys(r.c).length) { mostrarError('No cambiaste nada. Si tus datos están bien, ya puedes cerrar esta página.'); return; }
-      b.disabled = true; b.textContent = 'Enviando…';
-      const s = await rpc('colab_vigencias_enviar', { p_llave: llave, p_num: num, p_campos: r.c });
+      const conFotos = Object.keys(r.f).length > 0;
+      if (!Object.keys(r.c).length && !conFotos) { mostrarError('No cambiaste nada. Si tus datos están bien, ya puedes cerrar esta página.'); return; }
+      if (r.faltan.length && !sinFoto) {
+        sinFoto = true;
+        b.textContent = 'Enviar sin foto';
+        mostrarError('Falta la foto de: ' + r.faltan.map(x => x.t).join(', ') + '. Agrégala arriba para que puedan comprobar la fecha. Si ahora no puedes, envía sin ella.');
+        return;
+      }
+      b.disabled = true; b.textContent = conFotos ? 'Enviando las fotos… no cierres la página' : 'Enviando…';
+      $('e').hidden = true;
+      const cuerpo = { p_llave: llave, p_num: num, p_campos: r.c };
+      if (conFotos) cuerpo.p_fotos = r.f;
+      const s = await rpc('colab_vigencias_enviar', cuerpo);
       if (s && s.ok) {
-        main.innerHTML = '<section class="caja listo"><div class="m" aria-hidden="true">✓</div><h2>Listo, lo recibimos</h2><p>' + DOC.filter(x => r.c[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, r.c[x.k])) + '</b>').join('<br>') + '</p><p>Una persona lo revisará. Si quieres ver en qué va, vuelve a escanear tu código.</p></section>';
+        main.innerHTML = '<section class="caja listo"><div class="m" aria-hidden="true">✓</div><h2>Listo, lo recibimos</h2><p>' + DOC.filter(x => r.c[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, r.c[x.k])) + '</b>').concat(losNombres(Object.keys(r.f))).join('<br>') + '</p><p>Una persona lo revisará. Si quieres ver en qué va, vuelve a escanear tu código.</p></section>';
         window.scrollTo(0, 0);
         return;
       }
-      b.disabled = false; b.textContent = 'Enviar para revisión';
+      b.disabled = false; b.textContent = sinFoto ? 'Enviar sin foto' : 'Enviar para revisión';
+      if (s && s.error === 'foto') {
+        const x = Object.values(FOTOS).flat().find(y => y.t === s.campo);
+        mostrarError('No se pudo recibir la ' + (x ? x.n.replace(/^F/, 'f') : 'foto') + '. Tómala de nuevo y envía otra vez.');
+        return;
+      }
       mostrarError(s && s.error === 'datos' ? 'Revisa la fecha de: ' + (DOC.find(x => x.k === s.campo) || { t: 'tus documentos' }).t + '.' : texto(s && s.error), s && s.campo ? 'v-' + s.campo : '');
     });
 
