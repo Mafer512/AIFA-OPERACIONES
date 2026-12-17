@@ -210,6 +210,8 @@
         const cabeza = (sd, extra) => '<header class="segj-head">' +
             '<span class="segj-marca"><i class="fas fa-person-chalkboard"></i></span>' +
             '<span class="segj-tit"><b>Modo junta</b><small>' + esc(sd == null ? 'Elige qué van a revisar' : dela(sd).nombre) + '</small></span>' +
+            // Las alas son imagen y el nombre es texto: en blanco se lee sobre el fondo oscuro.
+            '<span class="segj-logo" role="img" aria-label="Aeropuerto Internacional Felipe Ángeles"><img src="images/aifa-alas.png" alt="" width="440" height="172"><small>Aeropuerto Internacional</small><b>Felipe Ángeles</b></span>' +
             (extra || '') +
             '<span class="segj-head-acc">' +
               (document.documentElement.requestFullscreen ? '<button type="button" class="segj-ib" data-j="pantalla" aria-label="Pantalla completa"' + P.tip('Pantalla completa', 'Para proyectarla en la junta.', { ico: 'expand' }) + '><i class="fas fa-expand"></i></button>' : '') +

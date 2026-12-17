@@ -3069,7 +3069,18 @@ html.segj-on { overflow: hidden; }
 .segj button:disabled { cursor: default; }
 .seg-root .segj:focus, .segj:focus-visible { outline: none; }
 .segj :focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
-.segj-head { display: flex; align-items: center; gap: 12px; padding: 12px clamp(14px, 2.4vw, 34px); padding-top: calc(12px + env(safe-area-inset-top)); flex: none; }
+.segj-head { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px clamp(14px, 2.4vw, 34px); padding-top: calc(12px + env(safe-area-inset-top)); flex: none; }
+/* El logo del aeropuerto, al centro de arriba; en pantallas chicas, sólo las alas a la izquierda. */
+.segj-logo { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; line-height: 1.12; text-transform: uppercase; pointer-events: none; white-space: nowrap; }
+.segj-logo img { display: block; width: clamp(104px, 9vw, 168px); height: auto; margin-bottom: 5px; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .35)); }
+.segj-logo small { font-size: clamp(.56rem, .62vw, .74rem); letter-spacing: .09em; color: #d5e3f0; }
+.segj-logo b { font-size: clamp(.68rem, .78vw, .94rem); letter-spacing: .07em; font-weight: 800; }
+@media (min-width: 1100px) and (min-height: 561px) { .segj-head { min-height: clamp(96px, 7.6vw, 136px); } }
+@media (max-width: 1099.98px), (max-height: 560px) {
+    .segj-logo { position: static; transform: none; order: -1; flex: none; }
+    .segj-logo img { width: 62px; margin: 0; }
+    .segj-logo small, .segj-logo b, .segj .segj-marca { display: none; }
+}
 .segj-marca { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px; background: rgba(255, 255, 255, .12); font-size: 1.15rem; }
 .segj-tit { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .segj-tit b { font-size: 1.05rem; font-weight: 800; }
