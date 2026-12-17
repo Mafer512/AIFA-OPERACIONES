@@ -39540,6 +39540,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <button type="button" class="veh-kpi" style="--k:#b45309" data-veh-kpi="mantenimiento" aria-pressed="false" title="Ver sólo los que están en mantenimiento"><span class="veh-kpi-ic"><i class="fas fa-screwdriver-wrench"></i></span><div><b id="veh-kpi-mantenimiento">—</b><small>En mantenimiento</small></div></button>
                     <button type="button" class="veh-kpi" style="--k:#b91c1c" data-veh-kpi="poliza" aria-pressed="false" title="Ver los vehículos con póliza por vencer"><span class="veh-kpi-ic"><i class="fas fa-shield-halved"></i></span><div><b id="veh-kpi-vigencia">—</b><small>Pólizas por vencer</small></div></button>
                     <button type="button" class="veh-kpi" style="--k:#0e7f96" data-veh-kpi="verif" aria-pressed="false" title="Ver los vehículos con verificación por atender"><span class="veh-kpi-ic"><i class="fas fa-clipboard-check"></i></span><div><b id="veh-kpi-verif">—</b><small>Verificaciones por atender</small></div></button>
+                    <button type="button" class="veh-kpi" style="--k:#a86f12" data-veh-kpi="tanque" aria-pressed="false" title="Ver los vehículos que tendrían poco combustible, según sus tickets" hidden><span class="veh-kpi-ic"><i class="fas fa-gas-pump"></i></span><div><b id="veh-kpi-tanque">—</b><small>Tanques bajos</small></div></button>
                   </div>
 
                   <!-- ── Próximos vencimientos (lo mismo que llega en los avisos) ── -->
@@ -39596,6 +39597,11 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                         <button type="button" id="veh-avisos-btn" class="btn btn-sm rounded-pill px-3 veh-btn-avisos"
                                 onclick="window.vehiculosModule.abrirAvisos()" title="Avisos de vencimientos en tu teléfono o computadora">
                           <i class="fas fa-bell me-1"></i><span>Avisos</span>
+                        </button>
+                        <button type="button" id="veh-gas-btn" class="btn btn-sm btn-outline-primary rounded-pill px-3 d-none"
+                                onclick="window.vehiculosModule.abrirCombustible()"
+                                title="Tickets y gasto de combustible de toda la flota">
+                          <i class="fas fa-gas-pump me-1"></i>Combustible
                         </button>
                         <button class="btn btn-sm btn-outline-primary rounded-pill px-3"
                                 onclick="window.vehiculosModule.openMantAllModal()"
@@ -43068,7 +43074,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
     <script src="js/gtrans-preventivos.js?v=2"></script>
     <link rel="stylesheet" href="js/combustibles/combustibles.css?v=1">
     <script src="js/combustibles/combustibles.js?v=1"></script>
-    <script src="js/vehiculos.js?v=10-indicadores"></script>
+    <script src="js/documento-foto.js?v=20261217a"></script>
+    <script src="js/vehiculos-combustible.js?v=20261217a"></script>
+    <script src="js/vehiculos.js?v=11-combustible"></script>
     <script src="js/muebles-bienes.js?v=10-ficha"></script>
     <!-- Seguimiento · Dirección de Operación (sólo cuentas con acceso; db/create_seguimiento.sql) -->
     <link rel="stylesheet" href="seguimiento.css?v=53">

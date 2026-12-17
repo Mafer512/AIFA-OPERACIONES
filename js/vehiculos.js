@@ -136,6 +136,7 @@
         set('veh-kpi-mantenimiento', mant);
         set('veh-kpi-vigencia',    porVencer);
         set('veh-kpi-verif',       data.filter(FOCOS.verif.entra).length);
+        if (gas) set('veh-kpi-tanque', data.filter(FOCOS.tanque.entra).length);
         pintarIndicadores();
         pintarVencimientos();
     }
@@ -234,6 +235,7 @@
               <div class="vc-h"><div><h6>${e(fullName)}</h6><small>${[v.tipo_vehiculo, v.anio_modelo ? `Modelo ${v.anio_modelo}` : ''].filter(Boolean).map(e).join(' · ')}</small></div>
                 ${v.placas ? `<span class="veh-placa">${e(v.placas)}</span>` : ''}</div>
               <div class="vc-datos">${dato('fa-gas-pump', v.combustible)}${dato('fa-gears', v.transmision)}${dato('fa-palette', v.color)}</div>
+              ${gas ? gas.miniHTML(v) : ''}
               ${docsChipsHTML(v)}
               <div class="vc-pie"><span><small>Póliza</small>${insuranceBadge(v.vigencia_seguro)}</span>
                 <button type="button" onclick="event.stopPropagation();window.vehiculosModule.openDetail('${v.id}')">Ver ficha<i class="fas fa-arrow-right"></i></button></div>
@@ -683,7 +685,7 @@
           button.veh-kpi.is-on{border-color:var(--k);background:color-mix(in srgb,var(--k) 6%,#fff);box-shadow:inset 0 -3px 0 var(--k)}
           button.veh-kpi.is-on .veh-kpi-ic{background:var(--k);color:#fff}
           .veh-foco{display:flex;align-items:center;gap:.75rem;margin-bottom:1rem;padding:.7rem 1rem;border-radius:14px;color:#fff;background:linear-gradient(135deg,#12304f,#1f5f99);scroll-margin-top:90px}
-          .veh-foco[hidden]{display:none}
+          .veh-foco[hidden],.veh-kpi[hidden]{display:none}
           .veh-foco div{flex:1;min-width:0}.veh-foco b{display:block;font-size:.92rem}.veh-foco small{font-size:.78rem;color:#d6e3f1}
           .veh-foco button{flex:none;min-height:0;display:inline-flex;align-items:center;gap:.4rem;border:0;border-radius:999px;padding:.45rem .9rem;background:#fff;color:#12304f;font-size:.78rem;font-weight:700}
           .veh-foco button:hover{background:#e8eff7}
@@ -1372,8 +1374,8 @@
         });
     }
 
-    // Visor de cualquier PDF del bucket privado vehiculos-resguardos.
-    async function openPdfViewer({ vehId, path, nombre, meta }) {
+    // Visor de cualquier PDF de un bucket privado (por omisión, vehiculos-resguardos).
+    async function openPdfViewer({ vehId, path, nombre, meta, bucket = 'vehiculos-resguardos' }) {
         const id = vehId;
         ensureViewerUI();
 
@@ -1382,7 +1384,7 @@
         try {
             const supabase = await window.ensureSupabaseClient();
             const { data, error } = await supabase.storage
-                .from('vehiculos-resguardos')
+                .from(bucket)
                 .createSignedUrl(path, 300);
             if (error) throw error;
             if (!window.pdfjsLib?.getDocument) throw new Error('El visor PDF no está disponible en este momento.');
@@ -1917,6 +1919,8 @@
           <div class="vf-cuerpo">
             <section class="vf-semaforo" id="veh-ficha-semaforo" data-veh="${v.id}" aria-label="Vencimientos">${semaforoFichaHTML(v)}</section>
 
+            ${gas ? gas.fichaHTML(v) : ''}
+
             <div class="vf-cols">
               <section class="vf-card">
                 <h6><i class="fas fa-id-card"></i>Datos de registro</h6>
@@ -1995,12 +1999,14 @@
 
         const detailEl = document.getElementById('veh-detail-modal');
         const modal = bootstrap.Modal.getOrCreateInstance(detailEl);
-        if (foco === 'mant_realizado') {
+        const destino = { mant_realizado: 'veh-ficha-mant', combustible: 'veh-ficha-gas' }[foco];
+        if (destino) {
             detailEl.addEventListener('shown.bs.modal', () => {
-                document.getElementById('veh-ficha-mant')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                document.getElementById(destino)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }, { once: true });
         }
         modal.show();
+        if (gas) gas.animar();
         loadMantenimientos(v.id);
     }
 
@@ -2417,7 +2423,7 @@
             state.all    = data || [];
             state.loaded = true;
             ensureDocsStyles();
-            await Promise.all([loadDocs(supabase), loadMants(supabase)]);
+            await Promise.all([loadDocs(supabase), loadMants(supabase), gas ? gas.cargar(supabase) : null]);
 
             // Detectar rol admin
             const role = sessionStorage.getItem('user_role') || '';
@@ -2426,6 +2432,7 @@
             // Mostrar botón agregar si admin
             const addBtn = document.getElementById('veh-add-btn');
             if (addBtn) addBtn.classList.toggle('d-none', !state.isAdmin);
+            mostrarCombustible();
 
             applyFilters();
         } catch (err) {
@@ -2758,6 +2765,19 @@
         load();
     }
 
+    // ── Combustible (js/vehiculos-combustible.js; sin ese archivo, el catálogo sigue igual) ──
+    const gas = window.VehiculosCombustible ? window.VehiculosCombustible.conectar({
+        state, escapeHtml, formatDate, formatMoney, hoyISO, showToast, quienSoy, esPdf, openPdfViewer, openDetail, repintar: applyFilters
+    }) : null;
+    if (gas) FOCOS.tanque = gas.foco;
+
+    function mostrarCombustible() {
+        if (!gas) return;
+        document.getElementById('veh-gas-btn')?.classList.remove('d-none');
+        document.querySelector('#veh-kpi-row [data-veh-kpi="tanque"]')?.removeAttribute('hidden');
+        document.getElementById('veh-kpi-row')?.classList.add('con-gas');
+    }
+
     // ── API pública ───────────────────────────────────────────
     window.vehiculosModule = {
         init,
@@ -2775,6 +2795,7 @@
         viewResguardoPdf,
         removeResguardoPdf,
         openDocsModal,
+        abrirCombustible: () => { if (gas) gas.abrirFlota(); },
         viewDocPdf,
         viewMantPdf,
         attachPdf,
