@@ -1011,6 +1011,7 @@
             if (nodo && titular && titular.fijo) acciones.push('<button type="button" data-acc="quitar-titular" title="Quitar como titular fijado"><i class="fas fa-star-half-stroke"></i></button>');
             acciones.push('<button type="button" data-acc="colocar" data-num="' + esc(p.num) + '" title="Cambiarlo de área: después toca el área en el organigrama"><i class="fas fa-right-left"></i></button>');
         }
+        if (o.ensayo) acciones.push('<button type="button" data-acc="ensayo-persona" data-num="' + esc(p.num) + '" title="¿Qué pasa si… se va, cambia de puesto o de área?"><i class="fas fa-flask"></i></button>');
         if (o.verFicha) acciones.push('<button type="button" data-acc="ficha" data-num="' + esc(p.num) + '" title="Ver su ficha"><i class="fas fa-id-card"></i></button>');
         const tag = (p.origen === 'comision' ? '<span class="og-tag" title="Ubicado por su comisión">comisión</span>' : '')
             + (titular && titular.deOtraArea ? '<span class="og-tag og-tag-tambien" title="Está en otra área y también tiene ésta a su cargo">también a cargo</span>' : '')
@@ -1580,7 +1581,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         colocando: null, cola: Promise.resolve(), natural: null, tx: 0, ty: 0, zoomNitido: 1,
         areasFilas: [], areasOk: false, colocandoArea: null,
         abiertos: new Set(),        // tarjetas con su equipo desplegado (compactas al empezar)
+        modoEsp: null, hoy: null,   // 'tiempo' o 'ensayo' (js/colab-organigrama-tiempo.js) y el día que se ve
     };
+    let tiempo = null;              // la máquina del tiempo y los ensayos, si ese archivo está cargado
 
     function $(id) { return root.document.getElementById(id); }
 
@@ -1594,6 +1597,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             fotoBase: st.ctx && st.ctx.fotoBase,
             fotoExts: st.ctx && st.ctx.fotoExts,
             verFicha: Boolean(st.ctx && typeof st.ctx.verFicha === 'function'),
+            ensayo: st.modoEsp === 'ensayo',
             abiertos: st.abiertos,
         };
     }
@@ -1650,6 +1654,15 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         ((st.ctx && st.ctx.contenedor) || doc.body).appendChild(el);
         ponerColores(leerColores());
         conectar(el);
+        if (root.ColabOrganigramaTiempo) {
+            tiempo = root.ColabOrganigramaTiempo.crear({
+                st, SIN_AREA, abreviar, aviso, dialogo, mensaje, reconstruir, recargar, seleccionar, irAPersona, personaPorNum,
+                empezarColocar, terminarColocar, limitar, aplicarVista,
+                quitarAviso: () => { const t = $('og-toast'); if (t) t.classList.remove('on', 'con-accion'); },
+                construir: (filas, titulares, areas, hoy) => construirModelo(filas, { get: st.ctx.get, policy: st.ctx.policy, titulares, areas: prepararAreas(areas), today: hoy }),
+            });
+            tiempo.conectar(el);
+        }
         return el;
     }
 
@@ -1798,6 +1811,10 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
     function aviso(txt, error, fijo, accion) {
         const t = $('og-toast');
         if (!t) return;
+        if (st.modoEsp === 'ensayo') {           // en un ensayo no se guarda nada: que no diga lo contrario
+            if (txt === 'Guardando…') return;
+            txt = String(txt).replace(/^Listo: /, 'Ensayo: ');
+        }
         t.textContent = txt;
         if (accion) {
             const b = root.document.createElement('button');
@@ -1870,6 +1887,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         medirLienzo();
         aplicarVista();
         pintarBotonesEquipos();
+        if (tiempo) tiempo.alPintar();
     }
 
     function pintar() {
@@ -2393,17 +2411,19 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         const a = $('og-aviso');
         if (!a) return;
         let txt = '';
-        if (!st.ctx.puedeEditar) txt = 'Solo consulta: para reacomodar personas se necesita permiso de edición en Colaboradores.';
+        if (st.modoEsp) txt = '';
+        else if (!st.ctx.puedeEditar) txt = 'Solo consulta: para reacomodar personas se necesita permiso de edición en Colaboradores.';
         else if (!st.titularesOk || !st.areasOk) txt = 'Para fijar titulares a mano y acomodar áreas (que una dependa de otra, agregar o borrar tarjetas), corre db/colab_organigrama.sql en Supabase.';
         a.textContent = txt;
         a.hidden = !txt;
     }
 
     function reconstruir() {
-        st.modelo = construirModelo(st.filas, { get: st.ctx.get, policy: st.ctx.policy, titulares: st.titulares, areas: prepararAreas(st.areasFilas) });
+        st.modelo = construirModelo(st.filas, { get: st.ctx.get, policy: st.ctx.policy, titulares: st.titulares, areas: prepararAreas(st.areasFilas), today: st.hoy || undefined });
         if (st.sel && st.sel !== SIN_AREA && !st.modelo.nodos.has(st.sel)) st.sel = null;
         pintarAviso();
         pintar();
+        if (tiempo) tiempo.alReconstruir();
     }
 
     async function recargar(forzar) {
@@ -2529,7 +2549,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             + (mismo ? '' : '<p class="og-dlg-de">Hoy: ' + esc(dondeEsta(p)) + '</p>')
             + '<p class="og-dlg-de">' + (mismo ? 'Área: ' : 'Pasa a: ') + '<b>' + esc(rutaTexto(destino)) + '</b></p>'
             + extras.map(c => '<p class="og-dlg-de">' + esc(c.texto) + '</p>').join('')
-            + (!mismo ? '<p class="og-dlg-de">Como integrante o titular, se actualiza su comisión en la ficha y queda en su historial. '
+            + (!mismo ? '<p class="og-dlg-de">' + (st.modoEsp === 'ensayo' ? 'Es un ensayo: su ficha no cambia. ' : 'Como integrante o titular, se actualiza su comisión en la ficha y queda en su historial. ')
                 + (st.titularesOk && origen && !p.oculto ? '<b>Sólo a cargo</b>: se queda en su área y además encabeza ésta (p. ej. un subdirector que también lleva una gerencia).' : '') + '</p>' : '');
         const r = await dialogo(html, botones);
         if (!r) return;
@@ -2749,6 +2769,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
 
     /** Llegó un cambio de la base: se junta lo que llegue en medio segundo y se aplica. */
     function remoto(tipo, payload) {
+        // Viendo otro día o ensayando, lo de verdad se vuelve a leer al salir.
+        if (tiempo && tiempo.remoto()) return;
         if (!rt.pend) rt.pend = pendVacio();
         if (tipo === 'areas') rt.pend.areas = true;
         else if (tipo === 'titulares') rt.pend.titulares = true;
@@ -2933,7 +2955,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         st.cola = st.cola.then(async () => {
             try {
                 for (const op of hacer) await guardarArea(op);
-                if (typeof root.logHistory === 'function') { try { await root.logHistory('EDITAR', 'Colaboradores', 'organigrama', { summary: listo }); } catch (_) { /* el cambio ya quedó */ } }
+                if (!st.modoEsp && typeof root.logHistory === 'function') { try { await root.logHistory('EDITAR', 'Colaboradores', 'organigrama', { summary: listo }); } catch (_) { /* el cambio ya quedó */ } }
                 aviso(listo, false, false, sinDeshacer ? null : { txt: 'Deshacer', fn: () => cambiarAreas(inversa, 'Listo: quedó como estaba.', selAntes, true) });
             } catch (err) {
                 await cargarAreas();
@@ -3756,6 +3778,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             if (acc === 'cerrar-panel') { seleccionar(null); return; }
             if (acc === 'ir') { seleccionar(b.dataset.clave, true); return; }
             if (acc === 'colocar') { empezarColocar(personaPorNum(b.dataset.num)); return; }
+            if (acc === 'ensayo-persona') { if (tiempo) tiempo.opcionesPersona(b.dataset.num); return; }
             if (acc === 'titular') { const p = personaPorNum(b.dataset.num); const n = nodoDePersona(p); if (p && n) ejecutar(p, n, true); return; }
             if (acc === 'quitar-titular') { quitarTitular(st.sel); return; }
             if (acc === 'area-mover') { empezarColocarArea(st.sel); return; }
@@ -3958,9 +3981,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         return d.getDate() + ' de ' + MESES[d.getMonth()] + ' de ' + d.getFullYear();
     }
 
-    function nombreDescarga(fmt, modo, d) {
+    function nombreDescarga(fmt, modo, d, prefijo) {
         const p = n => String(n).padStart(2, '0');
-        return 'Organigrama ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+        return (prefijo || 'Organigrama') + ' ' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
             + (modo === 'cargos' ? ' (solo cargos)' : '') + '.' + fmt;
     }
 
@@ -4384,8 +4407,9 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             await Promise.all([cargarLibreria('html2canvas'), cargarLibreria(fmt.lib)]);
             const o = opcionesDescarga(ops);
             const pags = paginasDescarga(st.modelo, o, ops.porArea);
-            const hoy = new Date();
-            const info = { sub: DO, fecha: fechaLarga(hoy), modo: ops.modo, hoja: ops.hoja, cifras: resumenDescarga(st.modelo, ops.modo) };
+            const otro = tiempo && tiempo.paraDescarga(new Date());       // otro día, o un ensayo
+            const hoy = (otro && otro.fecha) || new Date();
+            const info = { sub: DO, fecha: otro ? otro.texto : fechaLarga(hoy), modo: ops.modo, hoja: ops.hoja, cifras: resumenDescarga(st.modelo, ops.modo) };
             const imgs = [];
             for (let i = 0; i < pags.length; i++) {
                 avanza('Dibujando ' + (i ? abreviar(pags[i].titulo) : 'la vista general') + ' · ' + (i + 1) + ' de ' + pags.length, (i + 0.3) / (pags.length + 1));
@@ -4394,7 +4418,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
             }
             avanza('Armando el archivo…', pags.length / (pags.length + 1));
             await cuadro();
-            const nombre = nombreDescarga(ops.fmt, ops.modo, hoy);
+            const nombre = nombreDescarga(ops.fmt, ops.modo, hoy, otro && otro.prefijo);
             if (ops.fmt === 'pdf') hacerPdf(pags, imgs, info, nombre);
             else if (ops.fmt === 'docx') await hacerDocx(pags, imgs, info, nombre);
             else await hacerPptx(pags, imgs, info, nombre);
@@ -4482,6 +4506,8 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
                 + it('fa-hand-pointer', '#b45309', 'Ver un área', (tactil ? 'Toca' : 'Haz clic en') + ' una tarjeta: a la derecha se abre quién está ahí, su titular y sus plazas. ' + (tactil ? '' : 'Con doble clic la acercas.'))
                 + it('fa-users-viewfinder', '#8f2746', 'Desplegar a su equipo', (tactil ? 'Toca' : 'Haz clic en') + ' el <b>número</b> de una tarjeta: debajo salen las personas a su cargo, con su puesto y su nivel. Otra vez, y queda sólo el número. Con «Equipos» <i class="fas fa-angles-down"></i> <i class="fas fa-angles-up"></i>, arriba, se hace con todas.')
                 + it('fa-search', '#12304f', 'Buscar', 'Escribe un nombre, puesto o área en «Buscar» y elige el resultado: te lleva directo a su tarjeta, o a la persona dentro de su equipo.')
+                + it('fa-clock-rotate-left', '#b45309', 'En el tiempo', '«En el tiempo» enseña cómo estaba el organigrama en meses pasados: mueve la barra, o toca ▶ para verlo pasar. Las cifras dicen quién llegó, se fue o cambió de área desde entonces.')
+                + it('fa-flask', '#0f766e', '¿Qué pasa si…?', 'Un ensayo: mueve personas y áreas, simula una baja o un ascenso y ve qué queda sin titular. Nada se guarda; lo puedes descargar o copiar.')
                 + it('fa-image-portrait', '#8f2746', 'Foto en grande', tactil ? 'En el panel, toca la persona para ver su ficha.' : 'Pasa el mouse sobre una foto para verla en grande.')
                 + it('fa-briefcase', '#5d7086', 'Personas o Solo cargos', '«Solo cargos» enseña los puestos y las vacantes, sin nombres: útil para presentar la estructura.')
                 + it('fa-users', '#2b7a4b', 'Quién más lo ve', 'Arriba aparecen las iniciales de quien tiene abierto el organigrama al mismo tiempo. Lo que cambien se ve aquí solo.')
@@ -4557,6 +4583,7 @@ ul.og-fila>li.og-li-col::after,ul.og-fila>li.og-li-col::before{height:8px}
         st.ctx = ctx;
         renovarMinis();
         const el = crearModal();
+        if (tiempo) { tiempo.reiniciar(); st.ctx = ctx; }
         terminarColocar();           // cada vez que se abre, empieza limpio
         st.sel = null;
         const bs = root.bootstrap;
