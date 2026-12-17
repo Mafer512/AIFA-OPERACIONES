@@ -134,6 +134,8 @@
        «Valida» en Acceso (sólo lo de su área). */
     const puedeValidar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
     const requiereValidar = () => Boolean(state.conValidacion) && !puedeValidar();
+    /** Un admin valida siempre, salvo que haya quitado su casilla «Valida» (db/seguimiento_admin_valida.sql). */
+    const adminValida = () => esAdmin() && state.adminValida !== false;
     /* Validación por niveles (db/seguimiento_cadena.sql): al entregar, la tarea lleva su
        cadena (Coordinación → Gerencia → Subdirección → Dirección, según el organigrama)
        y cada quien la valida cuando le toca. Sin cadena, valida quien siempre validó. */
@@ -154,10 +156,11 @@
     function esMiTurno(t) {
         if (!meToca(t)) return false;
         const p = pasoActual(t);
-        if (!p) return true;
+        // Un admin que quitó su casilla «Valida» puede validar si la abre, pero ya no se le cuenta.
+        if (!p) return !esAdmin() || adminValida();
         const yo = String(usuario().email || '').toLowerCase();
-        // El paso de la Dirección sin titular con usuario: le toca a cualquier admin.
-        if (p.admins) return esAdmin();
+        // El paso de la Dirección sin titular con usuario: le toca a cualquier admin (que valida).
+        if (p.admins) return adminValida();
         return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador) && !p.admin);
     }
     /* Eliminar: sólo el admin, o quien valida (sólo lo de su área: la base lo
@@ -508,7 +511,16 @@
     async function cargarMiArea(c) {
         state.area = C.ALCANCE_DIRECCION;
         state.validador = false;
-        if (!state.rol || state.rol === 'instalar' || state.rol === 'admin') return;
+        state.adminValida = true;
+        if (!state.rol || state.rol === 'instalar') return;
+        if (state.rol === 'admin') {
+            // Un admin ve toda la Dirección; sólo se lee si quitó su casilla «Valida» (db/seguimiento_admin_valida.sql).
+            try {
+                const { data, error } = await c.from('seguimiento_acceso').select('*').eq('email', state.sesion.email).limit(1);
+                if (!error && data && data[0]) state.adminValida = data[0].admin_valida !== false;
+            } catch (_) { /* como siempre: valida */ }
+            return;
+        }
         try {
             const { data, error } = await c.from('seguimiento_acceso').select('*').eq('email', state.sesion.email).limit(1);
             if (!error && data && data[0]) {
@@ -1187,7 +1199,7 @@
             const { data, error } = await c.from('seguimiento_acceso').select('*');
             if (error || !Array.isArray(data)) return [];
             const ger = String(t.gerencia || '').trim().toLowerCase();
-            return data.filter(a => a.email !== usuario().email && (a.rol === 'admin' || (a.rol === 'editor' && a.puede_validar === true && (
+            return data.filter(a => a.email !== usuario().email && ((a.rol === 'admin' && a.admin_valida !== false) || (a.rol === 'editor' && a.puede_validar === true && (
                 !a.subdireccion || (a.subdireccion === t.subdireccion && (!a.gerencia || !ger || String(a.gerencia).trim().toLowerCase() === ger))))))
                 .map(a => a.nombre || a.email.split('@')[0]);
         } catch (_) { return []; }
@@ -6430,8 +6442,17 @@
     function casillaValida(a, conValidadores) {
         const nombre = a.nombre || a.email.split('@')[0];
         if (a.rol === 'admin') {
-            return '<label class="seg-acc-valida is-fija"' + tip('Valida siempre', 'Un admin (el Director) valida todas las tareas entregadas.', { ico: 'stamp' }) + '>' +
-                '<input type="checkbox" checked disabled aria-label="' + esc(nombre) + ' valida tareas"><span><i class="fas fa-stamp"></i>Valida</span></label>';
+            // Con db/seguimiento_admin_valida.sql, un admin también puede dejar de validar sin dejar de ser admin.
+            if (!('admin_valida' in a)) {
+                return '<label class="seg-acc-valida is-fija"' + tip('Valida siempre', 'Un admin (el Director) valida todas las tareas entregadas.', { ico: 'stamp' }) + '>' +
+                    '<input type="checkbox" checked disabled aria-label="' + esc(nombre) + ' valida tareas"><span><i class="fas fa-stamp"></i>Valida</span></label>';
+            }
+            const siAdm = a.admin_valida !== false;
+            return '<label class="seg-acc-valida' + (siAdm ? ' is-on' : '') + '"' +
+                tip(siAdm ? 'Valida las tareas entregadas' : 'Admin que no valida',
+                    siAdm ? 'Le llegan las tareas por validar de toda la Dirección. Clic para quitárselo: sigue siendo Admin.'
+                        : 'Sigue siendo Admin, pero ya no le llegan las tareas por validar (si abre una, la puede validar). Clic para que vuelva a validar.', { ico: 'stamp' }) + '>' +
+                '<input type="checkbox" data-acc-valida="' + esc(a.email) + '" data-acc-admin="1"' + (siAdm ? ' checked' : '') + ' aria-label="' + esc(nombre) + ' valida tareas"><span><i class="fas fa-stamp"></i>Valida</span></label>';
         }
         if (!conValidadores) {
             return '<label class="seg-acc-valida is-off"' + tip('Falta preparar la base', 'Corre db/seguimiento_validadores.sql en Supabase para marcar quién más valida.', { ico: 'database' }) + '>' +
@@ -7951,9 +7972,16 @@
             if (v) {
                 const email = v.dataset.accValida;
                 const si = v.checked;
-                sb().then(c => c.from('seguimiento_acceso').update({ puede_validar: si }).eq('email', email)).then(r => {
+                const deAdmin = v.dataset.accAdmin === '1';
+                const esYoMismo = String(email).toLowerCase() === String(usuario().email || '').toLowerCase();
+                sb().then(c => c.from('seguimiento_acceso').update(deAdmin ? { admin_valida: si } : { puede_validar: si }).eq('email', email)).then(r => {
                     if (r.error) { v.checked = !si; toast('No se cambió: ' + errTxt(r.error), 'error'); return; }
-                    toast(si ? email.split('@')[0] + ' ya puede validar las tareas de su área. Se aplica cuando vuelva a entrar.'
+                    if (deAdmin && esYoMismo) { state.adminValida = si; renderPronto(); }
+                    const quien = esYoMismo ? 'Tú' : email.split('@')[0];
+                    toast(deAdmin
+                        ? (si ? quien + (esYoMismo ? ' vuelves a validar' : ' vuelve a validar') + ' las tareas entregadas.'
+                            : quien + (esYoMismo ? ' ya no validas' : ' ya no valida') + ' tareas: ' + (esYoMismo ? 'sigues' : 'sigue') + ' siendo Admin.')
+                        : si ? email.split('@')[0] + ' ya puede validar las tareas de su área. Se aplica cuando vuelva a entrar.'
                         : email.split('@')[0] + ' ya no valida tareas.', 'ok');
                     cargarAcceso();
                 });
