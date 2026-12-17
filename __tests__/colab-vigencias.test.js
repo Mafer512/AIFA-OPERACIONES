@@ -168,6 +168,7 @@ describe('la pantalla', () => {
         await abrir({}, 'aprobar');
         expect($('#vig-n').textContent).toBe('1');
         expect($('.vig-sol').textContent).toContain('9 may 2028');
+        expect($('.vig-ya')).toBeNull();
         $('input[data-campo="licencia"]').checked = false;
         tocar('[data-vig="aprobar"]');
         await esperar(); await esperar();
@@ -175,6 +176,14 @@ describe('la pantalla', () => {
         expect(r[1]).toEqual({ p_id: 7, p_campos: ['tia'], p_nota: null, p_nombre: 'Editora Demo', p_visto: '2026-12-16T18:00:00Z' });
         expect(abierto.alAprobar).toHaveBeenCalledWith('102', { vig_credencial: '09/05/2028', vig_ine: '2030', vig_licencia: 'Permanente', licencia: 'Sí' });
         expect($('.vig-sol')).toBeNull();
+    });
+    test('a quien aprueba se le marca la fecha que ya venció', async () => {
+        const antes = solicitudes[0].campos;
+        solicitudes[0].campos = { tia: '2025-05-24', licencia: 'no_tengo' };
+        await abrir({}, 'aprobar');
+        solicitudes[0].campos = antes;
+        expect(document.querySelectorAll('.vig-ya')).toHaveLength(1);
+        expect($('.vig-cambio').textContent).toContain('Ya venció');
     });
     test('para no aprobar hay que decir por qué; si la base falla, la corrección sigue ahí', async () => {
         await abrir({}, 'aprobar');
@@ -372,6 +381,43 @@ describe('la página del QR', () => {
             tocar('#enviar');
             await esperar(); await esperar();
             expect(pedidos[1][1]).not.toHaveProperty('p_fotos');
+        });
+        test('una fecha que ya pasó se avisa al escribirla y se pregunta antes de enviar', async () => {
+            await abrirCon();
+            camaras.foto_tia(F);
+            const escribir = v => { $('#v-tia').value = v; $('#v-tia').dispatchEvent(new Event('input', { bubbles: true })); };
+            escribir('2025-05-24');
+            expect($('#paso-tia').textContent).toContain('ya pasó');
+            tocar('#enviar');
+            await esperar();
+            expect(pedidos).toHaveLength(1);
+            expect($('#e').textContent).toContain('Ya venció: TIA (24 may 2025)');
+            expect($('#e').textContent).not.toContain('Falta la foto');
+            expect($('#enviar').textContent).toBe('Sí, enviar así');
+            // Cambia la fecha: se vuelve a preguntar si también ya pasó, y con una vigente no.
+            escribir('2025-05-25');
+            expect($('#enviar').textContent).toBe('Enviar para revisión');
+            tocar('#enviar');
+            await esperar();
+            expect(pedidos).toHaveLength(1);
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1].p_campos).toEqual({ tia: '2025-05-25' });
+        });
+        test('con fecha vigente no hay aviso de vencida', async () => {
+            await abrirCon();
+            camaras.foto_tia(F);
+            $('#v-tia').value = '2045-01-01';
+            $('#v-tia').dispatchEvent(new Event('input', { bubbles: true }));
+            expect($('#paso-tia')).toBeNull();
+            tocar('[data-ed="ine"]');
+            $('#v-ine').value = '20';
+            $('#v-ine').dispatchEvent(new Event('input', { bubbles: true }));
+            expect($('#paso-ine')).toBeNull();
+            $('#v-ine').value = '2031';
+            tocar('#enviar');
+            await esperar(); await esperar();
+            expect(pedidos[1][1].p_campos).toEqual({ tia: '2045-01-01' });
         });
         test('se puede mandar sólo la foto; la de la licencia no, si dice que no tiene', async () => {
             await abrirCon();

@@ -37,6 +37,7 @@
     .cab button{flex:none;padding:.4rem .85rem;min-height:2.5rem;font-size:.9rem}
     .ed[hidden],[hidden]{display:none!important}
     .falta{display:block;font-size:.84rem;color:#475569;margin-top:.15rem}
+    .paso{border-left:4px solid #b91c1c;background:#fef2f2;border-radius:.5rem;padding:.5rem .7rem;font-size:.9rem!important;color:#7f1d1d!important;margin:.5rem 0 0!important}
     .fotos{--accent:#0d2152;--accent-dark:#0d2152;--ink-soft:#1e293b;--muted:#475569;display:grid;gap:.7rem;margin-top:.9rem}
     .fotos>p{margin:0}
     .fotos .df-cab{font-size:.92rem;color:#1e293b}
@@ -70,7 +71,7 @@
 
   <script src="js/supabase-client.js"></script>
   <script src="js/documento-foto.js?v=20261217a"></script>
-  <script src="js/colab-vigencias.js?v=20261217b"></script>
+  <script src="js/colab-vigencias.js?v=20261217c"></script>
   <script>
   (function () {
     'use strict';
@@ -90,7 +91,7 @@
       ine: [{ t: 'foto_ine', n: 'Foto de tu INE (frente)' }, { t: 'foto_ine_rev', n: 'Foto de tu INE (atrás)' }],
       licencia: [{ t: 'foto_licencia', n: 'Foto de tu licencia (frente)' }],
     };
-    let num = '', datos = null, edita = {}, modoLic = '', fotos = {}, sinFoto = false;
+    let num = '', datos = null, edita = {}, modoLic = '', fotos = {}, confirmado = false;
 
     const ERR = {
       enlace: 'Este código ya no sirve. Pide uno nuevo a quien te lo dio.',
@@ -220,12 +221,37 @@
       nuevoIntento();
     }
 
-    /** Algo cambió: se quita el mensaje y, si se había ofrecido enviar sin foto, se vuelve a preguntar. */
+    /** Algo cambió: se quita el mensaje y, si se había ofrecido enviar así, se vuelve a preguntar. */
     function nuevoIntento() {
-      sinFoto = false;
+      confirmado = false;
       $('e').hidden = true;
       $('enviar').textContent = 'Enviar para revisión';
     }
+
+    /** ¿Lo que escribió ya venció? «permanente», «no tengo» y lo que no es fecha, no. */
+    const yaPaso = (k, v) => V.leerDocumento(k, v, new Date(), 'si').estado === 'vencido';
+
+    /** Lo dice en cuanto la escribe, sin esperar a que envíe. */
+    function avisarVencida(k) {
+      const i = $('v-' + k);
+      let p = $('paso-' + k);
+      const v = i.value.trim(), d = base(k);
+      const igual = d.fecha && (k === 'ine' ? String(d.fecha.getFullYear()) : iso(d.fecha)) === v;
+      if (!v || igual || !yaPaso(k, v)) { if (p) p.remove(); return; }
+      if (!p) {
+        p = document.createElement('p');
+        p.className = 'paso';
+        p.id = 'paso-' + k;
+        p.setAttribute('role', 'status');
+        i.after(p);
+      }
+      p.textContent = (k === 'ine' ? 'Ese año ya pasó.' : 'Esa fecha ya pasó.') + ' Si ya renovaste, pon la de tu documento nuevo.';
+    }
+    main.addEventListener('input', ev => {
+      nuevoIntento();
+      const k = (/^v-(tia|ine|licencia)$/.exec(ev.target.id) || [])[1];
+      if (k) avisarVencida(k);
+    });
 
     function reunir() {
       const c = {};
@@ -248,7 +274,7 @@
       });
       // Cambió la fecha pero no viene la foto del documento (ni la mandó antes).
       const faltan = datos.fotos ? DOC.filter(x => c[x.k] && c[x.k] !== 'no_tengo' && !f[FOTOS[x.k][0].t] && !enviadas().includes(FOTOS[x.k][0].t)) : [];
-      return { c, f, faltan };
+      return { c, f, faltan, vencidas: DOC.filter(x => c[x.k] && yaPaso(x.k, c[x.k])) };
     }
 
     function mostrarError(t, foco) {
@@ -276,10 +302,14 @@
       if (r.error) { mostrarError(r.error, r.foco); return; }
       const conFotos = Object.keys(r.f).length > 0;
       if (!Object.keys(r.c).length && !conFotos) { mostrarError('No cambiaste nada. Si tus datos están bien, ya puedes cerrar esta página.'); return; }
-      if (r.faltan.length && !sinFoto) {
-        sinFoto = true;
-        b.textContent = 'Enviar sin foto';
-        mostrarError('Falta la foto de: ' + r.faltan.map(x => x.t).join(', ') + '. Agrégala arriba para que puedan comprobar la fecha. Si ahora no puedes, envía sin ella.');
+      // Se pregunta una vez; si de verdad es así, se puede enviar.
+      if ((r.faltan.length || r.vencidas.length) && !confirmado) {
+        confirmado = r.vencidas.length ? 'Sí, enviar así' : 'Enviar sin foto';
+        b.textContent = confirmado;
+        mostrarError([
+          r.vencidas.length ? 'Ya venció: ' + r.vencidas.map(x => x.t + ' (' + V.leerEnviado(x.k, r.c[x.k]) + ')').join(', ') + '. ¿Es correcto? Si ya renovaste, pon la fecha nueva.' : '',
+          r.faltan.length ? 'Falta la foto de: ' + r.faltan.map(x => x.t).join(', ') + '. Agrégala arriba para que puedan comprobar la fecha. Si ahora no puedes, envía sin ella.' : '',
+        ].filter(Boolean).join(' '));
         return;
       }
       b.disabled = true; b.textContent = conFotos ? 'Enviando las fotos… no cierres la página' : 'Enviando…';
@@ -292,7 +322,7 @@
         window.scrollTo(0, 0);
         return;
       }
-      b.disabled = false; b.textContent = sinFoto ? 'Enviar sin foto' : 'Enviar para revisión';
+      b.disabled = false; b.textContent = confirmado || 'Enviar para revisión';
       if (s && s.error === 'foto') {
         const x = Object.values(FOTOS).flat().find(y => y.t === s.campo);
         mostrarError('No se pudo recibir la ' + (x ? x.n.replace(/^F/, 'f') : 'foto') + '. Tómala de nuevo y envía otra vez.');

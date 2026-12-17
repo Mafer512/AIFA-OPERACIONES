@@ -334,6 +334,7 @@
 .vig-foto input{width:1.1rem;height:1.1rem;accent-color:#0f766e;flex:none}
 .vig-dlg>div.vig-grande{width:min(920px,100%)}
 .vig-grande img{display:block;max-width:100%;max-height:calc(100vh - 15rem);margin:.7rem auto 0;border-radius:.6rem}
+.vig-ya{display:inline-block;margin-left:.5rem;color:#b91c1c;font-weight:700;font-size:.78rem}
 .vig-sol-pie{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;justify-content:flex-end}
 .vig-sol-pie input{flex:1 1 220px;font-size:.83rem;border:1px solid #cfd9e6;border-radius:.6rem;padding:.36rem .7rem}
 .vig-dlg{position:absolute;inset:0;z-index:20;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:1rem}
@@ -628,8 +629,9 @@
                     const hoy = d && d.texto && d.estado !== 'sin_dato' ? (d.estado === 'revisar' ? d.texto : leyenda(d).split(' · ')[0]) : 'Sin dato';
                     const tiras = suyas.length ? '<div class="vig-fotos">' + suyas.map(f => '<div class="vig-foto"><button type="button" class="vig-mini" data-vig="foto" data-t="' + f.t + '" aria-label="Ver en grande: ' + f.n + '">'
                         + (fotosDe(s.id)[f.t] ? '<img alt="" src="' + fotosDe(s.id)[f.t] + '">' : 'Cargando…') + '</button><label><input type="checkbox" data-campo="' + f.t + '" checked> ' + f.n + '</label></div>').join('') + '</div>' : '';
+                    const vencida = cambia && leerDocumento(k, s.campos[k], st.hoy, 'si').estado === 'vencido';
                     if (!cambia) return '<div class="vig-grupo"><div class="vig-cambio"><span></span><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><span></span><span class="text-secondary">Sólo mandó la foto</span></div>' + tiras + '</div>';
-                    return '<div class="vig-grupo"><label class="vig-cambio"><input type="checkbox" data-campo="' + k + '" checked aria-label="Aprobar ' + CAMPO[k] + '"><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><i class="fas fa-arrow-right text-secondary" aria-hidden="true"></i><b>' + esc(leerEnviado(k, s.campos[k])) + '</b></label>' + tiras + '</div>';
+                    return '<div class="vig-grupo"><label class="vig-cambio"><input type="checkbox" data-campo="' + k + '" checked aria-label="Aprobar ' + CAMPO[k] + '"><span class="fw-bold">' + CAMPO[k] + '</span><del>' + esc(hoy) + '</del><i class="fas fa-arrow-right text-secondary" aria-hidden="true"></i><b>' + esc(leerEnviado(k, s.campos[k])) + (vencida ? '<small class="vig-ya"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>Ya venció</small>' : '') + '</b></label>' + tiras + '</div>';
                 }).join('') + '</div>'
                 + '<div class="vig-sol-pie"><input type="text" maxlength="400" placeholder="Nota para la persona (por ejemplo: no coincide con tu credencial)" aria-label="Nota para la persona">'
                 + '<button type="button" class="vig-btn" data-vig="regresar">No aprobar</button><button type="button" class="vig-btn ok" data-vig="aprobar"><i class="fas fa-check me-1" aria-hidden="true"></i>Aprobar lo marcado</button></div></article>';
