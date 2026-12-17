@@ -532,7 +532,7 @@
             else if (k === 'pdf') descargar(b);
             else if (!t) return;
             else if (k === 'abrir') { clearTimeout(avance); P.abrirTarea(t.id); }
-            else if (k === 'archivo') P.abrirArchivo(t.evidencias.filter(x => x && x.path)[+b.dataset.i]);
+            else if (k === 'archivo') { const ev = t.evidencias.filter(x => x && x.path); P.abrirArchivo(ev[+b.dataset.i], ev); }
             else if (k === 'whatsapp') { clearTimeout(avance); P.recordar(t.id, b); }
             else if (k === 'acuerdo') { clearTimeout(avance); P.acuerdo(t); }
             else accion(k, b);

@@ -592,7 +592,7 @@ body.dark-mode .seg-barra-txt b { color: #4ade80; }
 .seg-ck-new { display: flex; align-items: center; gap: 10px; padding: 5px 6px; color: var(--seg-faint); }
 .seg-ck-new input { flex: 1; border: 0; background: transparent; color: var(--seg-text); font-size: .86rem; padding: 4px; }
 .seg-ck-new input:focus { outline: none; }
-.seg-evid-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.seg-evid-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .seg-evid {
     display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--seg-border); border-radius: 10px; background: var(--seg-surface-2);
     min-width: 0; cursor: pointer;
@@ -3301,3 +3301,119 @@ body.dark-mode .segj-migas .segj-sd { color: color-mix(in srgb, var(--c) 45%, #f
     .segj-pie { padding-top: 8px; padding-bottom: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .segj-tarea, .segj-sello { animation: none !important; } }
+
+/* ==========================================================================
+   Visor de evidencias (js/seguimiento-visor.js): lo adjunto se ve aquí mismo.
+   Va encima del panel, los menús y los avisos del módulo.
+   ========================================================================== */
+html.segv-on { overflow: hidden; }
+.segv[hidden], .segv [hidden] { display: none !important; }
+.segv {
+    position: fixed; inset: 0; z-index: 2480; display: flex; flex-direction: column; color: #fff; outline: none;
+    background: #081222; animation: segv-entra .18s ease-out;
+}
+@keyframes segv-entra { from { opacity: 0; } }
+.segv button { font: inherit; color: inherit; cursor: pointer; }
+.segv :focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
+.segv-head {
+    flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
+    background: linear-gradient(135deg, #0b1b33, #12304f 60%, #1f5f99); border-bottom: 2px solid #d9a441;
+}
+.segv-ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; background: linear-gradient(135deg, #f2d28b, #d9a441); color: #0b1b33; font-size: 1.15rem; }
+.segv-tit { min-width: 0; flex: 1; }
+.segv-tit b { display: block; font-size: 1rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segv-tit small { display: block; color: #bcd0e6; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segv-cuenta { flex: none; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, .12); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.segv-zoom { flex: none; display: flex; align-items: center; border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; overflow: hidden; }
+.segv-zoom button { border: 0; background: transparent; height: 38px; min-width: 38px; padding: 0 8px; font-size: .8rem; font-weight: 700; }
+.segv-zoom button[data-v="ajustar"] { min-width: 74px; border-inline: 1px solid rgba(255, 255, 255, .22); }
+.segv-zoom button:hover, .segv-bt:hover { background: rgba(255, 255, 255, .14); }
+.segv-bt { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; background: transparent; font-size: .85rem; font-weight: 700; }
+.segv-x { width: 40px; padding: 0; justify-content: center; font-size: 1.1rem; }
+.segv-medio { position: relative; flex: 1; min-height: 0; display: flex; }
+.segv-cuerpo { position: relative; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; text-align: center; -webkit-overflow-scrolling: touch; }
+.segv-cuerpo:focus-visible { outline: none; }
+.segv-ir {
+    position: absolute; top: 50%; z-index: 3; width: 46px; height: 46px; margin-top: -23px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%;
+    background: rgba(11, 27, 51, .82); font-size: 1rem; box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+.segv-ir.is-ant { left: 14px; } .segv-ir.is-sig { right: 22px; }
+.segv-ir:hover:not(:disabled) { background: #1f5f99; }
+.segv-ir:disabled { opacity: .3; cursor: default; }
+/* En Excel taparían los datos: se cambia de archivo con la tira de abajo o con ← →. */
+.segv-cuerpo.is-excel ~ .segv-ir, .segv-ir:has(~ .segv-cuerpo.is-excel) { display: none; }
+.segv-cuerpo.is-imagen { display: flex; padding: 16px; }
+.segv-cuerpo.is-imagen img { margin: auto; height: auto; max-width: none; border-radius: 6px; background: #fff; box-shadow: 0 14px 44px rgba(0, 0, 0, .5); user-select: none; }
+.segv-hoja { margin: 0 auto 14px; background: #fff; color: #111827; border-radius: 4px; box-shadow: 0 10px 34px rgba(0, 0, 0, .45); }
+.segv-hoja.is-pdf { overflow: hidden; }
+.segv-hoja.is-pdf canvas { display: block; width: 100%; height: 100%; }
+.segv-pag { position: sticky; bottom: 4px; display: inline-block; padding: 5px 13px; border-radius: 999px; background: rgba(11, 27, 51, .88); border: 1px solid rgba(255, 255, 255, .22); font-size: .78rem; font-weight: 700; }
+/* Word */
+.segv-word { text-align: left; font-family: Calibri, Carlito, Arial, sans-serif; font-size: 11pt; line-height: 1.32; min-height: 480px; overflow-wrap: anywhere; box-sizing: border-box; overflow: hidden; }
+.segv-word .segv-p { margin: 0 0 6px; white-space: pre-wrap; }
+.segv-word .segv-p.is-titulo { font-weight: 700; }
+.segv-word img { max-width: 100%; height: auto; vertical-align: middle; }
+.segv-num { display: inline-block; min-width: 20px; margin-left: -22px; padding-right: 6px; }
+.segv-tab { display: inline-block; width: 36px; }
+.segv-caja { display: inline-block; vertical-align: top; max-width: 100%; }
+.segv-salto { display: block; margin: 18px 0; border-top: 1px dashed #cbd5e1; }
+.segv-membrete { margin-bottom: 18px; padding-bottom: 8px; border-bottom: 1px solid #e5e7eb; }
+.segv-pie { margin-top: 24px; padding-top: 8px; border-top: 1px solid #e5e7eb; color: #475569; font-size: 9pt; }
+.segv-tabla { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+.segv-tabla td { border: 1px solid #b6c0cc; padding: 4px 7px; vertical-align: top; }
+.segv-tabla .segv-p { margin: 0 0 2px; }
+.segv-nota { margin: 0 0 8px; color: #bcd0e6; font-size: .78rem; }
+.segv-nota i { margin-right: 6px; }
+/* Excel */
+.segv-cuerpo.is-excel { padding: 0; display: flex; flex-direction: column; overflow: hidden; background: #fff; color: #111827; text-align: left; }
+.segv-libro { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.segv-excel { width: max-content; border-collapse: separate; border-spacing: 0; font: 13px/1.35 Calibri, Carlito, Arial, sans-serif; color: #111827; }
+.segv-excel td, .segv-excel th { border-right: 1px solid #dbe2ea; border-bottom: 1px solid #dbe2ea; padding: 3px 7px; max-width: 460px; white-space: pre-wrap; vertical-align: bottom; background: #fff; }
+.segv-excel td.is-num { text-align: right; white-space: nowrap; }
+.segv-excel th { position: sticky; background: #eaf1f8; color: #12304f; font-weight: 700; text-align: center; white-space: nowrap; }
+.segv-excel thead th { top: 0; z-index: 2; }
+.segv-excel tbody th { left: 0; z-index: 1; }
+.segv-excel thead th:first-child { left: 0; z-index: 3; }
+.segv-excel .segv-eje { width: 46px; }
+.segv-hojas { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px; overflow-x: auto; background: #eaf1f8; border-top: 1px solid #c9d7e6; }
+.segv .segv-hojas button { flex: none; border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 7px 14px; font-size: .82rem; font-weight: 700; color: #334155; }
+.segv .segv-hojas button:hover { background: #dbe7f3; }
+.segv .segv-hojas button.is-aqui { background: #fff; border-color: #1f5f99; color: #1f5f99; }
+.segv-hojas em { margin-left: 10px; color: #92400e; font-size: .78rem; font-style: normal; white-space: nowrap; }
+.segv-vacia { padding: 40px; text-align: center; color: #64748b; }
+/* Avisos dentro del visor */
+.segv-aviso { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; }
+.segv-aviso > i { font-size: 2.2rem; color: #f2c14e; margin-bottom: 6px; }
+.segv-aviso b { font-size: 1.1rem; }
+.segv-aviso p { max-width: 420px; margin: 0; color: #bcd0e6; line-height: 1.45; }
+.segv-aviso div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.segv .segv-aviso button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 10px; background: rgba(255, 255, 255, .08); font-weight: 700; }
+.segv .segv-aviso button:hover { background: #1f5f99; }
+/* Los demás archivos de la tarea */
+.segv-tira { flex: none; display: flex; gap: 8px; padding: 10px 16px; padding-bottom: calc(10px + env(safe-area-inset-bottom)); overflow-x: auto; background: #0b1b33; border-top: 1px solid rgba(255, 255, 255, .12); }
+.segv-tira button { flex: none; display: flex; align-items: center; gap: 8px; max-width: 220px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; background: rgba(255, 255, 255, .05); font-size: .8rem; }
+.segv-tira button:first-child { margin-left: auto; } .segv-tira button:last-child { margin-right: auto; }
+.segv-tira button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segv-tira button:hover { background: rgba(255, 255, 255, .12); }
+.segv-tira button.is-aqui { border-color: #d9a441; background: rgba(217, 164, 65, .18); font-weight: 700; }
+@media (max-width: 700px) {
+    .segv-head { gap: 8px; padding-left: 10px; padding-right: 10px; }
+    .segv-ico, .segv-bt[data-v="bajar"] span { display: none; }
+    .segv-bt { width: 42px; height: 42px; padding: 0; justify-content: center; }
+    .segv-zoom button { min-width: 42px; height: 40px; }
+    .segv-zoom button[data-v="ajustar"] { display: none; }
+    .segv-tit small { font-size: .72rem; }
+    .segv-cuerpo:not(.is-excel) { padding: 12px 8px; }
+    .segv-cuenta, .segv-ir { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .segv { animation: none; } }
+
+/* Tarjeta de cada evidencia: la foto en chiquito y «Ver». */
+.seg-evid-mini { flex: 0 0 auto; position: relative; width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border-radius: 8px; background: var(--seg-surface); border: 1px solid var(--seg-border); }
+.seg-evid-mini > i { font-size: 1.35rem; }
+.seg-evid-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.seg-evid small { display: block; }
+.seg-evid-ver { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: .72rem; font-weight: 700; color: var(--seg-accent); }
+.seg-evid:hover .seg-evid-ver { text-decoration: underline; }
+.seg-evid:focus-visible { outline: 2px solid var(--seg-accent-2); outline-offset: 2px; }
+.seg-evid.is-pend { cursor: pointer; }

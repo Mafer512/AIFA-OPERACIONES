@@ -4409,7 +4409,7 @@
         el.dataset.pintada = pintada;
         if (arriba) { const cuerpo = el.querySelector('.seg-dr-body'); if (cuerpo) cuerpo.scrollTop = arriba; }
         if (creando) { pintarFalta(); pintarDuplicadoEnVivo(); }
-        else pintarTab();
+        else { pintarTab(); pintarMiniaturas(); }
     }
 
     function autoAltura(ta) {
@@ -4920,7 +4920,7 @@
                 const d = C.datosArchivo(a.tipo);
                 return '<div class="seg-ck-file" data-ck-file="' + k + '" role="button" tabindex="0"' +
                     tip(a.nombre, [d.nombre, tamTxt(a.tam), a.subido_por, a.subido_en ? C.fechaCorta(C.aISO(new Date(a.subido_en))) : ''].filter(Boolean).join(' · ') +
-                        (abreEnPestana(a.tipo) ? ' · clic para abrirlo' : ' · clic para descargarlo'), { ico: d.icono, c: d.color }) + '>' +
+                        ' · clic para verlo', { ico: d.icono, c: d.color }) + '>' +
                     iconoArch(a.tipo) + '<span class="seg-ck-file-n">' + esc(a.nombre) + '</span><small>' + esc(tamTxt(a.tam)) + '</small>' +
                     (ed ? '<button type="button" class="seg-ck-file-x" data-ck-accion="archivo-quitar" data-k="' + k + '" aria-label="Quitar ' + esc(a.nombre) + '"><i class="fas fa-xmark"></i></button>' : '') +
                     '</div>';
@@ -5094,8 +5094,9 @@
     function htmlEvidenciasPendientes() {
         const lista = (state.dr && state.dr.archivos) || [];
         return (lista.length ? '<div class="seg-evid-list">' + lista.map((f, i) =>
-            '<div class="seg-evid is-pend">' + iconoArch(extArchivo(f)) +
-            '<div><b>' + esc(f.name) + '</b><small>' + esc(tamTxt(f.size)) + ' · se sube al crear</small></div>' +
+            '<div class="seg-evid is-pend" data-ev-pend="' + i + '" role="button" tabindex="0">' + '<span class="seg-evid-mini">' + iconoArch(extArchivo(f)) + '</span>' +
+            '<div><b>' + esc(f.name) + '</b><small>' + esc(tamTxt(f.size)) + ' · se sube al crear</small>' +
+              (window.SeguimientoVisor ? '<span class="seg-evid-ver"><i class="fas fa-eye"></i>Ver</span>' : '') + '</div>' +
             '<button type="button" class="seg-icon-btn" data-dr="quitar-pendiente" data-i="' + i + '"' + tip('Quitar archivo', 'Ya no se subirá con la tarea.') + ' aria-label="Quitar archivo"><i class="fas fa-xmark"></i></button></div>').join('') + '</div>' : '') +
             htmlZonaArchivos('Arrastra aquí o haz clic · PDF, Word, Excel o imagen hasta 25 MB · se suben al crear la tarea');
     }
@@ -5183,8 +5184,9 @@
     function htmlEvidencias(t, ed) {
         const evid = t.evidencias || [];
         return (evid.length ? '<div class="seg-evid-list">' + evid.map((ev, i) =>
-            '<div class="seg-evid" data-ev="' + i + '"' + tip(ev.nombre, abreEnPestana(ev.tipo) ? 'Clic para abrirla en otra pestaña.' : 'Clic para descargarla.', { ico: C.datosArchivo(ev.tipo).icono }) + '>' + iconoArch(ev.tipo) +
-            '<div><b>' + esc(ev.nombre) + (ev.entrega ? ' <span class="seg-tag is-label seg-evid-entrega">De la entrega</span>' : '') + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small></div>' +
+            '<div class="seg-evid" data-ev="' + i + '" role="button" tabindex="0"' + tip(ev.nombre, 'Clic para verla aquí mismo.', { ico: C.datosArchivo(ev.tipo).icono }) + '>' + htmlMini(ev) +
+            '<div><b>' + esc(ev.nombre) + (ev.entrega ? ' <span class="seg-tag is-label seg-evid-entrega">De la entrega</span>' : '') + '</b><small>' + esc([tamTxt(ev.tam), ev.subido_por, C.fechaCorta(ev.subido_en)].filter(Boolean).join(' · ')) + '</small>' +
+              '<span class="seg-evid-ver"><i class="fas fa-eye"></i>Ver</span></div>' +
             (ed ? '<button type="button" class="seg-icon-btn" data-ev-borrar="' + i + '"' + tip('Quitar evidencia', 'Se borra el archivo de la tarea.') + ' aria-label="Quitar evidencia"><i class="fas fa-trash"></i></button>' : '') + '</div>').join('') + '</div>' : '') +
             (ed ? htmlZonaArchivos('Arrastra aquí o haz clic · PDF, Word, Excel o imagen hasta 25 MB')
                 : (evid.length ? '' : '<div class="seg-vacio-mini" style="text-align:left;padding:4px 0">Sin evidencias.</div>'));
@@ -5794,14 +5796,87 @@
     async function abrirEvidencia(i) {
         const t = tareaDelPanel();
         const ev = t && (t.evidencias || [])[i];
-        if (ev) abrirArchivo(ev);
+        if (ev) abrirArchivo(ev, t.evidencias);
     }
 
-    // PDF e imágenes se ven en el navegador; Word y Excel se descargan con su nombre.
+    /* Vista previa (js/seguimiento-visor.js): foto, PDF, Word y Excel se ven
+       aquí mismo; descargar es aparte y sólo si se pide. */
+    let visor = null;
+    function obtenerVisor() {
+        if (!visor && window.SeguimientoVisor) {
+            visor = window.SeguimientoVisor.crear({
+                C, tamTxt,
+                cuando: a => (a.subido_en ? C.fechaCorta(C.aISO(new Date(a.subido_en))) : ''),
+                bajar: async a => {
+                    const c = await sb();
+                    const { data, error } = await c.storage.from(BUCKET).download(a.path);
+                    if (error || !data) throw error || new Error('Sin archivo');
+                    return data;
+                },
+                descargar: descargarArchivo,
+            });
+        }
+        return visor;
+    }
+
+    /** Baja el archivo con su nombre. */
+    async function descargarArchivo(a) {
+        if (!a || !a.path) return;
+        const c = await sb();
+        const { data, error } = await c.storage.from(BUCKET).createSignedUrl(a.path, 600, { download: a.nombre || true });
+        if (error || !data) { toast('No se pudo descargar el archivo: ' + errTxt(error), 'error'); return; }
+        const enlace = document.createElement('a');
+        enlace.href = data.signedUrl;
+        enlace.download = a.nombre || '';
+        enlace.rel = 'noopener';
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+    }
+
+    /* La foto en chiquito de cada evidencia. El enlace firmado dura una hora y se
+       guarda, para no pedirlo cada vez que se vuelve a pintar el panel. */
+    const miniaturas = new Map();
+    const conMiniatura = tipo => tipo === 'jpg' || tipo === 'png';
+    const miniVigente = path => { const m = miniaturas.get(path); return m && m.vence > Date.now() ? m.url : ''; };
+    function htmlMini(a) {
+        const url = conMiniatura(a.tipo) ? miniVigente(a.path) : '';
+        return '<span class="seg-evid-mini"' + (conMiniatura(a.tipo) && !url ? ' data-mini="' + esc(a.path) + '"' : '') + '>' + iconoArch(a.tipo) +
+            (url ? '<img src="' + esc(url) + '" alt="" loading="lazy">' : '') + '</span>';
+    }
+    async function pintarMiniaturas() {
+        const faltan = Array.from(document.querySelectorAll('#seg-evid [data-mini]')).map(x => x.dataset.mini);
+        if (!faltan.length) return;
+        try {
+            const c = await sb();
+            const cubo = c.storage.from(BUCKET);
+            if (typeof cubo.createSignedUrls !== 'function') return;
+            const { data } = await cubo.createSignedUrls(faltan, 3600);
+            (data || []).forEach(x => { if (x && x.signedUrl && x.path) miniaturas.set(x.path, { url: x.signedUrl, vence: Date.now() + 50 * 60000 }); });
+            document.querySelectorAll('#seg-evid [data-mini]').forEach(el => {
+                const url = miniVigente(el.dataset.mini);
+                if (!url) return;
+                el.removeAttribute('data-mini');
+                const img = document.createElement('img');
+                img.alt = ''; img.src = url;
+                img.onerror = () => img.remove();   // se queda el ícono
+                el.appendChild(img);
+            });
+        } catch (_) { /* sin miniatura se queda el ícono */ }
+    }
+
+    // Sin el visor: PDF e imágenes en otra pestaña; Word y Excel se descargan con su nombre.
     const abreEnPestana = tipo => ['pdf', 'jpg', 'png'].includes(tipo);
 
-    async function abrirArchivo(a) {
+    /** lista: los archivos entre los que se puede pasar con ← →. */
+    async function abrirArchivo(a, lista) {
         if (!a || !a.path) return;
+        if (obtenerVisor()) {
+            asegurarPortal();
+            const todos = (Array.isArray(lista) ? lista : [a]).filter(x => x && x.path);
+            visor.abrir(todos, Math.max(0, todos.indexOf(a)));
+            return;
+        }
         const ver = abreEnPestana(a.tipo);
         // La ventana se abre en el clic: si se abre después del await, el
         // navegador la bloquea.
@@ -7390,7 +7465,7 @@
             const b = e.target.closest('[data-dr], [data-ck-accion="borrar"], [data-ck-accion="repartir"], [data-ck-accion="asistente"], [data-ck-accion="agregar"], [data-ck-accion="ir-fechas"], ' +
                 '[data-ck-accion="con-fechas"], [data-ck-accion="sin-fechas"], [data-ck-accion="ver-cronograma"], [data-ck-ir], ' +
                 '[data-ck-accion="expandir"], [data-ck-accion="contraer"], [data-ck-accion="asignar"], [data-ck-accion="persona"], ' +
-                '[data-ck-accion="obs-abrir"], [data-ck-accion="adjuntar"], [data-ck-accion="archivo-quitar"], [data-ck-file], [data-ev], [data-ev-borrar], [data-coment-borrar]');
+                '[data-ck-accion="obs-abrir"], [data-ck-accion="adjuntar"], [data-ck-accion="archivo-quitar"], [data-ck-file], [data-ev], [data-ev-pend], [data-ev-borrar], [data-coment-borrar]');
             if (!b) return;
             const ckId = b.closest('[data-ck]') && b.closest('[data-ck]').dataset.ck;
             if (b.dataset.ckAccion === 'obs-abrir') {
@@ -7406,7 +7481,13 @@
             if (b.dataset.ckAccion === 'archivo-quitar') { e.stopPropagation(); quitarArchivoSubtarea(ckId, +b.dataset.k); return; }
             if (b.dataset.ckFile != null) {
                 const item = (tareaDelPanel().checklist || []).find(i => i.id === ckId);
-                abrirArchivo(item && (item.archivos || [])[+b.dataset.ckFile]);
+                abrirArchivo(item && (item.archivos || [])[+b.dataset.ckFile], item && item.archivos);
+                return;
+            }
+            // Al crear, lo elegido todavía no se sube: se ve desde la computadora.
+            if (b.dataset.evPend != null) {
+                const x = obtenerVisor();
+                if (x) x.abrir(((state.dr && state.dr.archivos) || []).map(f => ({ file: f, nombre: f.name, tipo: extArchivo(f), tam: f.size })), +b.dataset.evPend);
                 return;
             }
             if (b.dataset.evBorrar != null) { e.stopPropagation(); borrarEvidencia(+b.dataset.evBorrar); return; }
@@ -7548,7 +7629,7 @@
                 agregarSubtarea();
                 return;
             }
-            if (e.target.matches && e.target.matches('[data-persona], .seg-res-t.is-equipo') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); return; }
+            if (e.target.matches && e.target.matches('[data-persona], .seg-res-t.is-equipo, [data-ev], [data-ev-pend], [data-ck-file]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); return; }
             if (e.target.dataset && e.target.dataset.ckIr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); irASubtarea(e.target.dataset.ckIr); return; }
             // Enter en una subtarea: queda guardada y el cursor pasa a la nueva.
             if (e.target.dataset && e.target.dataset.ckAccion === 'texto' && e.key === 'Enter') {
@@ -8047,7 +8128,7 @@
                     return hecho;
                 },
                 pdf: o => exportarPDF({ html: o.html, pie: o.pie, meta: { archivo: o.archivo } }),
-                ocupado: () => Boolean(state.dr || state.menu || resolverConfirmar || ($('seg-modal') && !$('seg-modal').hidden)),
+                ocupado: () => Boolean((visor && visor.abierto()) || state.dr || state.menu || resolverConfirmar || ($('seg-modal') && !$('seg-modal').hidden)),
             });
         }
         return junta;
@@ -8076,6 +8157,7 @@
 
     /* Atajos: N nueva tarea, / buscar, Esc cerrar. Sólo con la sección a la vista. */
     function atajos(e) {
+        if (visor && visor.abierto()) { visor.tecla(e); return; }
         if (e.key === 'Escape') {
             if (resolverConfirmar) { cerrarConfirmar(false); e.preventDefault(); return; }
             if (state.menu) { cerrarMenu(); e.preventDefault(); return; }
