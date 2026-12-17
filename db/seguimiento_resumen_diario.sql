@@ -210,7 +210,7 @@ BEGIN
     JOIN auth.users u ON u.id = e.user_id
     LEFT JOIN public.agenda_reuniones r ON r.id = e.reunion_id
     LEFT JOIN public.agenda_comites c ON c.id = r.comite_id
-   WHERE e.tipo NOT IN ('prueba', 'veh_vence') AND e.tipo NOT LIKE 'seg\_%'
+   WHERE e.tipo NOT IN ('prueba', 'veh_vence') AND e.tipo NOT LIKE 'seg\_%' AND e.tipo NOT LIKE 'colab\_%'
    ORDER BY e.id DESC
    LIMIT least(greatest(coalesce(p_limite, 80), 1), 500);
 END;

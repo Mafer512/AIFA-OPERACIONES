@@ -108,7 +108,7 @@ describe('la función agenda-alertas y el service worker', () => {
 
   test('sw.js: botón «Ver los vehículos» y, con la app abierta, va directo', () => {
     const sw = leer('sw.js');
-    expect(sw).toMatch(/data\.tarea \|\| data\.calendario \|\| data\.vehiculos\) acciones\.push/);
+    expect(sw).toMatch(/data\.tarea \|\| data\.calendario \|\| data\.vehiculos(?: \|\| data\.\w+)*\) acciones\.push/);
     expect(sw).toMatch(/else if \(d\.vehiculos\) mia\.postMessage\(\{ tipo: 'aifa-abrir-vehiculos'/);
     expect((sw.match(/data\.vehiculos \? \{ vehiculos: true \} : \{\}/g) || []).length).toBe(2);
   });

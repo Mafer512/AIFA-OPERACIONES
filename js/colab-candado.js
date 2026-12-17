@@ -178,15 +178,17 @@ body.dark-mode .colab-candado-ojo:hover{background:#0f172a}
         guardarLlave({ uid, hasta: ahora() + MIN_INACTIVIDAD * 60000 });
         estado.intentosLocales = 0;
         descubrir();
-        try { root.dispatchEvent(new CustomEvent('colab:desbloqueado')); } catch (_) {}
+        avisarAbierto();
     }
+    // Quien espera para abrir algo del módulo (el radar, desde un aviso) escucha esto.
+    function avisarAbierto() { try { root.dispatchEvent(new CustomEvent('colab:desbloqueado')); } catch (_) {} }
 
     /* ── Al entrar al módulo ── */
     async function revisar(motivo) {
         if (estado.revisando || !activa()) return;
         const user = await usuarioActual();
         if (!user) { pintarFormulario(null, { tipo: 'err', html: 'No hay sesión. Vuelve a iniciar sesión.' }); return; }
-        if (abiertoPara(user.id)) { descubrir(); return; }
+        if (abiertoPara(user.id)) { descubrir(); avisarAbierto(); return; }
         estado.revisando = true;
         pintarRevisando();
         try {

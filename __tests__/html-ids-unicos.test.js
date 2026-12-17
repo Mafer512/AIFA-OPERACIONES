@@ -62,7 +62,7 @@ describe('index.html', () => {
 });
 
 describe('las demás páginas tampoco', () => {
-  const paginas = ['portal.html', 'parking.html', 'fids-display.html', 'colaborador-registro.html'];
+  const paginas = ['portal.html', 'parking.html', 'fids-display.html', 'colaborador-registro.html', 'mis-vigencias.html'];
   test.each(paginas.filter((p) => fs.existsSync(path.join(raiz, p))))('%s no repite ids', (p) => {
     expect(duplicados(p)).toEqual([]);
   });

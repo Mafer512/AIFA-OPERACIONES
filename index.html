@@ -11472,6 +11472,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                                 <button type="button" class="cd-exec-btn" style="--bc:#f0cf8a" onclick="colabAbrirOrganigrama()" title="Ver dónde trabaja cada quien y a cargo de quién">
                                                     <i class="fas fa-sitemap" aria-hidden="true"></i> Organigrama
                                                 </button>
+                                                <button type="button" class="cd-exec-btn" style="--bc:#fca5a5" onclick="colabAbrirVigencias()" title="Semáforo de TIA, INE, licencias y cursos: qué ya venció y qué está por vencer">
+                                                    <i class="fas fa-satellite-dish" aria-hidden="true"></i> Radar de vencimientos
+                                                </button>
                                                 <button type="button" class="cd-exec-btn" style="--bc:#7dd3fc" onclick="vacCalAbrir()" title="Ver las vacaciones del personal">
                                                     <i class="fas fa-umbrella-beach" aria-hidden="true"></i> Vacaciones
                                                 </button>
@@ -13576,7 +13579,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <!-- -- JAVASCRIPT DE LA SECCIÓN -- -->
                     <script src="js/colaboradores-directory-policy.js?v=20260924a"></script>
                     <script src="js/combo-bonito.js?v=20261130"></script>
-                    <script src="js/colab-candado.js?v=20261208"></script>
+                    <script src="js/colab-candado.js?v=20261217a"></script>
                     <script src="js/colaboradores-catalogos.js?v=20261016a"></script>
                     <script src="js/colaboradores-campos.js?v=20261003g"></script>
                     <script src="js/aifa-dialogo.js?v=1"></script>
@@ -13587,6 +13590,7 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                     <!-- Organigrama de meses pasados y ensayos (¿qué pasa si…?): va antes -->
                     <script src="js/colab-organigrama-tiempo.js?v=20261217a"></script>
                     <script src="js/colab-organigrama.js?v=20261217-tiempo"></script>
+                    <script src="js/colab-vigencias.js?v=20261217a"></script>
                     <!-- Visor de fotos e identificaciones: previa al pasar el mouse,
                          pantalla completa con acercamiento y descarga -->
                     <script src="js/colab-visor-imagenes.js?v=20260828" defer></script>
@@ -13647,7 +13651,9 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                 licencia:        find('^licencia$', 'licencia.*manejo'),
                                 licencia_tipo:   find('tipo.*lic', '^tipo$'),
                                 vig_licencia:    find('vig.*lic', 'licencia.*vig'),
-                                vig_credencial:  find('vig.*cred', 'cred.*vig'),
+                                // La columna real es "Vigencia de la TIA": sin este patrón la ficha
+                                // no la mostraba y lo capturado se descartaba al guardar.
+                                vig_credencial:  find('vig.*cred', 'cred.*vig', 'vigencia.*tia'),
                                 vig_ine:         find('vig.*ine', 'ine.*vig'),
                                 domicilio:       find('domicil'),
                                 rfc:             find('^rfc$'),
@@ -19626,6 +19632,73 @@ body.dark-mode .cpr-p-cab b,body.dark-mode .cpr-datos dd{color:#e6edf5}
                                 verFicha: rec => colabTablaMostrarFicha(rec),
                             });
                         };
+
+                        /* -- Radar de vencimientos (js/colab-vigencias.js) --
+                           vista: 'aprobar' abre directo las correcciones que mandó el personal. */
+                        window.colabAbrirVigencias = async function(vista) {
+                            if (!window.ColabVigencias) { colabAviso('No se pudo abrir el radar', 'Recarga la página (Ctrl+F5) y vuelve a intentarlo.', 'peligro'); return; }
+                            await colabCargarTodos();
+                            // El portal de registro guarda la vigencia en otra columna, con un salto de
+                            // línea en el nombre. Se usa cuando la de la ficha está vacía.
+                            const lic2 = Object.keys((colabCache || [])[0] || {}).find(k => /^licencia\n\s*vigencia$/i.test(k));
+                            window.ColabVigencias.abrir({
+                                contenedor: document.getElementById('colaboradores-section'),
+                                gente: () => colabObtenerUniversoDirectorio().included,
+                                get: (r, k) => gc(r, k),
+                                licencia2: r => (lic2 ? r[lic2] : ''),
+                                puedeEditar: colabCanEdit(),
+                                cliente: colabOrgCliente,
+                                usuario: () => {
+                                    const u = JSON.parse(sessionStorage.getItem('user') || '{}');
+                                    return u.user_metadata?.full_name || u.email || null;
+                                },
+                                verFicha: rec => colabTablaMostrarFicha(rec),
+                                // Ya quedó en la base: se corrige también la copia en memoria.
+                                alAprobar: (num, cambios) => {
+                                    (colabCache || []).forEach(r => {
+                                        if (String(gc(r, 'num') ?? '').trim() !== String(num)) return;
+                                        Object.entries(cambios).forEach(([k, v]) => { if (colabCols?.[k]) r[colabCols[k]] = v; });
+                                    });
+                                    colabDirectoryUniverse = null;
+                                    window.logHistory?.('EDITAR', 'Colaboradores', num, { summary: `Vigencias aprobadas (corrección por QR): colaborador No. ${num}` });
+                                },
+                            }, vista);
+                        };
+
+                        // Desde un aviso: ?vigencias=radar|aprobar#colaboradores, o con la app ya abierta
+                        // (sw.js). Espera a que se entre y a que se quite el candado del módulo.
+                        (function colabVigenciasDesdeAviso() {
+                            const ir = vista => {
+                                const link = document.querySelector('.menu-item[data-section="colaboradores"]');
+                                if (!link || link.classList.contains('perm-hidden')) return;   // esta cuenta no tiene el módulo
+                                const sec = document.getElementById('colaboradores-section');
+                                const yaAbierto = sec?.classList.contains('active') && !sec.classList.contains('colab-bloqueado');
+                                const abrir = () => window.colabAbrirVigencias(vista === 'aprobar' ? 'aprobar' : 'radar');
+                                if (yaAbierto) { abrir(); return; }
+                                window.addEventListener('colab:desbloqueado', () => setTimeout(abrir, 400), { once: true });
+                                if (typeof window.showSection === 'function') window.showSection('colaboradores', link); else link.click();
+                            };
+                            const cuandoEntre = fn => {
+                                const listo = !!sessionStorage.getItem('user_role') && !document.getElementById('main-app')?.classList.contains('hidden');
+                                if (listo) setTimeout(fn, 500);
+                                else window.addEventListener('aifa:login', () => setTimeout(fn, 1200), { once: true });
+                            };
+                            try {
+                                const u = new URL(location.href);
+                                const vista = u.searchParams.get('vigencias');
+                                if (vista) {
+                                    u.searchParams.delete('vigencias');
+                                    history.replaceState(null, '', u.pathname + u.search + u.hash);
+                                    cuandoEntre(() => ir(vista));
+                                }
+                            } catch (_) {}
+                            if ('serviceWorker' in navigator) {
+                                navigator.serviceWorker.addEventListener('message', ev => {
+                                    const d = ev.data || {};
+                                    if (d.tipo === 'aifa-abrir-vigencias') cuandoEntre(() => ir(d.vista));
+                                });
+                            }
+                        })();
 
                         /** Abrir modal y cargar tabla */
                         window.colabAbrirTabla = async function() {

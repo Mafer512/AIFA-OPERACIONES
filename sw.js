@@ -33,7 +33,7 @@ async function mostrar(data) {
             opciones = {
                 body: data.cuerpo || '', icon: ruta('images/icons/aifa-app-icon-192.png'), badge: ruta('images/icons/notif-badge.png'),
                 tag: data.tag || ('aifa-' + Date.now()), renotify: true, requireInteraction: !!data.insistente, silent: false, timestamp: Date.now(),
-                data: Object.assign({ url: data.url || '#agenda', gcal: '', sesion: null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}, data.vehiculos ? { vehiculos: true } : {}, data.hoy ? { hoy: true } : {}),
+                data: Object.assign({ url: data.url || '#agenda', gcal: '', sesion: null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}, data.vehiculos ? { vehiculos: true } : {}, data.hoy ? { hoy: true } : {}, data.vigencias ? { vigencias: data.vigencias } : {}),
             };
         }
         return self.registration.showNotification(data.titulo || 'AIFA Operaciones', opciones);
@@ -65,7 +65,7 @@ async function opcionesAgenda(data) {
     }
     const acciones = [];
     // Seguimiento: «Revisar y validar» abre la tarea.
-    if (data.tarea || data.calendario || data.vehiculos || data.hoy) acciones.push({ action: 'ver', title: data.accion || 'Abrir la tarea' });
+    if (data.tarea || data.calendario || data.vehiculos || data.hoy || data.vigencias) acciones.push({ action: 'ver', title: data.accion || 'Abrir la tarea' });
     else if (s && s.id) acciones.push({ action: 'ver', title: 'Ver la sesión' });
     if (data.gcal) acciones.push({ action: 'calendario', title: 'A mi calendario' });
 
@@ -81,7 +81,7 @@ async function opcionesAgenda(data) {
         vibrate: data.tipo === 'hora_antes' || data.tipo === 'cal_aviso' ? [300, 120, 300, 120, 300] : [180, 90, 180],
         timestamp: Date.now(),
         actions: acciones,
-        data: Object.assign({ url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}, data.vehiculos ? { vehiculos: true } : {}, data.hoy ? { hoy: true } : {}),
+        data: Object.assign({ url: data.url || '#agenda', gcal: data.gcal || '', sesion: s && s.id ? s.id : null }, data.tarea ? { tarea: data.tarea } : {}, data.calendario ? { calendario: data.calendario } : {}, data.vehiculos ? { vehiculos: true } : {}, data.hoy ? { hoy: true } : {}, data.vigencias ? { vigencias: data.vigencias } : {}),
     };
 }
 
@@ -109,6 +109,8 @@ self.addEventListener('notificationclick', function (event) {
             else if (d.vehiculos) mia.postMessage({ tipo: 'aifa-abrir-vehiculos', url: destino });
             // El resumen de las 8:00 de Seguimiento: la lista de lo de hoy.
             else if (d.hoy) mia.postMessage({ tipo: 'aifa-abrir-hoy', url: destino });
+            // Radar de vencimientos de Colaboradores.
+            else if (d.vigencias) mia.postMessage({ tipo: 'aifa-abrir-vigencias', url: destino, vista: d.vigencias });
             else mia.postMessage({ tipo: 'aifa-abrir', url: destino, sesion: d.sesion || null });
             return;
         }

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mis vigencias | AIFA</title>
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0d2152">
+  <link rel="icon" href="favicon.ico">
+  <!-- La abre el QR que genera el Radar de vencimientos de Colaboradores. La llave viene después
+       del # (no viaja al servidor) y lo que se envía queda por aprobar: db/colab_vigencias.sql.
+       No carga nada de otros sitios. -->
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#eef2f7;color:#1e293b;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
+    header{background:linear-gradient(120deg,#0d2152,#12304f 55%,#0f5f6e);color:#fff;padding:1.1rem 1.1rem 3.4rem;text-align:center}
+    header img{height:44px;width:auto;background:#fff;border-radius:.6rem;padding:.3rem .6rem}
+    header h1{font-size:1.3rem;margin:.7rem 0 .15rem;font-weight:800}
+    header p{margin:0;color:#cfe0ff;font-size:.92rem}
+    main{max-width:520px;margin:-2.5rem auto 0;padding:0 .9rem 2.5rem;display:grid;gap:.8rem}
+    .caja{background:#fff;border:1px solid #dfe6ef;border-radius:1.1rem;padding:1.1rem;box-shadow:0 12px 30px -20px rgba(13,33,82,.55)}
+    .caja h2{margin:0 0 .3rem;font-size:1.05rem;color:#0d2152}
+    .caja p{margin:.2rem 0;font-size:.92rem;color:#475569}
+    label.l{display:block;font-weight:700;font-size:.9rem;margin:.9rem 0 .3rem}
+    input{width:100%;font:inherit;font-size:1.1rem;padding:.72rem .85rem;border:1.5px solid #b8c5d6;border-radius:.8rem;background:#fff;color:#0f172a;min-height:3rem}
+    input:focus{outline:3px solid rgba(240,207,138,.75);border-color:#0d2152}
+    button{font:inherit;font-weight:800;border-radius:.85rem;border:1.5px solid #cfd9e6;background:#fff;color:#0d2152;padding:.7rem 1rem;min-height:2.9rem;cursor:pointer}
+    button:focus-visible{outline:3px solid #f0cf8a;outline-offset:2px}
+    button:disabled{opacity:.55;cursor:default}
+    .pri{background:#0d2152;border-color:#0d2152;color:#fff;width:100%;margin-top:.9rem;font-size:1.05rem}
+    .doc{border-left:6px solid var(--c)}
+    .cab{display:flex;gap:.7rem;align-items:flex-start}
+    .cab>div{flex:1;min-width:0}
+    .cab b{display:block;font-size:1.02rem;color:#0f172a}
+    .est{display:inline-block;margin-top:.25rem;font-weight:700;font-size:.9rem;color:var(--c);overflow-wrap:anywhere}
+    .cab button{flex:none;padding:.4rem .85rem;min-height:2.5rem;font-size:.9rem}
+    .ed[hidden],[hidden]{display:none!important}
+    .ops{display:grid;gap:.45rem;margin:.8rem 0 .2rem}
+    .ops button{text-align:left;font-weight:700}
+    .ops button[aria-pressed=true]{background:#e6f4f2;border-color:#0f766e;color:#0b5f59}
+    .ops button[aria-pressed=true]::before{content:"✓ "}
+    .err{color:#b91c1c!important;font-weight:700;font-size:.9rem!important;margin:.5rem 0 0!important}
+    .aviso{border-left:6px solid #a16207;background:#fffaf0}
+    .aviso.ok{border-color:#0f766e;background:#f0faf8}
+    .nota{font-size:.8rem!important;color:#64748b!important;text-align:center}
+    .listo{text-align:center;padding:2rem 1.2rem}
+    .listo .m{width:4.4rem;height:4.4rem;border-radius:50%;background:#0f766e;color:#fff;font-size:2.3rem;line-height:4.4rem;margin:0 auto .9rem}
+  </style>
+</head>
+<body>
+  <header>
+    <img src="images/aifa-logo.png" alt="Aeropuerto Internacional Felipe Ángeles">
+    <h1>Mis vigencias</h1>
+    <p id="sub">Revisa hasta cuándo valen tu TIA, tu INE y tu licencia</p>
+  </header>
+  <main id="main" aria-live="polite"></main>
+
+  <script src="js/supabase-client.js"></script>
+  <script src="js/colab-vigencias.js?v=20261217a"></script>
+  <script>
+  (function () {
+    'use strict';
+    const V = window.ColabVigencias;
+    const $ = id => document.getElementById(id);
+    const main = $('main');
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const llave = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
+    const DOC = [
+      { k: 'tia', t: 'TIA', d: 'La fecha de vencimiento que trae tu tarjeta.' },
+      { k: 'ine', t: 'INE', d: 'Al frente dice «Vigencia» con uno o dos años: escribe el último.' },
+      { k: 'licencia', t: 'Licencia de manejo', d: 'La fecha de vencimiento que trae tu licencia.' },
+    ];
+    let num = '', datos = null, edita = {}, modoLic = '';
+
+    const ERR = {
+      enlace: 'Este código ya no sirve. Pide uno nuevo a quien te lo dio.',
+      bloqueado: 'Este código se bloqueó por varios intentos con un número que no corresponde. Pide uno nuevo.',
+      numero: 'Ese número no corresponde a este código. Revísalo: es el de tu credencial de empleado.',
+      vacio: 'No cambiaste nada.',
+      red: 'No hay conexión. Revisa tu internet e inténtalo otra vez.',
+    };
+
+    async function rpc(nombre, cuerpo) {
+      let r;
+      try {
+        r = await fetch(window.SUPABASE_URL + '/rest/v1/rpc/' + nombre, {
+          method: 'POST', cache: 'no-store',
+          headers: { apikey: window.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + window.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify(cuerpo),
+        });
+      } catch (_) { return { ok: false, error: 'red' }; }
+      if (!r.ok) return { ok: false, error: 'servidor' };
+      return r.json();
+    }
+    const texto = e => ERR[e] || 'No se pudo en este momento. Inténtalo en unos minutos.';
+
+    function sinCodigo(e) {
+      main.innerHTML = '<section class="caja"><h2>No se puede abrir</h2><p>' + esc(texto(e)) + '</p></section>';
+    }
+
+    function entrada(error) {
+      main.innerHTML = '<form class="caja" id="f"><h2>Primero, confirma que eres tú</h2><label class="l" for="num">Tu número de empleado</label>'
+        + '<input id="num" inputmode="numeric" autocomplete="off" maxlength="20" required value="' + esc(num) + '"' + (error ? ' aria-invalid="true" aria-describedby="e-num"' : '') + '>'
+        + (error ? '<p class="err" id="e-num" role="alert">' + esc(error) + '</p>' : '') + '<button class="pri">Continuar</button></form>'
+        + '<p class="nota">Este código es sólo tuyo. No lo compartas.</p>';
+      $('num').focus();
+      $('f').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        num = $('num').value.trim();
+        const b = ev.target.querySelector('button');
+        b.disabled = true; b.textContent = 'Buscando…';
+        const r = await rpc('colab_vigencias_abrir', { p_llave: llave, p_num: num });
+        if (r && r.ok) { datos = r; edita = {}; modoLic = ''; pintar(); } else if (r && (r.error === 'enlace' || r.error === 'bloqueado')) sinCodigo(r.error);
+        else entrada(texto(r && r.error));
+      });
+    }
+
+    const leido = k => V.leerDocumento(k, datos[k], new Date(), datos.tiene_licencia);
+    const COLOR = Object.fromEntries(V.ESTADOS.map(e => [e.k, e.c]));
+    const iso = d => d ? d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') : '';
+
+    function editor(k, d) {
+      if (k === 'ine') return '<label class="l" for="v-ine">Último año de vigencia</label><input id="v-ine" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Por ejemplo, 2031" value="' + (d.fecha ? d.fecha.getFullYear() : '') + '">';
+      const f = '<input type="date" id="v-' + k + '" min="2015-01-01" max="2060-12-31" value="' + iso(d.fecha) + '">';
+      if (k === 'tia') return '<label class="l" for="v-tia">Fecha en que vence</label>' + f;
+      const op = (m, t) => '<button type="button" data-lic="' + m + '" aria-pressed="' + (modoLic === m) + '">' + t + '</button>';
+      return '<div class="ops" role="group" aria-label="Tu licencia">' + op('fecha', 'Tiene fecha de vencimiento') + op('permanente', 'Es permanente') + op('no_tengo', 'No tengo licencia') + '</div>'
+        + '<div id="lic-f"' + (modoLic === 'fecha' ? '' : ' hidden') + '><label class="l" for="v-licencia">Fecha en que vence</label>' + f + '</div>';
+    }
+
+    function ultima() {
+      const u = datos.ultima;
+      if (!u) return '';
+      if (u.estado === 'pendiente') return '<section class="caja aviso"><h2>Tu corrección está en revisión</h2><p>' + DOC.filter(x => u.campos[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, u.campos[x.k])) + '</b>').join('<br>') + '</p><p>Si algo está mal, corrígelo abajo y envía de nuevo: se cambia por lo último que mandes.</p></section>';
+      if (u.estado === 'regresada') return '<section class="caja aviso"><h2>Tu última corrección no se aprobó</h2>' + (u.nota ? '<p>«' + esc(u.nota) + '»</p>' : '') + '<p>Revisa tus datos y envíalos otra vez.</p></section>';
+      return '<section class="caja aviso ok"><h2>Tu última corrección ya se revisó</h2><p>Abajo ves cómo quedaron tus datos.</p>' + (u.nota ? '<p>Nota: «' + esc(u.nota) + '»</p>' : '') + '</section>';
+    }
+
+    function pintar() {
+      $('sub').textContent = datos.nombre || '';
+      const pend = datos.ultima && datos.ultima.estado === 'pendiente';
+      main.innerHTML = ultima() + DOC.map(x => {
+        const d = leido(x.k);
+        const leyenda = d.estado === 'no_aplica' ? 'Sin licencia capturada' : d.estado === 'sin_dato' ? 'Nos falta este dato' : V.leyenda(d);
+        return '<section class="caja doc" style="--c:' + (COLOR[d.estado] || '#64748b') + '" data-doc="' + x.k + '"><div class="cab"><div><b>' + x.t + '</b><span class="est">' + esc(leyenda.charAt(0).toUpperCase() + leyenda.slice(1)) + '</span></div>'
+          + '<button type="button" data-ed="' + x.k + '" aria-expanded="false">' + (d.estado === 'sin_dato' || d.estado === 'no_aplica' ? 'Agregar' : 'Corregir') + '</button></div>'
+          + '<div class="ed" id="ed-' + x.k + '" hidden></div></section>';
+      }).join('') + '<div><p class="err" id="e" role="alert" hidden style="text-align:center"></p><button type="button" class="pri" id="enviar" hidden>Enviar para revisión</button></div>'
+        + '<p class="nota">Lo que envíes lo revisa una persona antes de cambiar tu expediente. Ten tus documentos a la mano.</p>';
+      // Lo que falta o no se entiende se abre solo, salvo que ya esté en revisión.
+      if (!pend) DOC.forEach(x => { if (['sin_dato', 'revisar', 'vencido'].includes(leido(x.k).estado)) abrirEd(x.k, true); });
+      window.scrollTo(0, 0);
+    }
+
+    function abrirEd(k, si) {
+      const caja = $('ed-' + k), b = main.querySelector('[data-ed="' + k + '"]');
+      edita[k] = si;
+      caja.hidden = !si;
+      b.setAttribute('aria-expanded', String(si));
+      if (si) {
+        const d = leido(k);
+        if (k === 'licencia') modoLic = d.permanente ? 'permanente' : d.fecha ? 'fecha' : '';
+        caja.innerHTML = '<p>' + DOC.find(x => x.k === k).d + '</p>' + editor(k, d);
+        b.textContent = 'Dejar igual';
+      } else b.textContent = ['sin_dato', 'no_aplica'].includes(leido(k).estado) ? 'Agregar' : 'Corregir';
+      $('enviar').hidden = !DOC.some(x => edita[x.k]);
+      $('e').hidden = true;
+    }
+
+    function reunir() {
+      const c = {};
+      for (const { k } of DOC) {
+        if (!edita[k]) continue;
+        const d = leido(k);
+        let v = '';
+        if (k === 'licencia' && modoLic !== 'fecha') v = modoLic; else v = $('v-' + k).value.trim();
+        if (!v) continue;
+        if (k === 'ine' && !/^20[1-5]\d$/.test(v)) return { error: 'El año de tu INE debe llevar cuatro cifras, por ejemplo 2031.', foco: 'v-ine' };
+        if (k !== 'ine' && !/^(permanente|no_tengo)$/.test(v) && (v < '2015-01-01' || v > '2060-12-31')) return { error: 'Revisa la fecha de tu ' + (k === 'tia' ? 'TIA' : 'licencia') + '.', foco: 'v-' + k };
+        // Si quedó igual a lo que ya teníamos, no hay nada que revisar.
+        const igual = k === 'ine' ? d.fecha && String(d.fecha.getFullYear()) === v : d.permanente ? v === 'permanente' : d.fecha && iso(d.fecha) === v;
+        if (!igual) c[k] = v;
+      }
+      return { c };
+    }
+
+    function mostrarError(t, foco) {
+      const e = $('e');
+      e.textContent = t;
+      e.hidden = false;
+      if (foco && $(foco)) $(foco).focus();
+    }
+
+    main.addEventListener('click', async ev => {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      if (b.dataset.ed) { abrirEd(b.dataset.ed, !edita[b.dataset.ed]); return; }
+      if (b.dataset.lic) {
+        modoLic = b.dataset.lic;
+        main.querySelectorAll('[data-lic]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        $('lic-f').hidden = modoLic !== 'fecha';
+        return;
+      }
+      if (b.id === 'otra') { entrada(); return; }
+      if (b.id !== 'enviar') return;
+      const r = reunir();
+      if (r.error) { mostrarError(r.error, r.foco); return; }
+      if (!Object.keys(r.c).length) { mostrarError('No cambiaste nada. Si tus datos están bien, ya puedes cerrar esta página.'); return; }
+      b.disabled = true; b.textContent = 'Enviando…';
+      const s = await rpc('colab_vigencias_enviar', { p_llave: llave, p_num: num, p_campos: r.c });
+      if (s && s.ok) {
+        main.innerHTML = '<section class="caja listo"><div class="m" aria-hidden="true">✓</div><h2>Listo, lo recibimos</h2><p>' + DOC.filter(x => r.c[x.k]).map(x => x.t + ': <b>' + esc(V.leerEnviado(x.k, r.c[x.k])) + '</b>').join('<br>') + '</p><p>Una persona lo revisará. Si quieres ver en qué va, vuelve a escanear tu código.</p></section>';
+        window.scrollTo(0, 0);
+        return;
+      }
+      b.disabled = false; b.textContent = 'Enviar para revisión';
+      mostrarError(s && s.error === 'datos' ? 'Revisa la fecha de: ' + (DOC.find(x => x.k === s.campo) || { t: 'tus documentos' }).t + '.' : texto(s && s.error), s && s.campo ? 'v-' + s.campo : '');
+    });
+
+    if (!/^[0-9a-f]{64}$/.test(llave)) sinCodigo('enlace'); else entrada();
+  })();
+  </script>
+</body>
+</html>

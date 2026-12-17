@@ -208,6 +208,40 @@ export function avisoVehiculos(d: { items?: ItemVeh[]; aviso_titulo?: string; av
     };
 }
 
+/* Colaboradores: vencimientos de TIA, INE, licencias y cursos, y correcciones por QR
+   (db/colab_vigencias.sql). Sólo cuentas: aquí nunca viene el nombre de nadie. */
+type DatosVig = { aviso_titulo?: string; aviso_cuerpo?: string; semana?: number; mes?: number; vencidas?: number; correcciones?: number };
+
+export function avisoVigencias(tipo: string, d: DatosVig, hoy: string) {
+    const n = (v: unknown) => Math.max(0, Number(v) || 0);
+    const corrige = tipo === 'colab_correccion';
+    const f = diaDe(hoy);
+    const vencen = n(d.semana) + n(d.mes);
+    return {
+        v: 2,
+        tipo,
+        titulo: d.aviso_titulo || (corrige ? '🪪 Correcciones por aprobar' : '🪪 Vencimientos del personal'),
+        cuerpo: d.aviso_cuerpo || '',
+        tag: `${corrige ? 'colab-corr' : 'colab-vig'}-${hoy}`,
+        insistente: false,
+        url: corrige ? '?vigencias=aprobar#colaboradores' : '?vigencias=radar#colaboradores',
+        accion: corrige ? 'Revisar' : 'Abrir el radar',
+        vigencias: corrige ? 'aprobar' : 'radar',
+        sesion: {
+            siglas: corrige ? 'Por aprobar' : vencen ? `${vencen} por vencer` : 'Radar',
+            nombre: corrige ? 'Correcciones del personal' : 'Radar de vencimientos',
+            color: corrige ? '#0f766e' : n(d.semana) ? '#c2410c' : '#12304f',
+            fecha: hoy, hora: '',
+            etiqueta: corrige ? 'POR APROBAR' : n(d.semana) ? 'ESTA SEMANA' : 'VENCIMIENTOS', marca: 'AIFA · COLABORADORES', area: '',
+            bloques: [
+                { ico: 'calendario', txt: `${f.getUTCDate()} ${MESES_CORTOS[f.getUTCMonth()]} ${f.getUTCFullYear()}` },
+                { ico: 'clip', txt: 'TIA, INE, licencias y cursos' },
+                { ico: 'lugar', txt: 'Colaboradores' },
+            ],
+        },
+    };
+}
+
 /* Calendario privado: «empieza en 5 min». Sin título si la persona pidió ocultarlo. */
 type FilaCal = {
     id: number; user_id: string; intentos: number; agenda_id: string; agenda: string | null; fecha: string; hora: string; hora_fin: string | null;
@@ -310,6 +344,7 @@ export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     if (f.tipo === 'seg_entrega') return avisoEntrega(f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'seg_resumen') return avisoResumen((f.datos || {}) as DatosResumen, ahora.fecha);
     if (f.tipo === 'veh_vence') return avisoVehiculos(f.datos || {}, f.id, ahora.fecha);
+    if (f.tipo.startsWith('colab_')) return avisoVigencias(f.tipo, (f.datos || {}) as DatosVig, ahora.fecha);
     if (SEG_AVISO[f.tipo]) return avisoSeguimiento(f.tipo, f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'prueba') {
         return {
@@ -480,7 +515,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo === 'seg_resumen' ? 10 * 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : f.tipo === 'veh_vence' ? 12 * 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo === 'seg_resumen' ? 10 * 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : f.tipo === 'veh_vence' || f.tipo.startsWith('colab_') ? 12 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);
