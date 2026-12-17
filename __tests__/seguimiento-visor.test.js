@@ -178,6 +178,8 @@ describe('en la página', () => {
         expect(visor().hidden).toBe(false);
         expect(visor().textContent).toContain('Cuentas.xlsx');
         expect(visor().querySelector('.segv-excel').textContent).toContain('Litros');
+        // Arriba, al centro, el logo del aeropuerto.
+        expect(visor().querySelector('.segv-head .segv-logo img').getAttribute('src')).toBe('images/aifa-alas.png');
         visor().querySelectorAll('.segv-hojas button')[1].click();
         expect(visor().querySelector('.segv-excel').textContent).toContain('Febrero ok');
         expect(window.open).not.toHaveBeenCalled();

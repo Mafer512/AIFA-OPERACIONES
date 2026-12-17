@@ -311,13 +311,14 @@
             el.setAttribute('aria-modal', 'true');
             el.setAttribute('aria-label', 'Vista previa del archivo');
             el.innerHTML =
-                '<header class="segv-head"><span class="segv-ico"></span><div class="segv-tit"><b></b><small></small></div>' +
-                  '<span class="segv-cuenta" hidden></span>' +
+                '<header class="segv-head"><div class="segv-izq"><span class="segv-ico"></span><div class="segv-tit"><b></b><small></small></div></div>' +
+                  '<span class="segv-logo" role="img" aria-label="Aeropuerto Internacional Felipe Ángeles"><img src="images/aifa-alas.png" alt="" width="440" height="172"><small>Aeropuerto Internacional</small><b>Felipe Ángeles</b></span>' +
+                  '<div class="segv-der"><span class="segv-cuenta" hidden></span>' +
                   '<div class="segv-zoom" role="group" aria-label="Tamaño"><button type="button" data-v="menos" aria-label="Alejar" title="Alejar"><i class="fas fa-minus"></i></button>' +
                     '<button type="button" data-v="ajustar" aria-label="Ajustar a la pantalla" title="Ajustar a la pantalla"><span></span></button>' +
                     '<button type="button" data-v="mas" aria-label="Acercar" title="Acercar"><i class="fas fa-plus"></i></button></div>' +
                   '<button type="button" class="segv-bt" data-v="bajar" title="Descargar"><i class="fas fa-download"></i><span>Descargar</span></button>' +
-                  '<button type="button" class="segv-bt segv-x" data-v="cerrar" aria-label="Cerrar la vista previa" title="Cerrar (Esc)"><i class="fas fa-xmark"></i></button></header>' +
+                  '<button type="button" class="segv-bt segv-x" data-v="cerrar" aria-label="Cerrar la vista previa" title="Cerrar (Esc)"><i class="fas fa-xmark"></i></button></div></header>' +
                 '<div class="segv-medio"><button type="button" class="segv-ir is-ant" data-v="ant" aria-label="Archivo anterior"><i class="fas fa-chevron-left"></i></button>' +
                   '<div class="segv-cuerpo" tabindex="0"></div>' +
                   '<button type="button" class="segv-ir is-sig" data-v="sig" aria-label="Archivo siguiente"><i class="fas fa-chevron-right"></i></button></div>' +

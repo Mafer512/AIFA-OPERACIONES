@@ -3316,9 +3316,17 @@ html.segv-on { overflow: hidden; }
 .segv button { font: inherit; color: inherit; cursor: pointer; }
 .segv :focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
 .segv-head {
-    flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
-    background: linear-gradient(135deg, #0b1b33, #12304f 60%, #1f5f99); border-bottom: 2px solid #d9a441;
+    position: relative; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
+    padding: 12px 18px 11px; padding-top: calc(12px + env(safe-area-inset-top)); border-bottom: 2px solid #d9a441;
+    background: radial-gradient(60% 160% at 50% 0%, rgba(111, 168, 220, .3), transparent 70%), linear-gradient(120deg, #0b1b33, #12304f 50%, #0f3a5f);
 }
+.segv-izq, .segv-der { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.segv-der { justify-content: flex-end; }
+/* El logo del aeropuerto, al centro de arriba (igual que en el Modo junta). */
+.segv-logo { display: flex; flex-direction: column; align-items: center; line-height: 1.12; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+.segv-logo img { display: block; width: clamp(104px, 8vw, 142px); height: auto; margin-bottom: 4px; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, .4)); }
+.segv-logo small { font-size: .62rem; letter-spacing: .09em; color: #d5e3f0; }
+.segv-logo b { font-size: .78rem; letter-spacing: .07em; font-weight: 800; }
 .segv-ico { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; background: linear-gradient(135deg, #f2d28b, #d9a441); color: #0b1b33; font-size: 1.15rem; }
 .segv-tit { min-width: 0; flex: 1; }
 .segv-tit b { display: block; font-size: 1rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3396,8 +3404,16 @@ html.segv-on { overflow: hidden; }
 .segv-tira button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .segv-tira button:hover { background: rgba(255, 255, 255, .12); }
 .segv-tira button.is-aqui { border-color: #d9a441; background: rgba(217, 164, 65, .18); font-weight: 700; }
+@media (min-width: 701px) and (max-width: 1000px) {
+    .segv-bt[data-v="bajar"] span, .segv-cuenta { display: none; }
+    .segv-bt[data-v="bajar"] { width: 40px; padding: 0; justify-content: center; }
+}
 @media (max-width: 700px) {
-    .segv-head { gap: 8px; padding-left: 10px; padding-right: 10px; }
+    .segv-head { display: flex; flex-wrap: wrap; gap: 8px 10px; padding: 9px 10px; padding-top: calc(9px + env(safe-area-inset-top)); }
+    .segv-izq { flex: 1; } .segv-der { flex: none; gap: 8px; }
+    .segv-logo { order: -1; flex: 0 0 100%; }
+    .segv-logo img { width: 84px; margin: 0 0 2px; }
+    .segv-logo small { font-size: .54rem; } .segv-logo b { font-size: .68rem; }
     .segv-ico, .segv-bt[data-v="bajar"] span { display: none; }
     .segv-bt { width: 42px; height: 42px; padding: 0; justify-content: center; }
     .segv-zoom button { min-width: 42px; height: 40px; }
