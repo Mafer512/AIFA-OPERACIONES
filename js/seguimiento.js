@@ -7611,13 +7611,17 @@
             if (!z) return;
             e.preventDefault();
             z.classList.remove('is-over');
-            recibirArchivos(e.dataTransfer.files);
+            recibirArchivos(Array.from(e.dataTransfer.files || []));
         });
         $('seg-file').addEventListener('change', e => {
             const destino = state.subirA;
             state.subirA = null;
-            if (destino) subirArchivosSubtarea(destino, e.target.files); else recibirArchivos(e.target.files);
+            // Copia de la lista: al vaciar el campo, el navegador vacía también la
+            // original, y quien la lea después de una espera no encuentra nada.
+            const files = Array.from(e.target.files || []);
             e.target.value = '';
+            if (!files.length) return;
+            if (destino) subirArchivosSubtarea(destino, files); else recibirArchivos(files);
         });
 
         $('seg-confirm').addEventListener('click', e => {

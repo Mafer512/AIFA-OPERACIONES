@@ -1040,6 +1040,32 @@ test('al crear se pueden adjuntar PDF o fotos y se suben con la tarea', async ()
     document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
 });
 
+/* El navegador vacía la MISMA lista al limpiar el campo (value = ''); jsdom no. */
+function elegirComoNavegador(entrada, archivos) {
+    const lista = archivos.slice();
+    Object.defineProperty(entrada, 'files', { value: lista, configurable: true });
+    Object.defineProperty(entrada, 'value', { configurable: true, get: () => (lista.length ? 'C:\\fakepath\\x' : ''), set: v => { if (v === '') lista.length = 0; } });
+    entrada.dispatchEvent(new Event('change'));
+    delete entrada.value;
+}
+
+test('en una tarea que ya existe, la evidencia elegida sí se sube', async () => {
+    const t = db.seguimiento_tareas.find(x => x.titulo === 'Renovar póliza de seguro');
+    window.seguimientoModule.abrir(t.id);
+    await esperar();
+    const entrada = document.getElementById('seg-file');
+    entrada.click = () => {};
+    document.querySelector('#seg-drawer [data-dr="subir"]').click();
+    elegirComoNavegador(entrada, [new File(['%PDF-1.4 recibo'], 'recibo.pdf', { type: 'application/pdf' })]);
+    await esperar(12);
+    expect(sb.subidos.some(x => x.nombre === 'recibo.pdf' && x.ruta.startsWith(t.id + '/'))).toBe(true);
+    expect(db.seguimiento_tareas.find(x => x.id === t.id).evidencias.map(e => e.nombre)).toEqual(['poliza.pdf', 'recibo.pdf']);
+    expect(document.querySelector('#seg-evid').textContent).toContain('recibo.pdf');
+    delete entrada.click;
+    document.querySelector('#seg-drawer [data-dr="cerrar"]').click();
+    await esperar();
+});
+
 test('en el detalle se palomea con un botón grande', async () => {
     const nueva = db.seguimiento_tareas.find(t => t.titulo === 'Renovar póliza de seguro');
     window.seguimientoModule.abrir(nueva.id);
