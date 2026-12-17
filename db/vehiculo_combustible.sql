@@ -13,6 +13,8 @@
 --
 -- Sólo agrega; no cambia nada de lo que ya existe. Es idempotente.
 -- Supabase → SQL Editor → pegar → Run.
+-- Después corre db/vehiculo_combustible_control.sql (foto del tablero,
+-- historial de cambios y que nada se borre).
 -- ============================================================
 
 BEGIN;
@@ -88,14 +90,8 @@ CREATE POLICY "veh_cargas_update"
     WITH CHECK (EXISTS (SELECT 1 FROM public.user_roles
                         WHERE user_id = (SELECT auth.uid()) AND role IN ('admin', 'superadmin')));
 
-DROP POLICY IF EXISTS "veh_cargas_delete" ON public.vehiculo_cargas;
-CREATE POLICY "veh_cargas_delete"
-    ON public.vehiculo_cargas FOR DELETE TO authenticated
-    USING (EXISTS (SELECT 1 FROM public.user_roles
-                   WHERE user_id = (SELECT auth.uid()) AND role IN ('admin', 'superadmin')));
-
-REVOKE ALL ON public.vehiculo_cargas FROM anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.vehiculo_cargas TO authenticated;
+REVOKE ALL ON public.vehiculo_cargas FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.vehiculo_cargas TO authenticated;
 
 -- 4. Bucket privado para los tickets (PDF, o foto que la página convierte a JPG)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -117,14 +113,6 @@ CREATE POLICY "veh_combustible_insert"
     WITH CHECK (
         bucket_id = 'vehiculos-combustible'
         AND name ~ '^cargas/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,200}\.(pdf|jpg)$'
-        AND EXISTS (SELECT 1 FROM public.user_roles
-                    WHERE user_id = auth.uid() AND role IN ('admin', 'superadmin')));
-
-DROP POLICY IF EXISTS "veh_combustible_delete" ON storage.objects;
-CREATE POLICY "veh_combustible_delete"
-    ON storage.objects FOR DELETE TO authenticated
-    USING (
-        bucket_id = 'vehiculos-combustible'
         AND EXISTS (SELECT 1 FROM public.user_roles
                     WHERE user_id = auth.uid() AND role IN ('admin', 'superadmin')));
 

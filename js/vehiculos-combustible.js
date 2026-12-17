@@ -22,6 +22,8 @@
     /* ══════════ Las cuentas ══════════ */
 
     const NIVEL_BAJO = 25;                  // % a partir del cual «toca cargar»
+    const REND_BAJO = 0.85, REND_ALTO = 1.3;  // contra lo normal de ese vehículo
+    const KM_DIA = 900;                     // más que esto en un día es un número mal leído
     const PRECIO_LITRO = [15, 40];          // fuera de esto, seguro hay un número mal capturado
 
     const num = x => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
@@ -50,11 +52,21 @@
     const llaveFolio = c => (c.folio ? `f|${String(c.estacion || '').trim().toLowerCase()}|${String(c.folio).trim().toLowerCase()}` : '');
     const llaveMonto = c => `m|${c.fecha}|${num(c.litros)}|${num(c.importe)}`;
 
-    /** Tickets que aparecen dos veces, aunque sea en otro vehículo. */
+    const vale = c => !c.anulado_en;
+
+    /** Lo que aparece dos veces, aunque sea en otro vehículo: el ticket, o la misma foto. */
     function repetidos(todas) {
         const m = new Map();
-        todas.forEach(c => [llaveFolio(c), llaveMonto(c)].forEach(k => { if (k) m.set(k, [...(m.get(k) || []), c]); }));
-        return c => [llaveFolio(c), llaveMonto(c)].map(k => (k && m.get(k) || []).find(x => x.id !== c.id)).find(Boolean) || null;
+        const llaves = c => [llaveFolio(c), llaveMonto(c), c.archivo_huella ? `h|${c.archivo_huella}` : '', c.tablero_huella ? `h|${c.tablero_huella}` : ''];
+        todas.filter(vale).forEach(c => llaves(c).forEach(k => { if (k) m.set(k, [...(m.get(k) || []), c]); }));
+        const otra = (c, ks) => ks.map(k => (k && m.get(k) || []).find(x => x.id !== c.id)).find(Boolean) || null;
+        return c => {
+            const [folio, monto, ticket, tablero] = llaves(c);
+            const t = otra(c, [folio, monto, ticket]);
+            if (t) return { otra: t, txt: 'Ticket repetido' };
+            const f = otra(c, [tablero]);
+            return f ? { otra: f, txt: 'La foto del tablero ya se había usado' } : null;
+        };
     }
 
     function mediana(a) {
@@ -62,25 +74,16 @@
         return n ? (n % 2 ? o[(n - 1) / 2] : (o[n / 2 - 1] + o[n / 2]) / 2) : null;
     }
 
-    /**
-     * Todo lo que se sabe de un vehículo a partir de sus tickets.
-     * v: { tanque_litros, combustible }, cargas: las suyas, op: { hoy, kms:[{fecha,km}], repetida(c) }
-     */
-    function analizar(v, cargas, op) {
-        const hoy = op.hoy;
-        const C = num(v.tanque_litros);
-        const lista = ordenar(cargas).map(c => ({ ...c, litros: num(c.litros), importe: num(c.importe), kilometraje: num(c.kilometraje), nivel: num(c.nivel) }));
-        const r = {
-            cargas: lista, capacidad: C, rend: null, rendAprox: false, costoKm: null, litrosDia: null,
-            nivel: null, pct: null, alCargar: false, agotado: false, autonomia: null, hasta: null, ultima: lista[lista.length - 1] || null, motivo: ''
-        };
-        if (!lista.length) { r.motivo = 'sin-cargas'; return r; }
+    const limpias = cargas => ordenar(cargas.filter(vale)).map(c => ({ ...c, litros: num(c.litros), importe: num(c.importe), kilometraje: num(c.kilometraje), nivel: num(c.nivel) }));
 
-        // Rendimiento: entre dos cargas de las que se sabe cómo quedó el tanque, lo
-        // cargado (más o menos la diferencia de nivel) es lo que se gastó en esos km.
+    /**
+     * Rendimiento: entre dos cargas de las que se sabe cómo quedó el tanque, lo
+     * cargado (más o menos la diferencia de nivel) es lo que se gastó en esos km.
+     */
+    function medirTramos(C, lista) {
         const tramos = [];
         let ancla = null, litros = 0, pesos = 0;
-        lista.forEach((c, i) => {
+        lista.forEach(c => {
             c.tramo = null;
             if (ancla) { litros += c.litros; pesos = pesos === null || c.importe === null ? null : pesos + c.importe; }
             if (c.kilometraje === null || c.nivel === null) return;
@@ -94,8 +97,42 @@
             }
             ancla = c; litros = 0; pesos = 0;
         });
+        return tramos;
+    }
+    const rendDe = tramos => suma(tramos, t => t.km) / suma(tramos, t => t.litros);
+
+    /** Rendimiento de los vehículos iguales (tipo, marca y submarca): la mediana, con al menos dos que ya se midieron. */
+    function comparar(vehiculos, cargasDe) {
+        const llave = v => [v.tipo_vehiculo, v.marca, v.submarca].map(x => String(x || '').trim().toLowerCase()).join('|');
+        const grupos = new Map();
+        vehiculos.filter(v => v.submarca).forEach(v => {
+            const t = medirTramos(num(v.tanque_litros), limpias(cargasDe(v.id)));
+            if (t.length >= 3) grupos.set(llave(v), [...(grupos.get(llave(v)) || []), { id: v.id, rend: rendDe(t) }]);
+        });
+        return v => {
+            const otros = (grupos.get(llave(v)) || []).filter(x => x.id !== v.id);
+            return otros.length >= 2 ? mediana(otros.map(x => x.rend)) : null;
+        };
+    }
+
+    /**
+     * Todo lo que se sabe de un vehículo a partir de sus tickets.
+     * v: { tanque_litros, combustible }, cargas: las suyas,
+     * op: { hoy, kms:[{fecha,km}], repetida(c), iguales: km/l de los vehículos iguales }
+     */
+    function analizar(v, cargas, op) {
+        const hoy = op.hoy;
+        const C = num(v.tanque_litros);
+        const lista = limpias(cargas);
+        const r = {
+            cargas: lista, capacidad: C, rend: null, rendAprox: false, costoKm: null, litrosDia: null,
+            nivel: null, pct: null, alCargar: false, agotado: false, autonomia: null, hasta: null, ultima: lista[lista.length - 1] || null, motivo: '', alertas: []
+        };
+        if (!lista.length) { r.motivo = 'sin-cargas'; return r; }
+
+        const tramos = medirTramos(C, lista);
         if (tramos.length) {
-            r.rend = suma(tramos, t => t.km) / suma(tramos, t => t.litros);
+            r.rend = rendDe(tramos);
             const conPesos = tramos.filter(t => t.pesos !== null);
             if (conPesos.length) r.costoKm = suma(conPesos, t => t.pesos) / suma(conPesos, t => t.km);
         } else {
@@ -136,11 +173,21 @@
 
         // Revisión de cada ticket.
         const conRend = lista.filter(c => c.tramo);
+        const horas = v.tipo_vehiculo === 'Montacargas';
+        const medida = horas ? 'h' : 'km';
+        // Lo normal se saca de las otras cargas, para que la dudosa no se justifique sola.
+        const normalSin = c => {
+            const t = conRend.filter(x => x !== c).map(x => x.tramo.kmL);
+            return t.length >= 3 ? mediana(t) : op.iguales || null;
+        };
+        const espera = mediana(lista.slice(1).map((c, i) => diasEntre(lista[i].fecha, c.fecha)));
         lista.forEach((c, i) => {
             c.avisos = [];
+            const ant = lista[i - 1];
+            const normal = normalSin(c);
             const previo = lista.slice(0, i).reverse().find(x => x.kilometraje !== null);
             const otra = op.repetida ? op.repetida(c) : null;
-            if (otra) c.avisos.push({ que: 'repetido', otra, txt: 'Ticket repetido' });
+            if (otra) c.avisos.push({ que: 'repetido', otra: otra.otra, txt: otra.txt });
             if (C && c.litros > C * 1.05) c.avisos.push({ que: 'litros', txt: `Son más litros de los que le caben al tanque (${fmt(C, 1)} L)` });
             if (previo && c.kilometraje !== null && c.kilometraje < previo.kilometraje) c.avisos.push({ que: 'km', txt: `${v.tipo_vehiculo === 'Montacargas' ? 'Las horas de uso son menos que las' : 'El kilometraje es menor que el'} de la carga anterior (${fmt(previo.kilometraje)})` });
             const precio = c.importe / c.litros;
@@ -148,11 +195,41 @@
             if ((v.combustible === 'Diesel' && c.producto && c.producto !== 'Diesel') || (v.combustible === 'Gasolina' && c.producto === 'Diesel')) {
                 c.avisos.push({ que: 'producto', txt: `Se cargó ${c.producto} y el vehículo usa ${v.combustible}` });
             }
-            if (c.tramo && conRend.length >= 4) {
-                const normal = mediana(conRend.filter(x => x !== c).map(x => x.tramo.kmL));
-                if (c.tramo.kmL < normal * 0.6) c.avisos.push({ que: 'rend', txt: `Rindió ${fmt(c.tramo.kmL, 1)} por litro; lo normal es ${fmt(normal, 1)}` });
+            if (c.sin_tablero) c.avisos.push({ que: 'tablero', txt: `Sin foto del tablero: ${c.sin_tablero}` });
+            if (c.estado_vehiculo === 'Mantenimiento' || c.estado_vehiculo === 'Baja') c.avisos.push({ que: 'estado', txt: c.estado_vehiculo === 'Baja' ? 'El vehículo estaba dado de baja' : 'El vehículo estaba en mantenimiento' });
+            const avanzo = previo && c.kilometraje !== null ? c.kilometraje - previo.kilometraje : null;
+            const otroKm = c.kilometraje === null ? null : (op.kms || []).find(k => (k.fecha > c.fecha && k.km < c.kilometraje) || (k.fecha < c.fecha && k.km > c.kilometraje));
+            if (avanzo !== null && avanzo > KM_DIA * (diasEntre(previo.fecha, c.fecha) + 1) / (horas ? 40 : 1)) c.avisos.push({ que: 'salto', txt: `Avanzó ${fmt(avanzo)} ${medida} en ${fmt(diasEntre(previo.fecha, c.fecha))} días: revisa la lectura` });
+            else if (otroKm) c.avisos.push({ que: 'mant', txt: `No cuadra con la lectura de un mantenimiento (${fmt(otroKm.km)} ${medida})` });
+
+            // ¿Cabía? Lo que debía quedarle por lo recorrido contra lo que dice el ticket.
+            let cupo = false;
+            if (C && c.litros <= C * 1.05 && normal && ant && ant === previo && ant.despues !== null && avanzo !== null && avanzo >= 0) {
+                const cabian = C - Math.max(0, ant.despues - avanzo / normal);
+                if (c.litros > cabian + C * 0.12) {
+                    cupo = true;
+                    c.avisos.push({ que: 'cabian', txt: `Se cargaron ${fmt(c.litros, 1)} L y, por lo recorrido, sólo le cabían unos ${fmt(cabian)}` });
+                }
+            }
+            // Los tramos cortos no se juzgan: ahí pesa más qué tanto se llenó el tanque.
+            if (!cupo && c.tramo && normal && (!C || c.tramo.litros >= C * 0.25)) {
+                if (c.tramo.kmL < normal * REND_BAJO) c.avisos.push({ que: 'rend', txt: `Rindió ${fmt(c.tramo.kmL, 1)} ${medida} por litro; lo normal es ${fmt(normal, 1)}` });
+                else if (c.tramo.kmL > normal * REND_ALTO) c.avisos.push({ que: 'rend', txt: `Rindió ${fmt(c.tramo.kmL, 1)} ${medida} por litro, demasiado: revisa el ${horas ? 'horómetro' : 'kilometraje'}` });
+            }
+            if (!cupo && ant && lista.length >= 5 && espera >= 4 && diasEntre(ant.fecha, c.fecha) <= espera * 0.35) {
+                const d = diasEntre(ant.fecha, c.fecha);
+                c.avisos.push({ que: 'seguida', txt: `${d ? `Volvió a cargar a los ${d} días` : 'Volvió a cargar el mismo día'}; suele hacerlo cada ${fmt(espera)}`.replace('a los 1 días', 'al día siguiente') });
             }
         });
+
+        // Lo que se ve en el vehículo y no en un solo ticket.
+        if (tramos.length >= 6) {
+            const antes = rendDe(tramos.slice(0, -3)), ahora = rendDe(tramos.slice(-3));
+            if (ahora < antes * 0.9) r.alertas.push({ que: 'baja', txt: `Su rendimiento viene bajando: antes ${fmt(antes, 1)} ${medida} por litro y en las últimas tres cargas ${fmt(ahora, 1)}` });
+        }
+        if (op.iguales && tramos.length >= 3 && r.rend < op.iguales * REND_BAJO) {
+            r.alertas.push({ que: 'iguales', txt: `Gasta más que los vehículos iguales: rinde ${fmt(r.rend, 1)} ${medida} por litro y los otros ${fmt(op.iguales, 1)}` });
+        }
 
         // Lo que tendría hoy.
         const u = r.ultima;
@@ -179,7 +256,7 @@
         return n === null || n === undefined ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: dec || 0 });
     }
 
-    const modelo = { NIVEL_BAJO, analizar, bajo, ordenar, repetidos, leerNumero, cargaCombustible, masDias, diasEntre };
+    const modelo = { NIVEL_BAJO, analizar, comparar, bajo, ordenar, repetidos, leerNumero, cargaCombustible, masDias, diasEntre };
 
     /* ══════════ El dibujo ══════════ */
 
@@ -296,7 +373,6 @@
 
     const BUCKET = 'vehiculos-combustible';
     const MAX_BYTES = 10 * 1024 * 1024;
-    const COLS = 'id,vehiculo_id,fecha,litros,importe,kilometraje,nivel,producto,estacion,folio,notas,archivo_path,archivo_nombre,creado_por,created_at';
     const NIVELES = [[100, 'Lleno'], [75, '¾'], [50, '½'], [25, '¼'], ['', 'No sé']];
     const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
@@ -364,6 +440,16 @@
       .vg-mes i::after{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--h);border-radius:4px 4px 0 0;background:#3f7fb8;transition:height .5s}
       .vg-mes:hover i::after{background:#1f5f99}.vg-mes.is-on i::after{background:#d9a441}.vg-mes:disabled{opacity:.6}
       .vg-sub{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0;font-size:.82rem;font-weight:800;color:var(--vf-tx)}
+      .vg-alerta{display:flex;gap:.6rem;align-items:baseline;width:100%;margin:0;padding:.65rem .85rem;text-align:left;border:1px solid #f0c98a;border-left:4px solid #d08a1f;border-radius:12px;background:#fdf6e8;color:#7a4a05;font-size:.82rem;font-weight:600}
+      button.vg-alerta{margin-bottom:.5rem}button.vg-alerta:hover{border-color:#d08a1f}body.dark-mode .vg-alerta{background:#33270f;border-color:#7a5a1c;color:#fbd38d}
+      .vg-it.is-nulo{border-style:dashed;background:var(--vf-suave)}.vg-it.is-nulo .vg-it-nu b{text-decoration:line-through}.vg-nulo{font-style:normal;font-size:.68rem;font-weight:800;color:#b91c1c;border:1px solid #f0b8b8;border-radius:99px;padding:.1rem .5rem;margin-left:.5rem}
+      .vg-cambios{margin-top:.3rem;cursor:default;font-size:.75rem;color:var(--vf-mu)}.vg-cambios summary{cursor:pointer;font-weight:700;color:var(--vf-acero)}
+      .vg-cambios div{display:grid;gap:.1rem;border-left:2px solid var(--vf-bd);margin:.4rem 0 0 .2rem;padding-left:.6rem}.vg-cambios div b,.vg-dif b{color:var(--vf-tx)}.vg-dif{display:flex;flex-wrap:wrap;gap:.1rem .9rem;font-size:.75rem;color:var(--vf-mu)}
+      .vg-liga{justify-self:start;border:0;background:none;padding:0;font-size:.75rem;font-weight:700;color:var(--vf-acero);text-decoration:underline}
+      .vg-archivos{display:grid;gap:.7rem;align-content:start}.vg-suelta[hidden],.vg-c input[hidden]{display:none}
+      .vg-suelta>b{font-size:.8rem;color:var(--vf-tx)}.vg-suelta>b em{font-style:normal;font-weight:500;color:var(--vf-mu)}.vg-est:empty{display:none}
+      .vg-c label.vg-nosirve{display:flex;align-items:center;gap:.5rem;font-weight:600;cursor:pointer}.vg-c label.vg-nosirve input{width:17px;height:17px;flex:none;accent-color:#1f5f99}
+      .vg-visor h5 small{display:block;font-size:.8rem;font-weight:500;color:#9db7d1;margin-top:.15rem}.vg-visor aside .vg-no{justify-content:center;margin-top:auto;color:#12304f;background:#fff}.vg-visor aside .vg-no+a{margin-top:0}
       .vg-quitar{border:0;border-radius:999px;background:#12304f;color:#fff;font-size:.72rem;font-weight:700;padding:.25rem .7rem}
       .vg-lista{display:grid;gap:.5rem;margin:0;padding:0;list-style:none}
       .vg-it{display:flex;gap:.7rem;align-items:center;border:1px solid var(--vf-bd);border-radius:13px;background:var(--vf-card);padding:.6rem .7rem;cursor:pointer;transition:border-color .15s}
@@ -390,8 +476,8 @@
       .vg-form{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:1.1rem}
       .vg-suelta{display:flex;flex-direction:column;gap:.6rem;border:2px dashed #b9cde3;border-radius:16px;background:var(--vf-card);padding:.8rem}
       .vg-suelta.is-encima{border-color:#d9a441;background:#fdf8ec}.vg-suelta.is-listo{border-style:solid;border-color:#9fcdb0}
-      .vg-prev{flex:1;min-height:190px;display:grid;place-items:center;text-align:center;border-radius:11px;background:var(--vf-suave);overflow:hidden;color:var(--vf-mu);font-size:.8rem;padding:.4rem}
-      .vg-prev img{max-width:100%;max-height:300px;border-radius:8px}.vg-prev i{display:block;font-size:2.1rem;margin-bottom:.4rem;color:#8aa6c1}
+      .vg-prev{flex:1;min-height:104px;display:grid;place-items:center;text-align:center;border-radius:11px;background:var(--vf-suave);overflow:hidden;color:var(--vf-mu);font-size:.8rem;padding:.4rem}
+      .vg-prev img{max-width:100%;max-height:150px;border-radius:8px}.vg-prev i{display:block;font-size:1.6rem;margin-bottom:.35rem;color:#8aa6c1}
       .vg-suelta-bt{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
       .vg-arch{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:.4rem;margin:0;border:1px solid var(--vf-bd);border-radius:10px;padding:.55rem .4rem;font-size:.78rem;font-weight:700;color:var(--vf-marino);background:var(--vf-card);cursor:pointer}
       .vg-arch.is-pri{color:#fff;background:linear-gradient(135deg,#12304f,#1f5f99);border-color:transparent}.vg-arch input{position:absolute;inset:0;opacity:0;font-size:0;cursor:pointer}
@@ -414,7 +500,7 @@
       .vg-ok{color:#0b1b33;background:linear-gradient(135deg,#f3d48a,#d9a441)}.vg-ok:hover{filter:brightness(1.05)}.vg-ok:disabled{opacity:.6}
       .vg-no{color:var(--vf-marino);background:var(--vf-card);border-color:var(--vf-bd)}
       .vg-nav{display:flex;align-items:center;gap:.4rem;flex:1;min-width:220px}.vg-nav b{min-width:150px;text-align:center;font-size:.98rem;text-transform:capitalize}
-      .vg-flota-t{grid-template-columns:repeat(5,minmax(0,1fr))}
+      .vg-flota-t{grid-template-columns:repeat(6,minmax(0,1fr))}@media (max-width:1199px){.vg-flota-t{grid-template-columns:repeat(3,minmax(0,1fr))}}
       .vg-rank{display:grid;grid-template-columns:150px minmax(0,1fr) 96px;gap:.7rem;align-items:center;width:100%;border:0;background:none;padding:.35rem .4rem;border-radius:9px;text-align:left;color:var(--vf-tx)}
       .vg-rank:hover{background:var(--vf-suave)}.vg-rank b{display:block;font-size:.82rem}.vg-rank small{display:block;font-size:.72rem;color:var(--vf-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .vg-rank i{display:block;height:14px;border-radius:0 4px 4px 0;background:#3f7fb8;min-width:3px}.vg-rank:hover i{background:#1f5f99}.vg-rank em{font-style:normal;font-weight:800;font-size:.84rem;text-align:right;font-variant-numeric:tabular-nums}
@@ -430,7 +516,7 @@
         .veh-kpis.con-gas{grid-template-columns:repeat(2,minmax(0,1fr))}
         .vg-panel{grid-template-columns:1fr;padding:.8rem .7rem}.vg-cab{padding:.85rem .8rem .7rem}.vg-cuerpo{padding:.8rem}
         .vg-tablero{display:grid;grid-template-columns:130px minmax(0,1fr);gap:.7rem;align-items:center;text-align:left}.vg-reloj{width:130px}.vg-cuanto b{font-size:1.25rem}
-        .vg-tiles{grid-template-columns:1fr 1fr}.vg-tile:last-child:nth-child(odd){grid-column:1/-1}.vg-mes em{font-size:.64rem;white-space:nowrap}.vg-meses{gap:.25rem}.vg-form{grid-template-columns:1fr}.vg-prev{min-height:120px}.vg-prev img{max-height:200px}
+        .vg-tiles{grid-template-columns:1fr 1fr}.vg-tile:last-child:nth-child(odd){grid-column:1/-1}.vg-mes em{font-size:.64rem;white-space:nowrap}.vg-meses{gap:.25rem}.vg-form{grid-template-columns:1fr}.vg-prev{min-height:84px}
         .vg-it{flex-wrap:wrap}.vg-it-tx{flex-basis:50%}.vg-it-bt{width:100%;justify-content:flex-end}
         .vg-rank{grid-template-columns:minmax(0,1fr) 92px}.vg-rank i{grid-column:1/-1;order:3}
         .vg-visor{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.vg-visor aside{max-height:42vh;border-left:0;border-top:1px solid #24405f}.vg-visor-f img{max-height:none}
@@ -450,7 +536,7 @@
         const e = ctx.escapeHtml;
         const $ = id => doc.getElementById(id);
         const S = {
-            cargas: [], error: '', cache: new Map(), repetida: () => null,
+            cargas: [], cambios: [], sinControl: false, error: '', cache: new Map(), repetida: () => null,
             ficha: { veh: '', filtro: '', todas: false, sel: '' },
             form: null, flota: { mes: '', vista: 'gasto' }, visorAntes: null
         };
@@ -464,23 +550,31 @@
         const deVeh = id => S.cargas.filter(c => c.vehiculo_id === id);
         const veh = id => ctx.state.all.find(v => v.id === id);
         const nombre = v => [v.marca, v.submarca].filter(Boolean).join(' ');
+        const diaLocal = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
         const moverMes = (k, n) => { const d = new Date(Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 
         function cambio() {
             S.cache.clear();
             S.repetida = repetidos(S.cargas);
+            S.iguales = null;
         }
 
         function datos(v) {
             // Un mantenimiento nuevo trae otro kilometraje, y cada día baja el nivel.
             const sello = `${(ctx.state.mants || []).length}|${ctx.hoyISO()}`;
             if (S.sello !== sello) { S.cache.clear(); S.sello = sello; }
+            if (!S.iguales) S.iguales = comparar(ctx.state.all, deVeh);
             if (!S.cache.has(v.id)) {
-                const kms = (ctx.state.mants || []).filter(m => m.vehiculo_id === v.id && num(m.kilometraje) !== null && m.fecha)
-                    .map(m => ({ fecha: String(m.fecha).slice(0, 10), km: Number(m.kilometraje) }));
-                S.cache.set(v.id, analizar(v, deVeh(v.id), { hoy: ctx.hoyISO(), kms, repetida: S.repetida }));
+                S.cache.set(v.id, analizar(v, deVeh(v.id), { ...conQue(v), repetida: S.repetida }));
             }
             return S.cache.get(v.id);
+        }
+
+        /** Con qué se compara un vehículo: sus lecturas en mantenimientos y los vehículos iguales. */
+        function conQue(v) {
+            const kms = (ctx.state.mants || []).filter(m => m.vehiculo_id === v.id && num(m.kilometraje) !== null && m.fecha)
+                .map(m => ({ fecha: String(m.fecha).slice(0, 10), km: Number(m.kilometraje) }));
+            return { hoy: ctx.hoyISO(), kms, iguales: S.iguales ? S.iguales(v) : null };
         }
 
         function estilos() {
@@ -498,7 +592,7 @@
             const filas = [];
             try {
                 for (let desde = 0; desde < 50000; desde += 1000) {
-                    const { data, error } = await supabase.from('vehiculo_cargas').select(COLS)
+                    const { data, error } = await supabase.from('vehiculo_cargas').select('*')
                         .order('fecha', { ascending: false }).order('id', { ascending: true }).range(desde, desde + 999);
                     if (error) throw error;
                     filas.push(...(data || []));
@@ -511,7 +605,27 @@
                     : 'No se pudieron cargar los tickets de combustible. Actualiza el catálogo para intentarlo de nuevo.';
             }
             S.cargas = filas;
+            if (!S.error) await traerCambios(supabase);
             cambio();
+        }
+
+        /** Las correcciones y anulaciones, que escribe la base. Si no se pueden leer, lo demás sigue. */
+        async function traerCambios(supabase) {
+            const filas = [];
+            try {
+                for (let desde = 0; desde < 50000; desde += 1000) {
+                    const { data, error } = await supabase.from('vehiculo_cargas_historial').select('*').neq('accion', 'alta')
+                        .order('fecha', { ascending: false }).order('id', { ascending: false }).range(desde, desde + 999);
+                    if (error) throw error;
+                    filas.push(...(data || []));
+                    if (!data || data.length < 1000) break;
+                }
+                S.cambios = filas;
+                S.sinControl = false;
+            } catch (err) {
+                console.warn('[combustible] vehiculo_cargas_historial:', err.message || err);
+                S.sinControl = FALTA_SQL.test(err.message || '');
+            }
         }
 
         /* ── Ficha del vehículo ── */
@@ -557,8 +671,11 @@
         }
 
         function historialHTML(v, a, admin) {
-            if (!a.cargas.length) {
-                return `<div class="vg-vacio"><b>Aún no hay tickets de este vehículo</b>${admin ? 'Agrega el primero con una foto o el PDF: aquí irán quedando su gasto, su rendimiento y su historial.' : 'Cuando se registren, aquí se verán su gasto, su rendimiento y su historial.'}</div>`;
+            const nulos = S.cargas.filter(c => c.vehiculo_id === v.id && c.anulado_en).sort((x, y) => x.fecha.localeCompare(y.fecha))
+                .map(c => ({ ...c, litros: num(c.litros), importe: num(c.importe), kilometraje: num(c.kilometraje), avisos: [] }));
+            const falta = S.sinControl && admin ? `<p class="vg-alerta"><i class="fas fa-database"></i><span>${CORRE_SQL} Sin eso no se pueden guardar tickets.</span></p>` : '';
+            if (!a.cargas.length && !nulos.length) {
+                return `${falta}<div class="vg-vacio"><b>Aún no hay tickets de este vehículo</b>${admin ? 'Agrega el primero con su ticket y la foto del tablero: aquí irán quedando su gasto, su rendimiento y su historial.' : 'Cuando se registren, aquí se verán su gasto, su rendimiento y su historial.'}</div>`;
             }
             const F = S.ficha, hoy = ctx.hoyISO(), mes = hoy.slice(0, 7);
             const delMes = k => a.cargas.filter(c => c.fecha.startsWith(k));
@@ -569,10 +686,11 @@
             const [tit, filas] = !F.filtro ? ['Historial de tickets', a.cargas]
                 : F.filtro === 'ojo' ? ['Tickets por revisar', ojo]
                     : F.filtro === 'rend' ? ['Tickets con rendimiento medido', rinde]
+                        : F.filtro === 'nulos' ? ['Tickets anulados', nulos]
                         : [`Tickets de ${nombreMes(F.filtro.slice(4))}`, delMes(F.filtro.slice(4))];
             const orden = [...filas].reverse();
             const vista = F.todas ? orden : orden.slice(0, 6);
-            return `<div class="vg-tiles">
+            return `${falta}${a.alertas.map(x => `<p class="vg-alerta"><i class="fas fa-triangle-exclamation"></i><span>${e(x.txt)}</span></p>`).join('')}<div class="vg-tiles">
                 ${tile(`mes:${mes}`, 'fa-calendar-day', 'Este mes', ctx.formatMoney(suma(este, c => c.importe)), este.length ? `${plural(este.length, 'ticket', 'tickets')} · ${fmt(suma(este, c => c.litros), 1)} L` : 'Sin tickets')}
                 ${tile('rend', 'fa-route', 'Rendimiento', a.rend ? `${a.rendAprox ? '≈ ' : ''}${fmt(a.rend, 1)} ${unidad(v)}/l` : 'Por medir', a.costoKm ? `${ctx.formatMoney(a.costoKm)} por ${unidad(v)}` : `Con dos tickets con ${unidad(v) === 'h' ? 'horas de uso' : 'kilometraje'}`)}
                 ${tile('ojo', 'fa-magnifying-glass', 'Por revisar', fmt(ojo.length), ojo.length ? 'Algo no cuadra' : 'Todo cuadra', ojo.length ? ' is-ojo' : '')}
@@ -581,7 +699,7 @@
                 <button type="button" class="vg-mes${F.filtro === `mes:${m.k}` ? ' is-on' : ''}" data-vg="filtro" data-f="mes:${m.k}"${m.n ? '' : ' disabled'}
                   title="${nombreMes(m.k)}: ${ctx.formatMoney(m.$)} · ${fmt(m.l, 1)} L · ${plural(m.n, 'ticket', 'tickets')}" aria-label="${nombreMes(m.k)}: ${ctx.formatMoney(m.$)}, ${plural(m.n, 'ticket', 'tickets')}">
                   <em>${m.n ? corto(m.$) : '—'}</em><i style="--h:${m.n ? Math.max(4, Math.round(m.$ / tope * 78)) : 0}px"></i>${MESES[+m.k.slice(5) - 1].slice(0, 3)}</button>`).join('')}</div>
-              <p class="vg-sub">${tit}<span class="vf-vacio">${fmt(filas.length)}</span>${F.filtro ? '<button type="button" class="vg-quitar vf-der" data-vg="filtro" data-f=""><i class="fas fa-filter-circle-xmark me-1"></i>Quitar filtro</button>' : ''}</p>
+              <p class="vg-sub">${tit}<span class="vf-vacio">${fmt(filas.length)}</span>${F.filtro ? '<button type="button" class="vg-quitar vf-der" data-vg="filtro" data-f=""><i class="fas fa-filter-circle-xmark me-1"></i>Quitar filtro</button>' : nulos.length ? `<button type="button" class="vg-mas vf-der" data-vg="filtro" data-f="nulos">Anulados: ${fmt(nulos.length)}</button>` : ''}</p>
               ${filas.length ? `<ul class="vg-lista">${vista.map(c => ticketHTML(c, { admin, a, sel: F.sel === c.id })).join('')}</ul>` : `<p class="vg-vacio">${F.filtro === 'rend' ? 'Para medirlo hacen falta dos tickets con kilometraje y con el tanque marcado.' : 'No hay tickets aquí.'}</p>`}
               ${orden.length > vista.length ? `<button type="button" class="vg-mas" data-vg="todas">Ver los ${fmt(orden.length)} tickets</button>` : ''}`;
         }
@@ -599,14 +717,42 @@
                 ${C && c.despues !== null ? `<i style="height:${p(c.despues)}%"></i><i class="is-antes" style="height:${p(c.antes)}%"></i>` : ''}</button>`;
             const linea1 = [c.producto, c.estacion, c.folio ? `Folio ${c.folio}` : ''].filter(Boolean).map(e).join(' · ');
             const linea2 = [c.kilometraje !== null ? `${fmt(c.kilometraje)} ${u}` : '', c.tramo ? `rindió ${fmt(c.tramo.kmL, 1)} ${u}/l` : '', `$${(c.importe / c.litros).toFixed(2)} por litro`].filter(Boolean).join(' · ');
-            return `<li class="vg-it${sel ? ' is-on' : ''}${c.avisos.length ? ' is-ojo' : ''}" data-vg="${v ? 'ver' : 'momento'}" data-id="${c.id}">${tubo}
-              <div class="vg-it-tx"><b>${v ? `${e(v.codigo_aifa)} · ` : ''}${ctx.formatDate(c.fecha)}</b>${v ? `<small>${e(nombre(v))}</small>` : ''}${linea1 ? `<small>${linea1}</small>` : ''}<small>${linea2}</small>${c.notas ? `<small>${e(c.notas)}</small>` : ''}${c.avisos.map(avisoHTML).join('')}</div>
+            const nulo = !!c.anulado_en, f = ctx.formatDate(c.fecha);
+            return `<li class="vg-it${sel ? ' is-on' : ''}${c.avisos.length ? ' is-ojo' : ''}${nulo ? ' is-nulo' : ''}" data-vg="${v || nulo ? 'ver' : 'momento'}" data-id="${c.id}">${nulo ? '' : tubo}
+              <div class="vg-it-tx"><b>${v ? `${e(v.codigo_aifa)} · ` : ''}${f}${nulo ? '<em class="vg-nulo">Anulado</em>' : ''}</b>${v ? `<small>${e(nombre(v))}</small>` : ''}${linea1 ? `<small>${linea1}</small>` : ''}<small>${linea2}</small>${c.notas ? `<small>${e(c.notas)}</small>` : ''}${c.avisos.map(avisoHTML).join('')}${cambiosHTML(c)}</div>
               <div class="vg-it-nu"><b>${ctx.formatMoney(c.importe)}</b><small>${fmt(c.litros, 2)} L</small></div>
               <div class="vg-it-bt">
-                <button type="button" class="vg-ico" data-vg="ver" data-id="${c.id}" title="Ver el ticket" aria-label="Ver el ticket del ${ctx.formatDate(c.fecha)}"><i class="fas ${/\.pdf$/.test(c.archivo_path) ? 'fa-file-pdf' : 'fa-image'}"></i></button>
-                ${admin ? `<button type="button" class="vg-ico" data-vg="editar" data-id="${c.id}" title="Corregir" aria-label="Corregir el ticket del ${ctx.formatDate(c.fecha)}"><i class="fas fa-pen"></i></button>
-                <button type="button" class="vg-ico is-mal" data-vg="borrar" data-id="${c.id}" title="Eliminar" aria-label="Eliminar el ticket del ${ctx.formatDate(c.fecha)}"><i class="fas fa-trash-alt"></i></button>` : ''}
+                <button type="button" class="vg-ico" data-vg="ver" data-id="${c.id}" title="Ver el ticket" aria-label="Ver el ticket del ${f}"><i class="fas ${/\.pdf$/.test(c.archivo_path) ? 'fa-file-pdf' : 'fa-receipt'}"></i></button>
+                ${c.tablero_path ? `<button type="button" class="vg-ico" data-vg="tablero" data-id="${c.id}" title="Ver el tablero" aria-label="Ver la foto del tablero del ${f}"><i class="fas fa-gauge-high"></i></button>` : ''}
+                ${admin && !nulo ? `<button type="button" class="vg-ico" data-vg="editar" data-id="${c.id}" title="Corregir" aria-label="Corregir el ticket del ${f}"><i class="fas fa-pen"></i></button>
+                <button type="button" class="vg-ico is-mal" data-vg="anular" data-id="${c.id}" title="Anular" aria-label="Anular el ticket del ${f}"><i class="fas fa-ban"></i></button>` : ''}
               </div></li>`;
+        }
+
+        const CAMPOS = { fecha: 'Fecha', litros: 'Litros', importe: 'Importe', kilometraje: 'Kilometraje', nivel: 'Tanque', producto: 'Combustible', estacion: 'Gasolinera', folio: 'Folio', notas: 'Notas', sin_tablero: 'Sin tablero por' };
+        const cuando = h => { const d = new Date(h.fecha); return `${ctx.formatDate(diaLocal(h.fecha))}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+        /** Qué cambió en una corrección: «Litros: 60 → 40», y los archivos que se reemplazaron. */
+        function detalleHTML(h) {
+            if (h.accion !== 'correccion') return '';
+            const A = h.antes || {}, D = h.despues || {};
+            const igual = (a, b) => String(a ?? '') === String(b ?? '') || (num(a) !== null && num(a) === num(b));
+            const txt = (k, x) => {
+                if (k === 'nivel') return nivelTxt(x);
+                if (x === null || x === undefined || x === '') return '—';
+                return k === 'fecha' ? ctx.formatDate(x) : k === 'importe' ? ctx.formatMoney(x) : k === 'litros' || k === 'kilometraje' ? fmt(x, 2) : x;
+            };
+            const dif = Object.keys(CAMPOS).filter(k => !igual(A[k], D[k])).map(k => `<span>${CAMPOS[k]}: ${e(txt(k, A[k]))} → <b>${e(txt(k, D[k]))}</b></span>`);
+            const viejo = (k, cual, t) => (A[k] && A[k] !== D[k] ? `<button type="button" class="vg-liga" data-vg="anterior" data-id="${h.carga_id}" data-f="${cual}" data-ruta="${e(A[k])}">Ver ${t} anterior</button>` : '');
+            return dif.join('') + viejo('archivo_path', 'ver', 'el ticket') + viejo('tablero_path', 'tablero', 'el tablero');
+        }
+
+        function cambiosHTML(c) {
+            const hs = S.cambios.filter(h => h.carga_id === c.id);
+            if (!hs.length) return '';
+            const n = hs.filter(h => h.accion === 'correccion').length;
+            return `<details class="vg-cambios" data-vg="nada"><summary>${[n ? (n === 1 ? 'Corregido 1 vez' : `Corregido ${fmt(n)} veces`) : '', c.anulado_en ? 'Por qué se anuló' : ''].filter(Boolean).join(' · ')}</summary>
+              ${hs.map(h => `<div><b>${cuando(h)} · ${e(h.usuario_nombre)}</b><span>${h.accion === 'anulacion' ? 'Lo anuló' : 'Lo corrigió'}: «${e(h.motivo || '')}»</span>${detalleHTML(h)}</div>`).join('')}</details>`;
         }
 
         /** Mueve el líquido y la aguja: al nivel de hoy, o al de cuando se cargó un ticket. */
@@ -685,10 +831,23 @@
             return m;
         }
 
+        /** Recuadro para una foto: el ticket (foto o PDF) o el tablero (sólo foto). */
+        function cajaHTML(cual, ya) {
+            const tab = cual === 'tablero';
+            const guia = ya ? `<span><i class="fas fa-circle-check"></i>Ya tiene su ${tab ? 'foto' : 'ticket'}. Elige ${tab ? 'otra' : 'otro'} sólo si hay que cambiarl${tab ? 'a' : 'o'}.</span>`
+                : tab ? '<span><i class="fas fa-gauge-high"></i>Que se vean el kilometraje y la aguja</span>' : '<span><i class="fas fa-receipt"></i>Que se vean fecha, litros e importe</span>';
+            return `<div class="vg-suelta${ya ? ' is-listo' : ''}" id="vg-suelta-${cual}"><b>${tab ? '2. Tablero <em>después de cargar</em>' : '1. Ticket'}</b>
+                <div class="vg-prev">${guia}</div>
+                <div class="vg-suelta-bt">
+                  <label class="vg-arch is-pri"><i class="fas fa-camera"></i>Tomar foto<input type="file" accept="image/*" capture="environment" data-vg-archivo="${cual}" aria-label="Tomar foto del ${cual}"></label>
+                  <label class="vg-arch"><i class="fas fa-paperclip"></i>${tab ? 'Subir foto' : 'Foto o PDF'}<input type="file" accept="image/*${tab ? '' : ',application/pdf,.pdf'}" data-vg-archivo="${cual}" aria-label="${tab ? 'Elegir la foto del tablero' : 'Elegir la foto o el PDF del ticket'}"></label>
+                </div><div class="vg-est" aria-live="polite"></div></div>`;
+        }
+
         function abrirForm(vehId, carga) {
             if (!ctx.state.isAdmin) return;
             const fijo = vehId ? veh(vehId) : null;
-            S.form = { id: carga ? carga.id : '', archivo: null, guardando: false };
+            S.form = { id: carga ? carga.id : '', archivos: {}, tablero: !!(carga && carga.tablero_path), guardando: false };
             const c = carga || {};
             const val = x => e(x === null || x === undefined ? '' : x);
             const opciones = ctx.state.all.filter(v => cargaCombustible(v) && (v.estado !== 'Baja' || v.id === vehId));
@@ -697,18 +856,12 @@
               <div class="vg-mh"><i class="fas fa-gas-pump"></i><div><h5>${carga ? 'Corregir ticket' : 'Agregar ticket de combustible'}</h5><small id="vg-para"></small></div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
               <div class="modal-body"><form id="vg-form" class="vg-form" novalidate>
-                <div class="vg-suelta${carga ? ' is-listo' : ''}" id="vg-suelta">
-                  <div class="vg-prev" id="vg-prev">${carga ? `<span><i class="fas fa-circle-check"></i>Ya tiene su ticket.<br>Elige otro sólo si quieres cambiarlo.</span>` : '<span><i class="fas fa-receipt"></i>Toma la foto del ticket, o suelta aquí la foto o el PDF</span>'}</div>
-                  <div class="vg-suelta-bt">
-                    <label class="vg-arch is-pri"><i class="fas fa-camera"></i>Tomar foto<input type="file" accept="image/*" capture="environment" data-vg-archivo aria-label="Tomar foto del ticket"></label>
-                    <label class="vg-arch"><i class="fas fa-paperclip"></i>Foto o PDF<input type="file" accept="image/*,application/pdf,.pdf" data-vg-archivo aria-label="Elegir la foto o el PDF del ticket"></label>
-                  </div>
-                  <div class="vg-est" id="vg-est" aria-live="polite">Foto o PDF, hasta 10 MB.</div>
-                </div>
+                <div class="vg-archivos">${cajaHTML('ticket', !!carga)}${cajaHTML('tablero', S.form.tablero)}</div>
                 <div class="vg-campos">
+                  ${carga ? '<div class="vg-c is-todo"><label for="vg-motivo">¿Por qué lo corriges? <em>(queda en el historial con tu nombre)</em></label><input id="vg-motivo" maxlength="300" autocomplete="off"></div>' : ''}
                   <div class="vg-c is-todo"${fijo ? ' hidden' : ''}><label for="vg-veh">Vehículo</label><select id="vg-veh"><option value="">Elige el vehículo…</option>${opciones.map(v => `<option value="${v.id}"${v.id === vehId ? ' selected' : ''}>${e([v.codigo_aifa, nombre(v)].filter(Boolean).join(' · ') + (v.placas ? ` (${v.placas})` : ''))}</option>`).join('')}</select></div>
                   <div class="vg-c"><label for="vg-fecha">Fecha del ticket</label><input type="date" id="vg-fecha" max="${ctx.hoyISO()}" value="${val(c.fecha || ctx.hoyISO())}"></div>
-                  <div class="vg-c"><label for="vg-km"><span id="vg-km-l">Kilometraje</span> <em id="vg-km-ant"></em></label><input id="vg-km" inputmode="numeric" autocomplete="off" placeholder="Opcional, para el rendimiento" value="${val(c.kilometraje)}"></div>
+                  <div class="vg-c"><label for="vg-km"><span id="vg-km-l">Kilometraje</span> <em id="vg-km-ant"></em></label><input id="vg-km" inputmode="numeric" autocomplete="off" placeholder="Lo que marca" value="${val(c.kilometraje)}"></div>
                   <div class="vg-c"><label for="vg-litros">Litros</label><input id="vg-litros" inputmode="decimal" autocomplete="off" value="${val(c.litros)}"></div>
                   <div class="vg-c"><label for="vg-importe">Importe <em id="vg-precio"></em></label><input id="vg-importe" inputmode="decimal" autocomplete="off" placeholder="$" value="${val(c.importe)}"></div>
                   <div class="vg-c is-todo"><span class="vg-l" id="vg-l-nivel">¿Cómo quedó el tanque?</span><div class="vg-seg" role="radiogroup" aria-labelledby="vg-l-nivel">${NIVELES.map(([n, t]) => `<label><input type="radio" name="vg-nivel" value="${n}"${String(carga ? (c.nivel === null ? '' : c.nivel) : 100) === String(n) ? ' checked' : ''}>${n === '' ? '<u style="--n:0%"></u>' : `<u style="--n:${n}%"></u>`}${t}</label>`).join('')}</div></div>
@@ -716,6 +869,8 @@
                   <div class="vg-c"><label for="vg-estacion">Gasolinera <em>(opcional)</em></label><input id="vg-estacion" maxlength="120" autocomplete="off" list="vg-estaciones" value="${val(c.estacion)}"><datalist id="vg-estaciones">${[...new Set(S.cargas.map(x => x.estacion).filter(Boolean))].slice(0, 40).map(x => `<option value="${e(x)}">`).join('')}</datalist></div>
                   <div class="vg-c"><label for="vg-folio">Folio del ticket <em>(opcional)</em></label><input id="vg-folio" maxlength="60" autocomplete="off" value="${val(c.folio)}"></div>
                   <div class="vg-c is-todo"><label for="vg-notas">Notas <em>(opcional)</em></label><input id="vg-notas" maxlength="300" autocomplete="off" value="${val(c.notas)}"></div>
+                  <div class="vg-c is-todo"><label class="vg-nosirve"><input type="checkbox" id="vg-nosirve"${c.sin_tablero ? ' checked' : ''}>El tablero no funciona o no se puede ver</label>
+                    <input id="vg-sin" maxlength="200" autocomplete="off" placeholder="¿Qué le pasa?" aria-label="Qué le pasa al tablero" value="${val(c.sin_tablero)}" hidden></div>
                   <div class="vg-revisa" id="vg-revisa" aria-live="polite"></div>
                 </div></form></div>
               <div class="vg-mf"><span class="vg-error" id="vg-error" role="alert"></span><button type="button" class="vg-no" data-bs-dismiss="modal">Cancelar</button>
@@ -723,13 +878,12 @@
             const f = $('vg-form');
             f.addEventListener('submit', ev => { ev.preventDefault(); guardar(); });
             f.addEventListener('input', revisar);
-            f.addEventListener('change', ev => { if (ev.target.id === 'vg-veh') elegirProducto(); if (ev.target.matches('[data-vg-archivo]')) { recibir(ev.target.files && ev.target.files[0]); ev.target.value = ''; } revisar(); });
-            const sue = $('vg-suelta');
-            ['dragover', 'dragleave', 'drop'].forEach(t => sue.addEventListener(t, ev => {
+            f.addEventListener('change', ev => { if (ev.target.id === 'vg-veh') elegirProducto(); if (ev.target.matches('[data-vg-archivo]')) { recibir(ev.target.files && ev.target.files[0], ev.target.dataset.vgArchivo); ev.target.value = ''; } revisar(); });
+            ['ticket', 'tablero'].forEach(cual => ['dragover', 'dragleave', 'drop'].forEach(t => $(`vg-suelta-${cual}`).addEventListener(t, ev => {
                 ev.preventDefault();
-                sue.classList.toggle('is-encima', t === 'dragover');
-                if (t === 'drop') recibir(ev.dataTransfer && ev.dataTransfer.files[0]);
-            }));
+                ev.currentTarget.classList.toggle('is-encima', t === 'dragover');
+                if (t === 'drop') recibir(ev.dataTransfer && ev.dataTransfer.files[0], cual);
+            })));
             if (!carga) elegirProducto();
             if (!fijo && root.ComboBonito) root.ComboBonito.mejorar($('vg-veh'));
             revisar();
@@ -750,59 +904,78 @@
             return {
                 vehiculo_id: $('vg-veh').value, fecha: t('vg-fecha'), litros: leerNumero(t('vg-litros')), importe: leerNumero(t('vg-importe')),
                 kilometraje: t('vg-km') ? leerNumero(t('vg-km')) : null, nivel: marcado('vg-nivel') ? Number(marcado('vg-nivel')) : null, producto: marcado('vg-prod') || null,
-                estacion: t('vg-estacion') || null, folio: t('vg-folio') || null, notas: t('vg-notas') || null
+                estacion: t('vg-estacion') || null, folio: t('vg-folio') || null, notas: t('vg-notas') || null,
+                sin_tablero: $('vg-nosirve').checked ? t('vg-sin') || null : null
             };
         }
 
         /** Mientras se escribe: precio por litro, último kilometraje y lo que no cuadra. */
         function revisar() {
-            const d = leerForm(), v = veh(d.vehiculo_id);
+            const d = leerForm(), v = veh(d.vehiculo_id), roto = $('vg-nosirve').checked;
+            $('vg-sin').hidden = !roto;
+            $('vg-suelta-tablero').hidden = roto;
             $('vg-para').textContent = v ? [v.codigo_aifa, nombre(v), v.placas].filter(Boolean).join(' · ') : 'Elige el vehículo y adjunta su ticket';
             $('vg-km-l').textContent = unidad(v) === 'h' ? 'Horas de uso' : 'Kilometraje';
             $('vg-precio').textContent = d.litros && d.importe ? `($${(d.importe / d.litros).toFixed(2)} por litro)` : '';
-            const otras = v ? deVeh(v.id).filter(c => c.id !== S.form.id) : [];
+            const otras = v ? deVeh(v.id).filter(c => c.id !== S.form.id && vale(c)) : [];
             const ant = ordenar(otras).filter(c => num(c.kilometraje) !== null && c.fecha <= d.fecha).pop();
             $('vg-km-ant').textContent = ant ? `(antes: ${fmt(ant.kilometraje)})` : '';
             let avisos = [];
             if (v && d.litros && d.importe && /^\d{4}-\d{2}-\d{2}$/.test(d.fecha)) {
-                const yo = { ...d, id: S.form.id || 'nuevo', created_at: '9999' };
-                const a = analizar(v, [...otras, yo], { hoy: ctx.hoyISO(), repetida: repetidos([...S.cargas.filter(c => c.id !== yo.id), yo]) });
+                const x = S.form.archivos;
+                const yo = { ...d, id: S.form.id || 'nuevo', created_at: '9999', sin_tablero: null, estado_vehiculo: S.form.id ? null : v.estado, archivo_huella: x.ticket && x.ticket.huella, tablero_huella: x.tablero && x.tablero.huella };
+                const a = analizar(v, [...otras, yo], { ...conQue(v), repetida: repetidos([...S.cargas.filter(c => c.id !== yo.id), yo]) });
                 avisos = a.cargas.find(c => c.id === yo.id).avisos;
             }
             $('vg-revisa').innerHTML = avisos.map(x => `<p>${avisoHTML(x).replace(/^<span[^>]*>|<\/span>$/g, '')}</p>`).join('');
         }
 
-        async function recibir(file) {
+        /** SHA-256 del archivo tal como se eligió: si alguien usa la misma foto otra vez, se nota. */
+        async function huella(file) {
+            try {
+                const h = new Uint8Array(await root.crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+                return [...h].map(b => b.toString(16).padStart(2, '0')).join('');
+            } catch (_) { return null; }
+        }
+
+        async function recibir(file, cual) {
             if (!file || !S.form) return;
-            const form = S.form, est = $('vg-est'), prev = $('vg-prev');
+            const form = S.form, sue = $(`vg-suelta-${cual}`), est = sue.querySelector('.vg-est'), prev = sue.querySelector('.vg-prev');
             const decir = (t, cls) => { est.className = `vg-est${cls ? ` is-${cls}` : ''}`; est.textContent = t; };
             decir('Revisando el archivo…');
             try {
                 if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+                    if (cual === 'tablero') throw new Error('Del tablero se necesita una foto, no un PDF.');
                     if (file.size > MAX_BYTES) throw new Error('El PDF no debe superar 10 MB.');
                     if (!(await ctx.esPdf(file))) throw new Error('El archivo no es un PDF válido.');
+                    const h = await huella(file);
                     if (form !== S.form) return;
-                    form.archivo = { blob: file, ext: 'pdf', mime: 'application/pdf', nombre: file.name };
+                    form.archivos[cual] = { blob: file, ext: 'pdf', mime: 'application/pdf', nombre: file.name, huella: h };
                     prev.innerHTML = `<span><i class="fas fa-file-pdf"></i>${e(file.name)}</span>`;
                     decir('✓ PDF listo.', 'ok');
                 } else {
                     if (!root.DocumentoFoto) throw new Error('No se pudo preparar la foto. Recarga la página e inténtalo de nuevo.');
                     const { dataUrl, calidad } = await root.DocumentoFoto.procesar(file);
+                    const h = await huella(file);
                     if (form !== S.form) return;
                     const bin = root.atob(dataUrl.split(',')[1]);
                     const bytes = new Uint8Array(bin.length);
                     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                    form.archivo = { blob: new root.Blob([bytes], { type: 'image/jpeg' }), ext: 'jpg', mime: 'image/jpeg', nombre: file.name || 'ticket.jpg' };
-                    prev.innerHTML = `<img alt="Foto del ticket" src="${e(dataUrl)}">`;
+                    form.archivos[cual] = { blob: new root.Blob([bytes], { type: 'image/jpeg' }), ext: 'jpg', mime: 'image/jpeg', nombre: file.name || `${cual}.jpg`, huella: h };
+                    prev.innerHTML = `<img alt="Foto del ${cual}" src="${e(dataUrl)}">`;
                     if (calidad.avisos.length) decir(`La foto ${calidad.avisos.join(', ')}. Revisa que se lean los datos; si no, tómala de nuevo.`, 'ojo');
                     else decir('✓ Foto lista. Revisa que se lean los datos.', 'ok');
                 }
-                $('vg-suelta').classList.add('is-listo');
+                sue.classList.add('is-listo');
                 $('vg-error').textContent = '';
+                revisar();
             } catch (err) {
                 decir(err && err.message ? err.message : 'No se pudo usar ese archivo.', 'ojo');
             }
         }
+
+        const FALTA_SQL = /does not exist|could not find|schema cache|bucket not found/i;
+        const CORRE_SQL = 'Falta preparar la base: corre db/vehiculo_combustible_control.sql en Supabase.';
 
         async function guardar() {
             const f = S.form;
@@ -810,52 +983,63 @@
             const d = leerForm();
             const fallar = (t, id) => { $('vg-error').textContent = t; if (id) $(id).focus(); };
             if (!d.vehiculo_id) return fallar('Elige el vehículo.');
-            if (!f.id && !f.archivo) return fallar('Adjunta la foto o el PDF del ticket.');
+            if (!f.id && !f.archivos.ticket) return fallar('Adjunta la foto o el PDF del ticket.');
+            if ($('vg-nosirve').checked) {
+                if (!d.sin_tablero || d.sin_tablero.length < 5) return fallar('Escribe qué le pasa al tablero.', 'vg-sin');
+            } else {
+                if (!f.tablero && !f.archivos.tablero) return fallar('Adjunta la foto del tablero: ahí se ven el kilometraje y la aguja.');
+                if (!$('vg-km').value.trim()) return fallar(`Escribe ${unidad(veh(d.vehiculo_id)) === 'h' ? 'las horas de uso' : 'el kilometraje'} que marca el tablero.`, 'vg-km');
+            }
             if (!/^\d{4}-\d{2}-\d{2}$/.test(d.fecha)) return fallar('Indica la fecha del ticket.', 'vg-fecha');
             if (d.fecha > ctx.hoyISO()) return fallar('La fecha no puede ser futura.', 'vg-fecha');
             if (d.fecha < '2000-01-01') return fallar('Revisa el año de la fecha.', 'vg-fecha');
             if (!(d.litros > 0 && d.litros <= 2000)) return fallar('Escribe los litros, por ejemplo 45.5', 'vg-litros');
             if (!(d.importe > 0 && d.importe <= 200000)) return fallar('Escribe el importe, por ejemplo 1250.50', 'vg-importe');
             if ($('vg-km').value.trim() && !(Number.isInteger(d.kilometraje) && d.kilometraje <= 5000000)) return fallar('Escribe el kilometraje sólo con números.', 'vg-km');
+            if (f.id) {
+                d.cambio_motivo = $('vg-motivo').value.trim();
+                if (d.cambio_motivo.length < 5) return fallar('Escribe por qué lo corriges.', 'vg-motivo');
+            }
             fallar('');
             f.guardando = true;
             const btn = $('vg-guardar'), antes = btn.innerHTML;
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>Guardando…';
-            let nuevo = '';
+            const nuevas = [];
             try {
                 const supabase = await root.ensureSupabaseClient();
                 const almacen = supabase.storage.from(BUCKET);
-                if (f.archivo) {
-                    const base = String(f.archivo.nombre).replace(/\.[a-z0-9]+$/i, '').normalize('NFD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'ticket';
-                    const ruta = `cargas/${d.vehiculo_id}/${Date.now()}-${base}.${f.archivo.ext}`;
-                    const { error } = await almacen.upload(ruta, f.archivo.blob, { upsert: false, contentType: f.archivo.mime });
+                for (const cual of ['ticket', 'tablero']) {
+                    const x = f.archivos[cual];
+                    if (!x || (cual === 'tablero' && d.sin_tablero)) continue;
+                    const base = String(x.nombre).replace(/\.[a-z0-9]+$/i, '').normalize('NFD').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || cual;
+                    const ruta = `cargas/${d.vehiculo_id}/${Date.now()}-${cual}-${base}.${x.ext}`;
+                    const { error } = await almacen.upload(ruta, x.blob, { upsert: false, contentType: x.mime });
                     if (error) throw error;
-                    nuevo = ruta;
-                    d.archivo_path = ruta;
-                    d.archivo_nombre = String(f.archivo.nombre).slice(0, 200);
+                    nuevas.push(ruta);
+                    if (cual === 'ticket') Object.assign(d, { archivo_path: ruta, archivo_nombre: String(x.nombre).slice(0, 200), archivo_huella: x.huella });
+                    else Object.assign(d, { tablero_path: ruta, tablero_huella: x.huella });
                 }
-                const viejo = S.cargas.find(c => c.id === f.id);
                 const tabla = supabase.from('vehiculo_cargas');
-                const { data, error } = await (f.id ? tabla.update(d).eq('id', f.id) : tabla.insert({ ...d, creado_por: ctx.quienSoy() })).select(COLS).single();
+                // El archivo anterior no se borra: se queda como parte del historial.
+                const { data, error } = await (f.id ? tabla.update(d).eq('id', f.id) : tabla.insert(d)).select('*').single();
                 if (error) throw error;
-                if (viejo && nuevo) Promise.resolve(almacen.remove([viejo.archivo_path])).catch(() => {});
                 S.cargas = [...S.cargas.filter(c => c.id !== data.id), data];
+                if (f.id) await traerCambios(supabase);
                 cambio();
                 S.form = null;
                 root.bootstrap.Modal.getInstance($('vg-modal'))?.hide();
                 Object.assign(S.ficha, { filtro: '', sel: '' });
                 despues();
-                ctx.showToast(viejo ? 'Ticket corregido ✓' : `Ticket guardado en ${e(veh(d.vehiculo_id).codigo_aifa)} ✓`, 'success');
+                ctx.showToast(f.id ? 'Ticket corregido ✓' : `Ticket guardado en ${e(veh(d.vehiculo_id).codigo_aifa)} ✓`, 'success');
             } catch (err) {
                 console.error('[combustible] guardar:', err);
-                if (nuevo) root.ensureSupabaseClient().then(s => s.storage.from(BUCKET).remove([nuevo])).catch(() => {});
+                if (nuevas.length) root.ensureSupabaseClient().then(x => x.storage.from(BUCKET).remove(nuevas)).catch(() => {});
                 f.guardando = false;
-                if (!$('vg-error')) return;
+                if (S.form !== f || !$('vg-error')) return;
                 btn.disabled = false;
                 btn.innerHTML = antes;
-                fallar(/does not exist|could not find|schema cache|bucket not found/i.test(err.message || '')
-                    ? 'Falta preparar la base: corre db/vehiculo_combustible.sql en Supabase.' : `No se pudo guardar: ${err.message || err}`);
+                fallar(FALTA_SQL.test(err.message || '') ? CORRE_SQL : `No se pudo guardar: ${err.message || err}`);
             }
         }
 
@@ -865,24 +1049,50 @@
             if ($('vg-flota')?.classList.contains('show')) pintarFlota();
         }
 
-        async function borrar(id) {
-            const c = S.cargas.find(x => x.id === id);
-            if (!c || !ctx.state.isAdmin) return;
-            if (!root.confirm(`¿Eliminar el ticket del ${ctx.formatDate(c.fecha)} por ${ctx.formatMoney(c.importe)}?\nTambién se borra su foto o PDF. No se puede deshacer.`)) return;
+        const MOTIVOS = ['Se capturó dos veces', 'Era de otro vehículo', 'El ticket no corresponde'];
+
+        /** Un ticket no se borra: se anula con motivo y deja de contar, pero se sigue viendo. */
+        function pedirAnular(id) {
+            const c = S.cargas.find(x => x.id === id), v = c && veh(c.vehiculo_id);
+            if (!v || !ctx.state.isAdmin) return;
+            S.form = { anular: id, guardando: false };
+            const m = ventana('vg-modal', 'modal-lg', 'Ticket de combustible');
+            m.querySelector('.modal-content').innerHTML = `
+              <div class="vg-mh"><i class="fas fa-ban"></i><div><h5>Anular ticket</h5><small>${e(v.codigo_aifa)} · ${ctx.formatDate(c.fecha)} · ${fmt(c.litros, 2)} L · ${ctx.formatMoney(c.importe)}</small></div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+              <div class="modal-body"><div class="vg-c"><p class="mb-3" style="font-size:.86rem">Deja de contar en el gasto y en el tanque, pero no se borra: queda en el historial con tu nombre y el motivo. No se puede deshacer.</p>
+                <label for="vg-motivo">¿Por qué lo anulas?</label><input id="vg-motivo" maxlength="300" autocomplete="off">
+                <div class="d-flex flex-wrap gap-2 mt-2">${MOTIVOS.map(t => `<button type="button" class="vg-mas" data-vg="motivo" data-f="${t}">${t}</button>`).join('')}</div></div></div>
+              <div class="vg-mf"><span class="vg-error" id="vg-error" role="alert"></span><button type="button" class="vg-no" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="vg-ok" id="vg-guardar" data-vg="anular-ya"><i class="fas fa-ban"></i>Anular ticket</button></div>`;
+            root.bootstrap.Modal.getOrCreateInstance(m).show();
+        }
+
+        async function anular() {
+            const f = S.form;
+            if (!f || !f.anular || f.guardando || !ctx.state.isAdmin) return;
+            const motivo = $('vg-motivo').value.trim();
+            if (motivo.length < 5) { $('vg-error').textContent = 'Escribe el motivo.'; $('vg-motivo').focus(); return; }
+            f.guardando = true;
+            $('vg-guardar').disabled = true;
             try {
                 const supabase = await root.ensureSupabaseClient();
-                const { data, error } = await supabase.from('vehiculo_cargas').delete().eq('id', id).select('id');
+                const { data, error } = await supabase.from('vehiculo_cargas').update({ anulado_motivo: motivo }).eq('id', f.anular).select('*').single();
                 if (error) throw error;
-                if (!data || !data.length) throw new Error('no tienes permiso para eliminarlo.');
-                Promise.resolve(supabase.storage.from(BUCKET).remove([c.archivo_path])).catch(() => {});
-                S.cargas = S.cargas.filter(x => x.id !== id);
-                if (S.ficha.sel === id) S.ficha.sel = '';
+                S.cargas = S.cargas.map(x => (x.id === f.anular ? data : x));
+                if (S.ficha.sel === f.anular) S.ficha.sel = '';
+                await traerCambios(supabase);
                 cambio();
+                S.form = null;
+                root.bootstrap.Modal.getInstance($('vg-modal'))?.hide();
                 despues();
-                ctx.showToast('Ticket eliminado', 'warning');
+                ctx.showToast('Ticket anulado', 'warning');
             } catch (err) {
-                console.error('[combustible] borrar:', err);
-                ctx.showToast('No se pudo eliminar: ' + e(err.message || err), 'danger');
+                console.error('[combustible] anular:', err);
+                f.guardando = false;
+                if (S.form !== f || !$('vg-error')) return;
+                $('vg-guardar').disabled = false;
+                $('vg-error').textContent = FALTA_SQL.test(err.message || '') ? CORRE_SQL : `No se pudo anular: ${err.message || err}`;
             }
         }
 
@@ -894,6 +1104,7 @@
                 const { data, error } = await supabase.from('catalogo_vehiculos').update({ tanque_litros: n }).eq('id', vehId).select('id,tanque_litros').single();
                 if (error) throw error;
                 veh(vehId).tanque_litros = data.tanque_litros;
+                await traerCambios(supabase);
                 S.editarTanque = '';
                 cambio();
                 despues();
@@ -906,30 +1117,44 @@
 
         /* ── Ver el ticket ── */
 
-        async function verTicket(id) {
+        const nivelTxt = n => (NIVELES.find(x => String(x[0]) === String(n === null || n === undefined ? '' : n)) || ['', ''])[1];
+
+        /** cual: 'ver' (ticket) o 'tablero'. Con `ruta` se abre un archivo anterior a una corrección. */
+        async function verTicket(id, cual, ruta) {
             const c = S.cargas.find(x => x.id === id), v = c && veh(c.vehiculo_id);
             if (!v) return;
+            const tablero = cual === 'tablero';
+            const camino = ruta || (tablero ? c.tablero_path : c.archivo_path);
+            if (!camino) return;
             const titulo = `${v.codigo_aifa} · ${ctx.formatDate(c.fecha)}`;
-            if (/\.pdf$/.test(c.archivo_path)) {
-                return ctx.openPdfViewer({ vehId: v.id, path: c.archivo_path, nombre: c.archivo_nombre || 'ticket.pdf', bucket: BUCKET, meta: `${titulo} · ${fmt(c.litros, 2)} L · ${ctx.formatMoney(c.importe)}` });
+            $('vg-visor')?.remove();
+            if (/\.pdf$/.test(camino)) {
+                return ctx.openPdfViewer({ vehId: v.id, path: camino, nombre: ruta ? 'ticket-anterior.pdf' : c.archivo_nombre || 'ticket.pdf', bucket: BUCKET, meta: `${titulo} · ${fmt(c.litros, 2)} L · ${ctx.formatMoney(c.importe)}` });
             }
             try {
                 const supabase = await root.ensureSupabaseClient();
-                const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(c.archivo_path, 300);
+                const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(camino, 300);
                 if (error) throw error;
-                $('vg-visor')?.remove();
+                const que = tablero ? 'tablero' : 'ticket';
                 const dato = (t, x) => (x ? `<div><dt>${t}</dt><dd>${e(x)}</dd></div>` : '');
+                const km = dato(unidad(v) === 'h' ? 'Horas de uso' : 'Kilometraje', num(c.kilometraje) !== null ? `${fmt(c.kilometraje)} ${unidad(v)}` : '');
+                const datosTicket = `${dato('Por litro', `$${(c.importe / c.litros).toFixed(2)}`)}${dato('Combustible', c.producto)}${km}${dato('Gasolinera', c.estacion)}${dato('Folio', c.folio)}`;
+                const otro = !ruta && (tablero ? c.archivo_path : c.tablero_path);
                 const d = doc.createElement('div');
                 d.id = 'vg-visor';
                 d.className = 'vg-visor';
                 d.setAttribute('role', 'dialog');
-                d.setAttribute('aria-label', `Ticket de ${titulo}`);
-                d.innerHTML = `<div class="vg-visor-f"><img src="${e(data.signedUrl)}" alt="Foto del ticket" title="Toca para acercar o alejar"></div>
-                  <aside><h5>${e(titulo)}</h5><dl>${dato('Vehículo', nombre(v))}${dato('Importe', ctx.formatMoney(c.importe))}${dato('Litros', `${fmt(c.litros, 2)} L`)}${dato('Por litro', `$${(c.importe / c.litros).toFixed(2)}`)}${dato('Combustible', c.producto)}${dato(unidad(v) === 'h' ? 'Horas de uso' : 'Kilometraje', num(c.kilometraje) !== null ? `${fmt(c.kilometraje)} ${unidad(v)}` : '')}${dato('Gasolinera', c.estacion)}${dato('Folio', c.folio)}${dato('Notas', c.notas)}${dato('Lo registró', c.creado_por)}</dl>
+                d.setAttribute('aria-label', `Foto del ${que}, ${titulo}`);
+                d.innerHTML = `<div class="vg-visor-f"><img src="${e(data.signedUrl)}" alt="Foto del ${que}" title="Toca para acercar o alejar"></div>
+                  <aside><h5>${tablero ? 'Tablero' : 'Ticket'}${ruta ? ' anterior' : ''}<small>${e(titulo)}</small></h5><dl>${tablero ? km + dato('Tanque', nivelTxt(c.nivel)) : ''}${dato('Vehículo', nombre(v))}${dato('Importe', ctx.formatMoney(c.importe))}${dato('Litros', `${fmt(c.litros, 2)} L`)}${tablero ? '' : datosTicket}${dato('Notas', c.notas)}${dato('Lo registró', c.creado_por)}</dl>
+                  ${otro ? `<button type="button" class="vg-no" data-vg="${tablero ? 'ver' : 'tablero'}" data-id="${c.id}"><i class="fas ${tablero ? 'fa-receipt' : 'fa-gauge-high'}"></i>Ver el ${tablero ? 'ticket' : 'tablero'}</button>` : ''}
                   <a href="${e(data.signedUrl)}" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square me-2"></i>Abrir en otra pestaña</a></aside>
-                  <button type="button" class="vg-visor-x" aria-label="Cerrar el ticket"><i class="fas fa-xmark"></i></button>`;
+                  <button type="button" class="vg-visor-x" aria-label="Cerrar la foto"><i class="fas fa-xmark"></i></button>`;
                 const volver = doc.activeElement;
-                const tecla = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); cerrar(); } };
+                const tecla = ev => {
+                    if (!d.isConnected) return doc.removeEventListener('keydown', tecla, true);
+                    if (ev.key === 'Escape') { ev.stopPropagation(); cerrar(); }
+                };
                 const cerrar = () => { d.remove(); doc.removeEventListener('keydown', tecla, true); if (volver && volver.focus) volver.focus(); };
                 d.querySelector('.vg-visor-x').addEventListener('click', cerrar);
                 d.querySelector('.vg-visor-f').addEventListener('click', ev => { if (ev.target.tagName === 'IMG') ev.currentTarget.classList.toggle('is-zoom'); else cerrar(); });
@@ -940,7 +1165,7 @@
                 d.querySelector('.vg-visor-x').focus();
             } catch (err) {
                 console.error('[combustible] ver:', err);
-                ctx.showToast('No se pudo abrir el ticket: ' + e(err.message || err), 'danger');
+                ctx.showToast('No se pudo abrir la foto: ' + e(err.message || err), 'danger');
             }
         }
 
@@ -967,6 +1192,16 @@
             });
             filas.sort((x, y) => y.c.fecha.localeCompare(x.c.fecha) || String(y.c.created_at).localeCompare(String(x.c.created_at)));
             const ojo = filas.filter(x => x.c.avisos.length);
+            const raros = ctx.state.all.filter(v => cargaCombustible(v) && v.estado !== 'Baja').flatMap(v => datos(v).alertas.map(x => ({ v, x })));
+            const pendientes = ojo.length + raros.length;
+            const hechos = S.cambios.filter(h => veh(h.vehiculo_id) && diaLocal(h.fecha).startsWith(mes));
+            const cambioHTML = h => {
+                const v = veh(h.vehiculo_id), c = S.cargas.find(x => x.id === h.carga_id);
+                const que = h.accion === 'tanque' ? `Cambió la capacidad del tanque: ${fmt(num((h.antes || {}).tanque_litros), 1)} → ${fmt(num((h.despues || {}).tanque_litros), 1)} L`
+                    : `${h.accion === 'anulacion' ? 'Anuló' : 'Corrigió'} el ticket${c ? ` del ${ctx.formatDate(c.fecha)}` : ''}: «${e(h.motivo || '')}»`;
+                return `<li class="vg-it" data-vg="ir" data-id="${v.id}"><div class="vg-it-tx"><b>${e(v.codigo_aifa)} · ${e(h.usuario_nombre)}</b><small>${que}</small><div class="vg-dif">${detalleHTML(h)}</div></div><div class="vg-it-nu"><small>${cuando(h)}</small></div></li>`;
+            };
+            const raroHTML = ({ v, x }) => `<button type="button" class="vg-alerta" data-vg="ir" data-id="${v.id}"><i class="fas fa-triangle-exclamation"></i><span><b>${e(v.codigo_aifa)}.</b> ${e(x.txt)}</span></button>`;
             const tile = (k, icon, t, val, det, cls) => `<button type="button" class="vg-tile${cls || ''}${vista === k ? ' is-on' : ''}" aria-pressed="${vista === k}" data-vg="vista" data-f="${k}"><small><i class="fas ${icon}"></i>${t}</small><b>${val}</b><span>${det}</span></button>`;
             const ranking = k => {
                 const o = [...por].sort((x, y) => y[k] - x[k]), tope = o.length ? o[0][k] : 1;
@@ -978,7 +1213,8 @@
                 gasto: ['Gasto por vehículo', por.length ? ranking('$') : nada('Sin tickets en este mes')],
                 litros: ['Litros por vehículo', por.length ? ranking('l') : nada('Sin tickets en este mes')],
                 tickets: ['Tickets del mes', filas.length ? lista(filas) : nada('Sin tickets en este mes')],
-                ojo: ['Tickets por revisar', ojo.length ? lista(ojo) : nada('Ningún ticket por revisar')],
+                ojo: ['Por revisar', pendientes ? raros.map(raroHTML).join('') + (ojo.length ? lista(ojo) : '') : nada('Nada por revisar')],
+                cambios: ['Correcciones y anulaciones del mes', hechos.length ? `<ul class="vg-lista">${hechos.map(cambioHTML).join('')}</ul>` : nada('Nadie corrigió ni anuló tickets en este mes')],
                 sin: ['Vehículos activos sin ticket en el mes', sin.length ? `<ul class="vg-lista">${sin.map(v => `<li class="vg-it" data-vg="ir" data-id="${v.id}"><div class="vg-it-tx"><b>${e(v.codigo_aifa)}</b><small>${e([nombre(v), v.placas].filter(Boolean).join(' · '))}</small></div><div class="vg-it-nu"><small>${datos(v).ultima ? `Última carga: ${ctx.formatDate(datos(v).ultima.fecha)}` : 'Sin cargas registradas'}</small></div>${admin ? `<button type="button" class="vf-btn" data-vg="nuevo" data-id="${v.id}"><i class="fas fa-receipt"></i>Agregar</button>` : ''}</li>`).join('')}</ul>` : nada('Todos los activos tienen ticket en el mes')]
             }[vista];
             $('vg-flota').querySelector('.modal-content').innerHTML = `
@@ -991,7 +1227,8 @@
                   ${tile('gasto', 'fa-sack-dollar', 'Gasto', ctx.formatMoney(suma(filas, x => x.c.importe)), 'Por vehículo')}
                   ${tile('litros', 'fa-droplet', 'Litros', fmt(suma(filas, x => x.c.litros), 1), 'Por vehículo')}
                   ${tile('tickets', 'fa-receipt', 'Tickets', fmt(filas.length), plural(por.length, 'vehículo', 'vehículos'))}
-                  ${tile('ojo', 'fa-magnifying-glass', 'Por revisar', fmt(ojo.length), ojo.length ? 'Algo no cuadra' : 'Todo cuadra', ojo.length ? ' is-ojo' : '')}
+                  ${tile('ojo', 'fa-magnifying-glass', 'Por revisar', fmt(pendientes), pendientes ? 'Algo no cuadra' : 'Todo cuadra', pendientes ? ' is-ojo' : '')}
+                  ${tile('cambios', 'fa-clock-rotate-left', 'Cambios', fmt(hechos.length), 'Quién y por qué')}
                   ${tile('sin', 'fa-car', 'Sin ticket', fmt(sin.length), 'Activos')}
                 </div><section class="vf-card"><p class="vg-sub mb-2">${tit}</p>${html}</section>`}
               </div>`;
@@ -1005,9 +1242,12 @@
             const { vg, id, f } = b.dataset;
             if (vg === 'nuevo') abrirForm(id || '');
             else if (vg === 'editar') { const c = S.cargas.find(x => x.id === id); if (c) abrirForm(c.vehiculo_id, c); }
-            else if (vg === 'borrar') borrar(id);
+            else if (vg === 'anular') pedirAnular(id);
+            else if (vg === 'anular-ya') anular();
+            else if (vg === 'motivo') { $('vg-motivo').value = f; $('vg-motivo').focus(); }
             else if (vg === 'guardar') guardar();
-            else if (vg === 'ver') verTicket(id);
+            else if (vg === 'ver' || vg === 'tablero') verTicket(id, vg);
+            else if (vg === 'anterior') verTicket(id, f, b.dataset.ruta);
             else if (vg === 'filtro') { S.ficha.filtro = S.ficha.filtro === f ? '' : f; S.ficha.todas = false; repintarFicha(true); }
             else if (vg === 'todas') { S.ficha.todas = true; repintarFicha(true); }
             else if (vg === 'momento') { S.ficha.sel = S.ficha.sel === id ? '' : id; repintarFicha(true); if (S.ficha.sel) $('veh-ficha-gas').scrollIntoView({ behavior: 'smooth', block: 'start' }); }

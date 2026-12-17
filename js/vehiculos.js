@@ -2381,6 +2381,7 @@
             await load(true);
             showToast('Vehículo eliminado', 'warning');
         } catch (err) {
+            if (/vehiculo_cargas/.test(err.message || '')) return showToast('Este vehículo tiene tickets de combustible y no se puede eliminar. Cámbialo a «Baja».', 'danger');
             showToast('Error al eliminar: ' + (err.message || err), 'danger');
         }
     }
