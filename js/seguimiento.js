@@ -1238,8 +1238,8 @@
             pintarEntrega();
             validadoresDe(t).then(q => { if (state.entrega && state.entrega.id === t.id) { state.entrega.quienes = q; pintarEntrega(); } });
             // Por niveles: quién la va a validar, en orden (según el organigrama).
-            if (state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
-                cadenaPara(t).then(cad => { if (state.entrega && state.entrega.id === t.id) { state.entrega.cadena = cad; pintarEntrega(); } }).catch(() => {});
+            if (state.conCadena && (!esAdmin() || state.adminValida === false) && C.claseDe(t) !== 'diaria') {
+                cadenaPara(t).then(cadenaPrevia(t)).then(cad => { if (state.entrega && state.entrega.id === t.id) { state.entrega.cadena = cad; pintarEntrega(); } }).catch(() => {});
             }
             setTimeout(() => $('seg-ent-nota')?.focus(), 60);
         });
@@ -1264,18 +1264,26 @@
                 folio: C.folio(t), titulo: t.titulo, entregada_por: usuario().nombre, nota: nota ? recortar(nota, 300) : '',
                 evidencias: (t.evidencias || []).length + e.archivos.length,
             });
-            // Con cadena, le llega primero al del primer nivel que tiene usuario.
+            // Con cadena, le llega primero al del primer nivel que tiene usuario. Si la base ya la
+            // revisó (seguimiento_cadena_previa), es exactamente la que se guardará: cada paso con
+            // su estado, y si el titular no tiene usuario, la cuenta de su área.
             const cad = Array.isArray(e.cadena) ? e.cadena : null;
             const yo = String(usuario().email || '').toLowerCase();
-            const conUsuario = cad ? cad.filter(p => p.email && String(p.email).toLowerCase() !== yo) : [];
-            const quienes = cad && conUsuario.length ? [conUsuario[0].nombre || conUsuario[0].area] : e.quienes;
+            const revisada = Boolean(cad && cad.some(p => p.estado));
+            const leToca = p => (revisada ? p.estado === 'pendiente' : Boolean(p.email && String(p.email).toLowerCase() !== yo));
+            const quien = p => p.cuenta || p.nombre || p.area;
+            const conUsuario = cad ? cad.filter(leToca) : [];
+            const quienes = cad && conUsuario.length
+                ? [conUsuario[0].admins ? 'la Dirección (los Admin que validan)' : quien(conUsuario[0])] : e.quienes;
             const orden = cad ? '<div class="seg-ent-lbl"><i class="fas fa-layer-group"></i>La validan por niveles, en este orden</div>' +
                 '<ol class="seg-ent-cadena">' + cad.map(p => {
                     // La Dirección nunca se salta: sin titular con usuario, la valida cualquier admin.
-                    if (p.nivel === 'direccion' && !p.email) return '<li><small>Dirección</small><b>' + esc(p.nombre || 'Dirección') + '</b><em>la valida cualquier admin de Seguimiento</em></li>';
-                    const salta = !p.email || String(p.email).toLowerCase() === yo;
-                    return '<li class="' + (salta ? 'is-salto' : '') + '"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(p.nombre || 'Sin titular') + '</b>' +
-                        (salta ? '<em>' + esc(!p.nombre ? 'se salta: sin titular' : !p.email ? 'se salta: sin usuario en Seguimiento' : 'eres tú: se salta') + '</em>' : '') + '</li>';
+                    if (p.admins || (p.nivel === 'direccion' && !p.email && !p.con_cuenta)) return '<li><small>Dirección</small><b>' + esc(p.nombre || 'Dirección') + '</b><em>la valida cualquier admin de Seguimiento</em></li>';
+                    const salta = !leToca(p);
+                    const porque = revisada ? (p.motivo || 'se salta')
+                        : !p.nombre ? 'se salta: sin titular' : !p.email ? 'se salta: sin usuario en Seguimiento' : 'eres tú: se salta';
+                    return '<li class="' + (salta ? 'is-salto' : '') + '"><small>' + esc(NIVEL_CADENA[p.nivel] || 'Área') + '</small><b>' + esc(quien(p) || 'Sin titular') + '</b>' +
+                        (salta ? '<em>' + esc(porque) + '</em>' : '') + '</li>';
                 }).join('') + '</ol>' : '';
             prev.innerHTML = orden + (state.conEntrega
                 ? '<div class="seg-ent-lbl"><i class="fas fa-bell"></i>Así le llega al teléfono ' +
@@ -3895,6 +3903,16 @@
         }
         return pasos.length ? pasos : null;
     }
+    /** La cadena tal como la guardará la base (quién toma cada paso, también las cuentas de área),
+        para mostrarla antes de entregar. Sin db/seguimiento_cadena_cuentas_area.sql, la del mapa. */
+    const cadenaPrevia = t => async cad => {
+        if (!cad) return cad;
+        try {
+            const c = await sb();
+            const { data, error } = await c.rpc('seguimiento_cadena_previa', { p_cadena: cad, p_subdireccion: t.subdireccion });
+            return !error && Array.isArray(data) && data.length ? data : cad;
+        } catch (_) { return cad; }
+    };
 
     /* El mapa y la lista de personas se preparan desde que se abre «Nueva tarea»
        (y una vez al cargar el módulo, con el navegador desocupado): al elegir la
@@ -4296,7 +4314,8 @@
         const pasos = t.cadena.map((p, i) => {
             const actual = t.estatus === 'por_validar' && i === t.cadena_paso;
             const cls = p.estado === 'validada' ? 'is-ok' : actual ? 'is-actual' : p.estado === 'saltada' ? 'is-salto' : 'is-espera';
-            const quien = p.nombre || (p.estado === 'saltada' ? 'Sin titular' : '—');
+            // Si el titular no tiene usuario, el paso lo toma la cuenta de su área (db/seguimiento_cadena_cuentas_area.sql).
+            const quien = p.cuenta || p.nombre || (p.estado === 'saltada' ? 'Sin titular' : '—');
             const det = p.estado === 'validada'
                 ? 'Validó ' + (p.por_nombre || p.por || quien) + (p.en ? ' · ' + fechaDe(p.en) : '') +
                   (p.como === 'suplente' ? ' (suplente)' : p.como === 'director' ? ' (Director)' : '')

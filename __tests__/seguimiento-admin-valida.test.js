@@ -51,7 +51,7 @@ describe('Acceso y conteos', () => {
         expect(js).toMatch(/const requiereValidar = \(\) => Boolean\(state\.conValidacion\) && \(!puedeValidar\(\) \|\| \(esAdmin\(\) && state\.adminValida === false\)\);/);
         expect(js).toMatch(/const noReabre = \(\) => Boolean\(state\.conValidacion\) && !puedeValidar\(\);/);
         expect(js).toMatch(/\(!puedeValidar\(\) \|\| \(requiereValidar\(\) && t\.estatus !== 'por_validar'\)\)\) patchIn\.estatus = 'por_validar'/);
-        expect(js.match(/\(!esAdmin\(\) \|\| state\.adminValida === false\)/g)).toHaveLength(2);
+        expect(js.match(/\(!esAdmin\(\) \|\| state\.adminValida === false\)/g)).toHaveLength(3);
         expect(js).toMatch(/state\.adminValida === false && t\.entregada_por && soyYo\(t\.entregada_por\)\) return false;/);
     });
 });
