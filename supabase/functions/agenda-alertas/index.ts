@@ -141,6 +141,35 @@ export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | nu
     };
 }
 
+/* El resumen de las 8:00 (db/seguimiento_resumen_diario.sql): uno por persona, con lo que le
+   toca hoy. El título y el texto los arma la base (los mismos de la campanita). */
+type DatosResumen = { total?: number; vencidas?: number; hoy?: number; validar?: number; area?: string | null; aviso_titulo?: string; aviso_cuerpo?: string };
+
+export function avisoResumen(d: DatosResumen, hoy: string) {
+    const n = (x: unknown) => Number(x) || 0;
+    const vencidas = n(d.vencidas), validar = n(d.validar), deHoy = n(d.hoy);
+    return {
+        v: 2,
+        tipo: 'seg_resumen',
+        titulo: d.aviso_titulo || '📋 Tus pendientes de hoy',
+        cuerpo: d.aviso_cuerpo || 'Abre Seguimiento para ver lo que te toca hoy.',
+        tag: `seg-hoy-${hoy}`,
+        insistente: false,
+        url: '?seg_hoy=1#seguimiento',
+        accion: 'Ver mis pendientes',
+        hoy: true,
+        sesion: {
+            siglas: 'Hoy', nombre: 'Tus pendientes de hoy', color: (SUBDIR[d.area || ''] || { color: '#12304f' }).color, fecha: hoy, hora: '',
+            etiqueta: vencidas ? 'HAY VENCIDAS' : 'PARA HOY', marca: 'AIFA · SEGUIMIENTO', icono: 'nueva', area: d.area || '',
+            bloques: [
+                { ico: 'calendario', txt: deHoy === 1 ? '1 vence hoy' : `${deHoy} vencen hoy` },
+                { ico: 'clip', txt: vencidas === 1 ? '1 vencida' : `${vencidas} vencidas` },
+                { ico: 'persona', txt: validar === 1 ? '1 por validar' : `${validar} por validar` },
+            ],
+        },
+    };
+}
+
 /* Vehículos: vencimientos de póliza, verificación y próximo mantenimiento (db/vehiculos_avisos.sql).
    El título y el texto los arma la base (los mismos de la app de Android). */
 type ItemVeh = { codigo?: string; nombre?: string; rubro?: string; fecha?: string; dias?: number };
@@ -279,6 +308,7 @@ function linkGoogle(f: Fila, siglas: string) {
 /** Lo que recibe el teléfono. sw.js dibuja con «sesion» el ícono y la imagen. */
 export function armarAviso(f: Fila, ahora = ahoraCDMX()) {
     if (f.tipo === 'seg_entrega') return avisoEntrega(f.datos || {}, f.tarea_id || null, ahora.fecha);
+    if (f.tipo === 'seg_resumen') return avisoResumen((f.datos || {}) as DatosResumen, ahora.fecha);
     if (f.tipo === 'veh_vence') return avisoVehiculos(f.datos || {}, f.id, ahora.fecha);
     if (SEG_AVISO[f.tipo]) return avisoSeguimiento(f.tipo, f.datos || {}, f.tarea_id || null, ahora.fecha);
     if (f.tipo === 'prueba') {
@@ -450,7 +480,7 @@ Deno.serve(async (req: Request) => {
                     await webpush.sendNotification(
                         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } },
                         aviso,
-                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : f.tipo === 'veh_vence' ? 12 * 3600 : 6 * 3600, urgency: 'high' },
+                        { TTL: f.tipo === 'hora_antes' || f.tipo === 'antes' ? 3600 : f.tipo === 'seg_resumen' ? 10 * 3600 : f.tipo.startsWith('seg_') ? 24 * 3600 : f.tipo === 'veh_vence' ? 12 * 3600 : 6 * 3600, urgency: 'high' },
                     );
                     ok++;
                     await sb.from('push_subscriptions').update({ ultimo_envio: new Date().toISOString() }).eq('id', s.id);

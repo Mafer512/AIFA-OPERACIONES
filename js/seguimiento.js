@@ -339,6 +339,8 @@
                 '<button type="button" class="seg-btn" id="seg-btn-guia"' + tip('Guía', 'Cómo organizar tu información y dar de alta una tarea.', { ico: 'book-open' }) + '><i class="fas fa-book-open"></i>Guía</button>' +
                 // Tutorial interactivo (js/seguimiento-tutorial.js): sólo para quien crea tareas.
                 '<button type="button" class="seg-btn" id="seg-btn-tutorial" hidden' + tip('Tutorial', 'Te enseño a crear una tarea: el cursor se mueve por la página y lo hace contigo.', { ico: 'graduation-cap' }) + '><i class="fas fa-graduation-cap"></i>Tutorial</button>' +
+                // Los pendientes a toda la pantalla, uno por uno (js/seguimiento-junta.js).
+                '<button type="button" class="seg-btn seg-btn-junta" id="seg-btn-junta"' + (window.SeguimientoJunta ? '' : ' hidden') + tip('Modo junta', 'Los pendientes a toda la pantalla, uno por uno y por subdirección: valida, regresa o cambia la fecha ahí mismo.', { ico: 'person-chalkboard' }) + '><i class="fas fa-person-chalkboard"></i>Modo junta</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-resumen"' + tip('Descargar resumen', 'Resumen ejecutivo en PDF o Excel: indicadores, quién hizo qué y cuánto tardó.', { ico: 'download' }) + '><i class="fas fa-download"></i>Descargar resumen</button>' +
                 '<button type="button" class="seg-btn seg-btn-avisos" id="seg-btn-avisos" hidden' + tip('Avisos al teléfono', 'Para que te llegue al teléfono cuando te entreguen una tarea para validar.', { ico: 'bell' }) + '><i class="fas fa-bell"></i>Avisos</button>' +
                 '<button type="button" class="seg-btn" id="seg-btn-historial" hidden' + tip('Historial', 'Quién dio de alta, cambió o eliminó cada tarea, y cuándo. Lo registra la base.', { ico: 'clock-rotate-left' }) + '><i class="fas fa-clock-rotate-left"></i>Historial</button>' +
@@ -521,6 +523,8 @@
         desconectarTiempoReal();
         apagarCampana();
         state.personas = []; state.personasCargadas = false;
+        // La junta es de quien la abrió: no pasa a la siguiente cuenta.
+        if (junta) { junta.cerrar(); junta = null; }
         cerrarDrawer(true);
         pintarMenu();
         if ($('seg-shell')) $('seg-shell').innerHTML = '';
@@ -560,6 +564,7 @@
         pintarBotonAvisos();
         pintarEnVivo();
         abrirTareaPendiente();
+        abrirHoyPendiente();
         if (state.abrirAvisos) {
             state.abrirAvisos = false;
             setTimeout(() => { const b = $('seg-btn-avisos'); if (b && !b.hidden) menuAvisos(b); }, 300);
@@ -1768,6 +1773,8 @@
         subtarea: { ico: 'hand-point-right', color: '#0f766e', nombre: 'Te toca' },
         subentrega: { ico: 'box-archive', color: '#0e7f96', nombre: 'Avance' },
         subregreso: { ico: 'reply', color: '#be123c', nombre: 'Te la regresaron' },
+        // El de las 8:00 (db/seguimiento_resumen_diario.sql): no es de una tarea, abre la lista de hoy.
+        resumen: { ico: 'sun', color: '#b7791f', nombre: 'Tus pendientes de hoy' },
     };
     const campana = { lista: [], cargada: false, sinTabla: false, abierta: false };
 
@@ -1908,6 +1915,7 @@
         marcarLeidas([id]);
         abrirCampana(false);
         if (it.dataset.cpTarea) irATarea(it.dataset.cpTarea);
+        else if ((campana.lista.find(n => n.id === id) || {}).tipo === 'resumen') irAHoy();
     }
 
     /** Lleva a Seguimiento y abre la tarea (o, con «telefono», el menú de avisos al teléfono). */
@@ -1951,12 +1959,12 @@
         el.style.setProperty('--c', tp.color);
         el.innerHTML = '<span class="seg-cp-ico" style="--c:' + tp.color + '"><i class="fas fa-' + tp.ico + '"></i></span>' +
             '<div class="seg-cp-txt"><b>' + esc(n.titulo) + '</b>' + (n.cuerpo ? '<span class="seg-cp-cuerpo">' + esc(n.cuerpo).replace(/\n/g, '<br>') + '</span>' : '') + '</div>' +
-            '<div class="seg-aviso-vivo-acc">' + (n.tarea_id ? '<button type="button" class="seg-aviso-vivo-ver">' + (n.tipo === 'entrega' ? 'Revisar' : 'Ver') + '</button>' : '') +
+            '<div class="seg-aviso-vivo-acc">' + (n.tarea_id || n.tipo === 'resumen' ? '<button type="button" class="seg-aviso-vivo-ver">' + (n.tipo === 'entrega' ? 'Revisar' : 'Ver') + '</button>' : '') +
             '<button type="button" class="seg-aviso-vivo-x" aria-label="Cerrar"><i class="fas fa-xmark"></i></button></div>';
         const quitar = () => { el.classList.add('is-sale'); setTimeout(() => el.remove(), 250); };
         el.querySelector('.seg-aviso-vivo-x').addEventListener('click', quitar);
         const ver = el.querySelector('.seg-aviso-vivo-ver');
-        if (ver) ver.addEventListener('click', () => { quitar(); marcarLeidas([n.id]); irATarea(n.tarea_id); });
+        if (ver) ver.addEventListener('click', () => { quitar(); marcarLeidas([n.id]); if (n.tarea_id) irATarea(n.tarea_id); else irAHoy(); });
         caja.appendChild(el);
         setTimeout(quitar, 12000);
     }
@@ -2236,6 +2244,7 @@
         if (enDiarias()) { const al = $('seg-alerta'); if (al) { al.className = 'seg-alerta'; al.innerHTML = ''; } } else pintarAlerta();
         pintarHerramientas();
         pintarVista();
+        if (junta && junta.abierta()) junta.refrescar();
     }
 
     function pintarHerramientas() {
@@ -6978,7 +6987,8 @@
     function trabajoPDF(rep, logoUrl) {
         const hoja = document.createElement('div');
         hoja.style.cssText = 'position:fixed;left:-10000px;top:0;width:736px;background:#fff;';
-        hoja.innerHTML = '<style>' + REP_CSS + '</style>' + htmlReporteEjecutivo(rep, logoUrl);
+        // Con «html», otro documento con este mismo formato (el resumen del modo junta).
+        hoja.innerHTML = '<style>' + REP_CSS + '</style>' + (rep.html ? rep.html(logoUrl) : htmlReporteEjecutivo(rep, logoUrl));
         document.body.appendChild(hoja);
         const trabajo = window.html2pdf().set({
             margin: [10, 10, 14, 10],
@@ -6995,7 +7005,7 @@
                 pdf.setPage(i);
                 pdf.setFontSize(7.5);
                 pdf.setTextColor(148, 163, 184);
-                pdf.text('AIFA · Dirección de Operación · Resumen ejecutivo de seguimiento · ' + rep.periodo.texto, 10, alto - 6);
+                pdf.text(rep.pie || 'AIFA · Dirección de Operación · Resumen ejecutivo de seguimiento · ' + rep.periodo.texto, 10, alto - 6);
                 pdf.text('Página ' + i + ' de ' + n, ancho - 10, alto - 6, { align: 'right' });
             }
         });
@@ -7011,7 +7021,7 @@
             w.document.open();
             w.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>' + esc(rep.meta.archivo) + '</title><style>@page{size:letter portrait;margin:10mm}' +
                 'body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.rp{margin:0 auto}' + REP_CSS + '</style></head><body>' +
-                htmlReporteEjecutivo(rep, logo) + '</body></html>');
+                (rep.html ? rep.html(logo) : htmlReporteEjecutivo(rep, logo)) + '</body></html>');
             w.document.close();
             setTimeout(() => { try { w.focus(); w.print(); } catch (_) { /* nada */ } }, 700);
             return true;
@@ -7142,7 +7152,7 @@
         const dia = enDiarias();
         const vistas = dia ? [] : VISTAS.filter(v => !['lista', 'tablero', 'cronograma'].includes(v.clave))
             .map(v => ({ valor: 'vista:' + v.clave, texto: v.nombre, icono: v.icono, sel: state.vista === v.clave }));
-        const botones = [['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-tutorial', 'Tutorial', 'graduation-cap'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
+        const botones = [['seg-btn-junta', 'Modo junta', 'person-chalkboard'], ['seg-btn-avisos', 'Avisos al teléfono', 'bell'], ['seg-btn-guia', 'Guía', 'book-open'], ['seg-btn-tutorial', 'Tutorial', 'graduation-cap'], ['seg-btn-resumen', 'Descargar resumen', 'download'],
             ['seg-btn-historial', 'Historial', 'clock-rotate-left'], ['seg-btn-acceso', 'Quién puede ver Seguimiento', 'user-lock']]
             .filter(([id]) => $(id) && !$(id).hidden)
             .map(([id, texto, icono]) => ({ valor: 'btn:' + id, texto, icono }));
@@ -7175,6 +7185,7 @@
         $('seg-btn-acceso').addEventListener('click', abrirAcceso);
         $('seg-btn-historial')?.addEventListener('click', abrirHistorial);
         $('seg-btn-avisos')?.addEventListener('click', e => menuAvisos(e.currentTarget));
+        $('seg-btn-junta')?.addEventListener('click', abrirJunta);
         $('seg-btn-resumen').addEventListener('click', abrirResumen);
         $('seg-views').addEventListener('click', e => {
             const b = e.target.closest('[data-vista]');
@@ -7994,6 +8005,71 @@
         document.addEventListener('scroll', () => ocultarTip(), true);
     }
 
+    /* ==========================================================================
+       Modo junta y «Tus pendientes de hoy» (js/seguimiento-junta.js). Aquí sólo
+       se le pasa el puente: usa estas mismas funciones, con sus permisos, sus
+       avisos y su bitácora.
+       ========================================================================== */
+    let junta = null;
+    function obtenerJunta() {
+        if (!junta && window.SeguimientoJunta) {
+            junta = window.SeguimientoJunta.crear({
+                C, esc, recortar, hoy, tip, avatar, toast, buscar, recordar, abrirTarea, abrirArchivo,
+                tareas: tareasAgenda,
+                todas: () => state.tareas,
+                areas: () => C.subdireccionesPermitidas(state.area),
+                responsables: t => todosResp(t).map(x => ({ persona: personaDe(x), texto: x.responsable, sub: x.responsable_nombre || '' })),
+                yo: () => usuario().nombre,
+                soyYo, meToca, esMiTurno, puedeValidar, puedeEditar, puedeCambiarLimite, noLimite: NO_LIMITE,
+                conIncompleta: () => Boolean(state.conIncompleta),
+                quienValida: t => { const p = pasoActual(t); return p ? p.nombre || p.area || '' : ''; },
+                menuFecha: (anchor, t, cb) => menuFecha(anchor, t, 'fecha_limite', cb),
+                cambiarFecha: (t, iso) => actualizar(t.id, { fecha_limite: iso }),
+                validar: validarTarea,
+                terminar: t => alternarHecha(t),
+                // El motivo que se escribió ('' si no pusieron), o false si no se hizo.
+                regresar: async t => ((await regresarTarea(t)) ? String(ultimoCampo || '').trim() : false),
+                incompleta: async t => ((await marcarIncompleta(t)) ? String(ultimoCampo || '').trim() : false),
+                acuerdo: async t => {
+                    const ok = await confirmar({
+                        tono: 'info', icono: 'comment-dots', iconoAceptar: 'check', titulo: 'Anotar un acuerdo',
+                        texto: 'Queda como comentario en la tarea, con tu nombre.', tarjeta: tarjetaTarea(t),
+                        campo: { placeholder: 'Ej. Se acordó entregarlo con el oficio de la aerolínea…', requerido: true, etiqueta: 'Acuerdo' },
+                        aceptar: 'Guardar acuerdo', cancelar: 'Cancelar',
+                    });
+                    if (ok !== 'si') return false;
+                    const hecho = await comentarEn(t, '🤝 Acuerdo de la junta: ' + String(ultimoCampo || '').trim());
+                    toast(hecho ? 'Acuerdo anotado en la tarea.' : 'No se pudo guardar el acuerdo.', hecho ? 'ok' : 'error');
+                    return hecho;
+                },
+                pdf: o => exportarPDF({ html: o.html, pie: o.pie, meta: { archivo: o.archivo } }),
+                ocupado: () => Boolean(state.dr || state.menu || resolverConfirmar || ($('seg-modal') && !$('seg-modal').hidden)),
+            });
+        }
+        return junta;
+    }
+    function abrirJunta() {
+        if (!state.cargado) return;
+        asegurarPortal();
+        const x = obtenerJunta();
+        if (x) x.abrir();
+    }
+    /** El aviso de las 8:00 (o su renglón en la campanita): la lista de lo de hoy. */
+    function abrirHoyPendiente() {
+        if (!state.hoyPendiente || !state.cargado) return;
+        state.hoyPendiente = false;
+        asegurarPortal();
+        const x = obtenerJunta();
+        if (x) x.abrirHoy();
+    }
+    function irAHoy() {
+        state.hoyPendiente = true;
+        if (seccionActiva() && state.cargado) { abrirHoyPendiente(); return; }
+        const link = $('menu-seguimiento');
+        if (link) link.click();
+        else if (typeof window.showSection === 'function') window.showSection('seguimiento');
+    }
+
     /* Atajos: N nueva tarea, / buscar, Esc cerrar. Sólo con la sección a la vista. */
     function atajos(e) {
         if (e.key === 'Escape') {
@@ -8006,13 +8082,15 @@
                 const a = document.activeElement;
                 if (a && a.tagName === 'TEXTAREA' && a.value.trim() && $('seg-drawer').contains(a)) { a.blur(); return; }
                 cerrarDrawer();
-            }
+            } else if (junta && junta.abierta()) junta.tecla(e);
             return;
         }
         if (!seccionActiva() || !state.cargado || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
         if (state.dr || document.querySelector('.modal.show')) return;
+        // En el modo junta las teclas son suyas (← → V R F).
+        if (junta && junta.abierta()) { if (!state.menu && !resolverConfirmar && $('seg-modal').hidden) junta.tecla(e); return; }
         if (e.key === '/') { e.preventDefault(); $('seg-q')?.focus(); }
         if ((e.key === 't' || e.key === 'T') && state.vista === 'cronograma') { e.preventDefault(); alternarTextosGantt(); }
         else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); nuevaTarea(); }
@@ -8425,10 +8503,17 @@
                 u.searchParams.delete('seg_tarea');
                 history.replaceState(null, '', u.pathname + u.search + u.hash);
             }
+            // Desde el resumen de las 8:00: ?seg_hoy=1#seguimiento
+            if (u.searchParams.get('seg_hoy')) {
+                state.hoyPendiente = true;
+                u.searchParams.delete('seg_hoy');
+                history.replaceState(null, '', u.pathname + u.search + u.hash);
+            }
         } catch (_) { /* sin URL: nada */ }
         if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
             navigator.serviceWorker.addEventListener('message', ev => {
                 const d = ev.data || {};
+                if (d.tipo === 'aifa-abrir-hoy') { irAHoy(); return; }
                 if (d.tipo !== 'aifa-abrir-tarea' || !d.tarea) return;
                 state.tareaPendiente = d.tarea;
                 if (seccionActiva() && state.cargado) abrirTareaPendiente();
@@ -8444,6 +8529,7 @@
             // Sólo al salir de verdad: los permisos también tocan la clase de la sección al
             // iniciar sesión, y eso dejaba la barra del Inicio en los recuadros de carga.
             else if (seFue) {
+                if (junta) junta.cerrar();
                 if (state.dr) cerrarDrawer(true);
                 // Lo de los demás llega en tiempo real; al volver se relee igual, por si algo se perdió.
                 state.cargado = false;
