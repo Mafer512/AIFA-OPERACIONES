@@ -111,7 +111,18 @@ const SEG_AVISO: Record<string, { etiqueta: string; accion: string; icono: strin
     seg_subtarea: { etiqueta: 'TE TOCA', accion: 'Ver mi subtarea', icono: 'nueva' },
     seg_subentrega: { etiqueta: 'AVANCE', accion: 'Ver la tarea', icono: 'validar' },
     seg_subregreso: { etiqueta: 'REGRESADA', accion: 'Ver qué falta', icono: 'regresada' },
+    // db/seguimiento_avisos_prorroga.sql
+    seg_comentario: { etiqueta: 'COMENTARIO', accion: 'Ver el comentario', icono: 'nueva' },
+    seg_mencion: { etiqueta: 'TE MENCIONARON', accion: 'Ver el comentario', icono: 'nueva' },
+    seg_fecha: { etiqueta: 'CAMBIÓ LA FECHA', accion: 'Ver la tarea', icono: 'nueva' },
+    seg_detenida: { etiqueta: 'DETENIDA', accion: 'Ver qué la detiene', icono: 'regresada' },
+    seg_prorroga: { etiqueta: 'PIDEN MÁS TIEMPO', accion: 'Responder', icono: 'validar' },
+    seg_prorroga_r: { etiqueta: 'MÁS TIEMPO', accion: 'Ver la respuesta', icono: 'validar' },
+    seg_por_vencer: { etiqueta: 'POR VENCER', accion: 'Ver la tarea', icono: 'nueva' },
+    seg_traspaso: { etiqueta: 'AHORA TE TOCA', accion: 'Ver la tarea', icono: 'nueva' },
 };
+// Informan, pero no urgen: no se quedan fijos en la pantalla.
+const SEG_TRANQUILOS = ['seg_validada', 'seg_comentario', 'seg_fecha'];
 type DatosSeg = DatosEntrega & { de?: string | null; aviso_titulo?: string | null; aviso_cuerpo?: string | null };
 
 export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | null, hoy: string) {
@@ -125,7 +136,7 @@ export function avisoSeguimiento(tipo: string, d: DatosSeg, tareaId: string | nu
         titulo: d.aviso_titulo || `${folio} · ${d.titulo || ''}`,
         cuerpo: d.aviso_cuerpo || '',
         tag: `seg-${tareaId}-${tipo}`,
-        insistente: tipo !== 'seg_validada',
+        insistente: !SEG_TRANQUILOS.includes(tipo),
         url: `?seg_tarea=${tareaId}#seguimiento`,
         accion: conf.accion,
         tarea: tareaId,

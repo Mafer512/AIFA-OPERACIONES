@@ -340,6 +340,7 @@
             const hechasN = j.hechas.size;
             const nota = t.estatus === 'por_validar' && t.entrega_nota ? { ico: 'pen-to-square', t: 'Lo que se hizo', txt: t.entrega_nota }
                 : t.estatus === 'incompleta' && t.incompleta_nota ? { ico: 'circle-exclamation', t: 'Lo que faltó', txt: t.incompleta_nota }
+                : t.estatus === 'detenida' && t.detenida_motivo ? { ico: 'circle-pause', t: 'Qué la detiene', txt: t.detenida_motivo }
                 : t.descripcion ? { ico: 'align-left', t: 'De qué se trata', txt: t.descripcion } : null;
             const est = C.EST[t.estatus] || { nombre: t.estatus, color: '#64748b' };
             d.className = 'segj is-tarea ' + pl.cls;
