@@ -133,7 +133,11 @@
        y, con db/seguimiento_validadores.sql, los editores con la casilla
        «Valida» en Acceso (sólo lo de su área). */
     const puedeValidar = () => esAdmin() || (state.rol === 'editor' && Boolean(state.validador));
-    const requiereValidar = () => Boolean(state.conValidacion) && !puedeValidar();
+    /* Lo que yo marco como hecho, ¿espera validación? Quien no valida, sí; y también un admin
+       que quitó su casilla «Valida» (db/seguimiento_admin_valida.sql): lo suyo lo valida otro. */
+    const requiereValidar = () => Boolean(state.conValidacion) && (!puedeValidar() || (esAdmin() && state.adminValida === false));
+    /** Una tarea ya validada, ¿la puedo reabrir? Sólo quien valida (un admin, aunque ya no valide). */
+    const noReabre = () => Boolean(state.conValidacion) && !puedeValidar();
     /** Un admin valida siempre, salvo que haya quitado su casilla «Valida» (db/seguimiento_admin_valida.sql). */
     const adminValida = () => esAdmin() && state.adminValida !== false;
     /* Validación por niveles (db/seguimiento_cadena.sql): al entregar, la tarea lleva su
@@ -143,6 +147,8 @@
     const conCadenaPendiente = t => Boolean(pasoActual(t));
     function meToca(t) {
         if (!t || t.estatus !== 'por_validar') return false;
+        // Un admin que ya no valida no se valida lo que él mismo entregó (la base tampoco lo deja).
+        if (esAdmin() && state.adminValida === false && t.entregada_por && soyYo(t.entregada_por)) return false;
         const p = pasoActual(t);
         if (!p) return puedeValidar();
         if (esAdmin()) return true;
@@ -1007,12 +1013,14 @@
                 return false;
             }
             patchIn = Object.assign({}, patchIn);
-            if (patchIn.estatus === 'completada' && !puedeValidar()) patchIn.estatus = 'por_validar';
+            // Lo suyo, quien no valida lo entrega (un admin que ya no valida, también; lo que otros
+            // entregaron, si lo abre, sí lo valida).
+            if (patchIn.estatus === 'completada' && (!puedeValidar() || (requiereValidar() && t.estatus !== 'por_validar'))) patchIn.estatus = 'por_validar';
             if (patchIn.estatus === 'por_validar') patchIn.entregada_por = usuario().nombre;
             if (patchIn.estatus === 'completada') patchIn.validada_por = usuario().nombre;
             // Al entregarla, su cadena de validación por niveles (la base la revisa y decide).
             if (['por_validar', 'completada'].includes(patchIn.estatus) && !['por_validar', 'completada'].includes(t.estatus)
-                && state.conCadena && !esAdmin() && C.claseDe(t) !== 'diaria') {
+                && state.conCadena && (!esAdmin() || state.adminValida === false) && C.claseDe(t) !== 'diaria') {
                 const cad = await cadenaPara(t);
                 if (cad) patchIn.cadena = cad;
             }
@@ -2872,11 +2880,11 @@
         }
         const hecha = t.estatus === 'completada';
         // Validada: sólo un admin la reabre.
-        if (hecha && requiereValidar()) dis = ' disabled';
+        if (hecha && noReabre()) dis = ' disabled';
         const txt = hecha ? 'Hecha. Clic para reabrir' : 'Marcar como hecha';
         const cuando = hecha ? (t.validada_por ? 'La validó ' + t.validada_por + (t.validada_en ? ' el ' + fechaDe(t.validada_en) : '') + '. '
             : t.completada_en ? 'Se completó el ' + fechaDe(t.completada_en) + '. ' : '') : '';
-        const sub = hecha ? cuando + (requiereValidar() ? 'Sólo el Director o quien valida puede reabrirla.' : 'Clic para reabrirla.')
+        const sub = hecha ? cuando + (noReabre() ? 'Sólo el Director o quien valida puede reabrirla.' : 'Clic para reabrirla.')
             : requiereValidar() ? 'Al palomearla se entrega al Director para que la valide.'
             : C.seRepite(t) && t.fecha_limite ? 'Al palomearla se programa sola la siguiente (' + C.nombreRecurrencia(t).toLowerCase() + ').'
             : 'Palomea cuando ya se cumplió.';
@@ -4329,7 +4337,7 @@
             const entrega = t.entregada_en || t.entregada_por ? ' ' + textoEntrega(t) : '';
             return htmlCadena(t) + '<div class="seg-barra-hecho is-done"><span class="seg-hecho is-done" aria-hidden="true"><i class="fas fa-check"></i></span>' +
                 '<div class="seg-barra-txt"><b>' + (t.validada_por ? 'Hecha y validada' : 'Hecha') + '</b><small>' + esc(quien + entrega) + '</small></div>' +
-                (ed && !requiereValidar() ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="completar"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
+                (ed && !noReabre() ? '<button type="button" class="seg-btn seg-btn-sm" data-dr="completar"><i class="fas fa-rotate-left"></i>Reabrir</button>' : '') + '</div>';
         }
         if (t.estatus === 'por_validar') {
             const icono = '<span class="seg-hecho is-validar" aria-hidden="true"><i class="fas fa-hourglass-half"></i></span>';
@@ -4792,7 +4800,7 @@
        (db/seguimiento_mejoras.sql: la base lo exige igual). */
     const NO_LIMITE = 'Sólo el Director, quien valida o quien creó la tarea puede cambiar la fecha límite.';
     /** Ya validada y no la puedo validar: sólo lectura (y comentarios). */
-    const validadaParaMi = t => Boolean(t && t.estatus === 'completada' && state.conValidacion && requiereValidar());
+    const validadaParaMi = t => Boolean(t && t.estatus === 'completada' && state.conValidacion && noReabre());
     const puedeCambiarLimite = t => !state.conMejoras || !t || !t.id || !buscar(t.id) || puedeValidar() || C.claseDe(t) === 'diaria'
         || String(t.creado_por_email || '').toLowerCase() === usuario().email;
 
@@ -4874,7 +4882,7 @@
         const patch = { checklist: items };
         // Si con ésta quedan todas, la base la entrega sola: va con su cadena de validación.
         if (cambio.hecho && items.length && items.every(i => i.hecho) && !['por_validar', 'completada'].includes(actual.estatus)
-            && state.conCadena && !esAdmin() && C.claseDe(actual) !== 'diaria') {
+            && state.conCadena && (!esAdmin() || state.adminValida === false) && C.claseDe(actual) !== 'diaria') {
             const cad = await cadenaPara(actual);
             if (cad) patch.cadena = cad;
         }

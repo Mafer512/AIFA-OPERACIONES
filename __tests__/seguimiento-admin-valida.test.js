@@ -23,7 +23,12 @@ describe('SQL', () => {
     });
     test('no toca el permiso de validar', () => {
         expect(sql).not.toMatch(/FUNCTION public\.seguimiento_puede_validar/);
-        expect(sql).not.toMatch(/FUNCTION public\._seguimiento_validacion/);
+    });
+    test('lo que él mismo marca como hecho queda «Por validar» y no se lo valida él', () => {
+        expect(sql).toMatch(/v_propia := v_no_valida AND v_antes IS DISTINCT FROM 'por_validar';/);
+        expect(sql).toMatch(/IF v_admin AND NOT v_propia THEN/);
+        expect(sql).toMatch(/ELSIF NOT v_valida OR v_propia OR public\._seguimiento_cadena_primero\(v_cad\) IS NOT NULL THEN/);
+        expect(sql).toMatch(/Tú la entregaste y ya no validas/);
     });
     test('corre dentro de una transacción', () => {
         expect(sql.replace(/\r/g, '').split('\n').filter(l => !l.startsWith('--')).join('\n').trim()).toMatch(/^BEGIN;[\s\S]*COMMIT;$/);
@@ -41,5 +46,12 @@ describe('Acceso y conteos', () => {
         expect(js).toMatch(/if \(!p\) return !esAdmin\(\) \|\| adminValida\(\);/);
         expect(js).toMatch(/if \(p\.admins\) return adminValida\(\);/);
         expect(js).toMatch(/const puedeValidar = \(\) => esAdmin\(\) \|\|/);
+    });
+    test('lo suyo lo entrega (con su ventana y su cadena), pero puede reabrir', () => {
+        expect(js).toMatch(/const requiereValidar = \(\) => Boolean\(state\.conValidacion\) && \(!puedeValidar\(\) \|\| \(esAdmin\(\) && state\.adminValida === false\)\);/);
+        expect(js).toMatch(/const noReabre = \(\) => Boolean\(state\.conValidacion\) && !puedeValidar\(\);/);
+        expect(js).toMatch(/\(!puedeValidar\(\) \|\| \(requiereValidar\(\) && t\.estatus !== 'por_validar'\)\)\) patchIn\.estatus = 'por_validar'/);
+        expect(js.match(/\(!esAdmin\(\) \|\| state\.adminValida === false\)/g)).toHaveLength(2);
+        expect(js).toMatch(/state\.adminValida === false && t\.entregada_por && soyYo\(t\.entregada_por\)\) return false;/);
     });
 });
