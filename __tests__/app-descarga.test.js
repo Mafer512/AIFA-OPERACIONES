@@ -34,8 +34,9 @@ describe('a quién se le ofrece la app', () => {
         expect(decidir({ ...base, ua: HUAWEI })).toEqual({ menu: true, aviso: true });
     });
 
-    test('sin el script de la base (no se sabe si la tiene) se ofrece igual', () => {
-        expect(decidir({ ...base, tiene: null })).toEqual({ menu: true, aviso: true });
+    test('si la base no confirma que no la tiene (sin red, sin el script), no se ofrece', () => {
+        expect(decidir({ ...base, tiene: null })).toEqual({ menu: false, aviso: false });
+        expect(decidir({ ...base, tiene: undefined })).toEqual({ menu: false, aviso: false });
     });
 
     test('si su cuenta ya tiene la app, nada', () => {
@@ -96,6 +97,43 @@ describe('la página', () => {
     });
 });
 
+describe('dentro de la app', () => {
+    const sesion = { data: { session: { user: { id: 'u-1' } } } };
+    function conCliente(rpc) {
+        window.supabaseClient = { auth: { getSession: async () => sesion, onAuthStateChange() {} }, rpc };
+        return cargar();
+    }
+    afterEach(() => { delete window.supabaseClient; });
+
+    test('anota que la cuenta la abrió, con la versión de la app, una sola vez', async () => {
+        const rpc = jest.fn(async () => ({ data: null, error: null }));
+        const api = conCliente(rpc);
+        Object.defineProperty(window.navigator, 'userAgent', { value: LA_APP, configurable: true });
+        await api.anotarQueLaTiene();
+        await api.anotarQueLaTiene();
+        expect(rpc).toHaveBeenCalledTimes(1);
+        expect(rpc).toHaveBeenCalledWith('app_me_vi', { p_version: '1.3' });
+    });
+
+    test('si falla, lo vuelve a intentar la próxima vez', async () => {
+        const rpc = jest.fn(async () => ({ data: null, error: { message: 'sin red' } }));
+        const api = conCliente(rpc);
+        Object.defineProperty(window.navigator, 'userAgent', { value: LA_APP, configurable: true });
+        await api.anotarQueLaTiene();
+        await api.anotarQueLaTiene();
+        expect(rpc).toHaveBeenCalledTimes(2);
+    });
+
+    test('nunca pinta el aviso ni el menú dentro de la app', async () => {
+        const rpc = jest.fn(async () => ({ data: false, error: null }));
+        const api = conCliente(rpc);
+        Object.defineProperty(window.navigator, 'userAgent', { value: LA_APP, configurable: true });
+        await api.revisar();
+        expect(document.getElementById('aifa-app-aviso')).toBeNull();
+        expect(rpc).not.toHaveBeenCalledWith('app_tengo_la_app');
+    });
+});
+
 describe('la base', () => {
     const sql = leer('db/app_tengo_la_app.sql');
 
@@ -106,8 +144,21 @@ describe('la base', () => {
         expect(sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.app_tengo_la_app\(\) TO authenticated/);
     });
 
-    test('no abre la tabla de teléfonos', () => {
+    test('cuenta la app con avisos y también la que sólo se abrió', () => {
+        const f = sql.slice(sql.indexOf('FUNCTION public.app_tengo_la_app()'));
+        expect(f).toMatch(/public\.app_dispositivos/);
+        expect(f).toMatch(/public\.app_instalada/);
+    });
+
+    test('app_me_vi sólo anota la cuenta que tiene la sesión', () => {
+        expect(sql).toMatch(/SELECT auth\.uid\(\), left\(p_version, 20\) WHERE auth\.uid\(\) IS NOT NULL/);
+        expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.app_me_vi\(text\) FROM public, anon/);
+    });
+
+    test('no abre las tablas: sin políticas ni permisos directos', () => {
         expect(sql).not.toMatch(/CREATE POLICY/i);
-        expect(sql).not.toMatch(/GRANT [^;]*ON (TABLE )?public\.app_dispositivos/i);
+        expect(sql).not.toMatch(/GRANT [^;]*ON (TABLE )?public\.app_(dispositivos|instalada)/i);
+        expect(sql).toMatch(/ALTER TABLE public\.app_instalada ENABLE ROW LEVEL SECURITY/);
+        expect(sql).toMatch(/REVOKE ALL ON public\.app_instalada FROM anon, authenticated/);
     });
 });

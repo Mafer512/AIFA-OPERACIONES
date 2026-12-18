@@ -7,10 +7,12 @@
      · en Android (o HarmonyOS) y fuera de la app: la app se anuncia con
        «AIFAOpsApp» en su navegador interno;
      · con sesión iniciada;
-     · si su cuenta no tiene la app en ningún teléfono (app_tengo_la_app(),
-       db/app_tengo_la_app.sql; sin ese script, se ofrece igual).
+     · si la base confirma que su cuenta no tiene la app (app_tengo_la_app(),
+       db/app_tengo_la_app.sql). Si no lo puede confirmar, no se ofrece.
    Dos lugares: un aviso abajo, que se puede cerrar (vuelve en 14 días), y
    «Descargar la app» en el menú, que se queda mientras no la tenga.
+   Dentro de la app, este mismo archivo anota que la cuenta la abrió
+   (app_me_vi), para no ofrecérsela después desde el navegador.
    ========================================================================== */
 (function () {
     'use strict';
@@ -26,7 +28,7 @@
 
     /** ¿Se le ofrece? { ua, app, tiene, sesion } → menú; además, con { cerrado, bajado, ahora } → aviso. */
     function decidir(o) {
-        const menu = esAndroid(o.ua) && !esLaApp(o.ua, o.app ? { AifaApp: o.app } : null) && Boolean(o.sesion) && o.tiene !== true;
+        const menu = esAndroid(o.ua) && !esLaApp(o.ua, o.app ? { AifaApp: o.app } : null) && Boolean(o.sesion) && o.tiene === false;
         const ahora = o.ahora || Date.now();
         const aviso = menu && !(o.cerrado && ahora - o.cerrado < VUELVE_CERRADO) && !(o.bajado && ahora - o.bajado < VUELVE_BAJADO);
         return { menu, aviso };
@@ -141,8 +143,31 @@
         } finally { revisando = false; }
     }
 
+    /** Dentro de la app: anota que esta cuenta la tiene (una vez por sesión de la app). */
+    let anotada = '';
+    async function anotarQueLaTiene() {
+        try {
+            const c = await cliente();
+            if (!c || !c.auth) return;
+            const { data } = await c.auth.getSession();
+            const id = data && data.session && data.session.user && data.session.user.id;
+            if (!id || anotada === id) return;
+            const v = ((navigator.userAgent || '').match(/AIFAOpsApp\/([\w.-]+)/) || [])[1] || null;
+            const r = await c.rpc('app_me_vi', { p_version: v });
+            if (r && !r.error) anotada = id;
+        } catch (_) { /* sin red o sin el script: se intenta la próxima vez */ }
+    }
+
     async function iniciar() {
-        if (!esAndroid(navigator.userAgent) || esLaApp(navigator.userAgent, window)) return;
+        if (esLaApp(navigator.userAgent, window)) {
+            setTimeout(anotarQueLaTiene, 2500);
+            const c = await cliente();
+            if (c && c.auth && typeof c.auth.onAuthStateChange === 'function') {
+                c.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') setTimeout(anotarQueLaTiene, 800); });
+            }
+            return;
+        }
+        if (!esAndroid(navigator.userAgent)) return;
         // Que primero cargue la página: el aviso no es urgente.
         setTimeout(revisar, 2500);
         const c = await cliente();
@@ -151,7 +176,7 @@
         }
     }
 
-    window.AifaDescargaApp = Object.freeze({ decidir, revisar, APK });
+    window.AifaDescargaApp = Object.freeze({ decidir, revisar, anotarQueLaTiene, APK });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
     else iniciar();
 })();
