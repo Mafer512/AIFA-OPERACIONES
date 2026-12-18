@@ -3602,3 +3602,9 @@ body.dark-mode .segx-at { color: #7fd6e6; }
     .segx-plazo .seg-barra-acc .seg-btn { flex: 1; justify-content: center; min-height: 40px; }
     .segx-arroba { width: 36px; height: 36px; top: 4px; right: 4px; }
 }
+
+/* Acceso: suplente fijo de cada cuenta (db/seguimiento_suplentes.sql) */
+.seg-acc-supl { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: .72rem; color: var(--seg-muted); flex-wrap: wrap; }
+.seg-acc-supl > i { font-size: .66rem; color: var(--seg-faint); }
+.seg-acc-row .seg-acc-supl select { height: 26px; width: auto; max-width: 220px; font-size: .74rem; padding: 0 4px; }
+@media (max-width: 575px) { .seg-acc-row .seg-acc-supl select { max-width: 100%; flex: 1 1 140px; } }

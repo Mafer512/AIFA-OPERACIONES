@@ -154,9 +154,13 @@
         if (esAdmin()) return true;
         const yo = String(usuario().email || '').toLowerCase();
         if (yo && String(p.email || '').toLowerCase() === yo) return true;
-        // Suplente: un editor con «Valida» en esa área (el paso de la Dirección, sólo un admin).
+        // Suplente: el que eligió el área dueña del paso en Acceso (db/seguimiento_suplentes.sql).
+        if (Array.isArray(state.suplo)) return suploA(p);
+        // Sin ese script, como antes: un editor con «Valida» en esa área (el paso de la Dirección, sólo un admin).
         return state.rol === 'editor' && Boolean(state.validador) && enMiArea(t.subdireccion, t.gerencia) && !p.admin;
     }
+    /** ¿Soy el suplente fijo del dueño de este paso? (Nunca del paso de la Dirección.) */
+    const suploA = p => Boolean(p && !p.admin && !p.admins && p.email && (state.suplo || []).includes(String(p.email).toLowerCase()));
     /** Lo que espera a quien está conectado (para contar): su paso, o sin cadena, lo de siempre.
         El Director puede validar cualquiera, pero sólo cuenta las que ya llegaron a él. */
     function esMiTurno(t) {
@@ -167,7 +171,9 @@
         const yo = String(usuario().email || '').toLowerCase();
         // El paso de la Dirección sin titular con usuario: le toca a cualquier admin (que valida).
         if (p.admins) return adminValida();
-        return (yo && String(p.email || '').toLowerCase() === yo) || (!esAdmin() && state.rol === 'editor' && Boolean(state.validador) && !p.admin);
+        if (yo && String(p.email || '').toLowerCase() === yo) return true;
+        if (Array.isArray(state.suplo)) return suploA(p);
+        return !esAdmin() && state.rol === 'editor' && Boolean(state.validador) && !p.admin;
     }
     /* Eliminar: sólo el admin, o quien valida (sólo lo de su área: la base lo
        limita con db/seguimiento_eliminar.sql). Los demás, si ya no aplica, la cancelan. */
@@ -518,6 +524,7 @@
         state.area = C.ALCANCE_DIRECCION;
         state.validador = false;
         state.adminValida = true;
+        state.suplo = null;
         if (!state.rol || state.rol === 'instalar') return;
         if (state.rol === 'admin') {
             // Un admin ve toda la Dirección; sólo se lee si quitó su casilla «Valida» (db/seguimiento_admin_valida.sql).
@@ -528,7 +535,13 @@
             return;
         }
         try {
-            const { data, error } = await c.from('seguimiento_acceso').select('*').eq('email', state.sesion.email).limit(1);
+            // A la par: a quién suplo (db/seguimiento_suplentes.sql). Sin ese script, null: como antes.
+            const [{ data, error }, sup] = await Promise.all([
+                c.from('seguimiento_acceso').select('*').eq('email', state.sesion.email).limit(1),
+                Promise.resolve(c.rpc('seguimiento_mis_suplidos')).catch(e => ({ error: e })),
+            ]);
+            state.suplo = sup && !sup.error && Array.isArray(sup.data)
+                ? sup.data.map(x => String(typeof x === 'string' ? x : (x && x.seguimiento_mis_suplidos) || '').toLowerCase()).filter(Boolean) : null;
             if (!error && data && data[0]) {
                 state.area = C.alcanceDeAcceso(data[0]);
                 // Casilla «Valida» (db/seguimiento_validadores.sql).
@@ -6437,7 +6450,8 @@
                 '<div style="min-width:0"><b>' + esc(a.nombre || a.email.split('@')[0]) + (esYo ? ' <span class="seg-tag is-label"' + tip('Esta es tu cuenta', 'No puedes quitarte el acceso ni cambiar tu rol.') + '>Tú</span>' : '') +
                   (estadoDe.get(a.email) === 'sin_cuenta' ? ' <span class="seg-tag is-label seg-acc-sincuenta"' + tip('Sin cuenta en la plataforma', 'Este correo no tiene usuario: no podrá entrar hasta que se le dé de alta en Administración de usuarios.', { ico: 'circle-question' }) + '>Sin cuenta</span>' : '') +
                   '</b><small>' + esc(a.email) + '</small>' +
-                (sug ? '<span class="seg-acc-sug"><i class="fas fa-wand-magic-sparkles"></i>Según Colaboradores: <b>' + esc(textoArea(sug)) + '</b> · ' + esc(sug.motivo) +
+                selectSuplente(a, filas) +
+                (sug ?'<span class="seg-acc-sug"><i class="fas fa-wand-magic-sparkles"></i>Según Colaboradores: <b>' + esc(textoArea(sug)) + '</b> · ' + esc(sug.motivo) +
                     '<button type="button" class="seg-link" data-acc-aplicar="' + esc(a.email) + '" data-sd="' + esc(sug.subdireccion) + '" data-ger="' + esc(sug.gerencia || '') + '">Asignar</button></span>' : '') +
                 '</div>' + area +
                 '<select data-acc-rol="' + esc(a.email) + '"' + (esYo ? ' disabled' : '') + ' aria-label="Rol">' +
@@ -6463,6 +6477,25 @@
             (sugerencias.length ? '<div class="seg-acc-bar"><i class="fas fa-wand-magic-sparkles"></i><span>' + plural(sugerencias.length, 'cuenta sin área tiene', 'cuentas sin área tienen') + ' su área en Colaboradores.</span>' +
                 '<button type="button" class="seg-btn seg-btn-sm" data-m="completar"><i class="fas fa-check-double"></i>Asignar ' + (sugerencias.length === 1 ? 'la sugerida' : 'las ' + sugerencias.length) + '</button></div>' : '') +
             (filasHtml || '<div class="seg-vacio-mini">Nadie todavía.</div>');
+    }
+
+    /* Suplente fijo (db/seguimiento_suplentes.sql): quién valida en lugar de esta cuenta los pasos
+       de la cadena que le tocan. Sólo para Editores (el paso de la Dirección es de los Admin); el
+       suplente es otra cuenta Admin o Editor. Sin la columna, no se muestra. */
+    function selectSuplente(a, filas) {
+        if (!('suplente_email' in a) || a.rol !== 'editor') return '';
+        const actual = String(a.suplente_email || '').toLowerCase();
+        const nombre = x => x.nombre || x.email.split('@')[0];
+        const otras = filas.filter(x => x.email !== a.email && (x.rol === 'admin' || x.rol === 'editor'))
+            .sort((x, y) => nombre(x).localeCompare(nombre(y), 'es'));
+        // Si su suplente ya no está en la lista (de baja o de consulta), se ve igual para poder quitarlo.
+        const fuera = actual && !otras.some(x => x.email === actual) ? '<option value="' + esc(actual) + '" selected>' + esc(actual.split('@')[0]) + ' (sin acceso)</option>' : '';
+        return '<label class="seg-acc-supl"' + tip('Suplente fijo', 'Valida en su lugar los pasos de la cadena que le tocan a esta cuenta, y también le llega el aviso. Sólo él; los Admin, como siempre.', { ico: 'user-group' }) + '>' +
+            '<i class="fas fa-user-group" aria-hidden="true"></i>Suplente:' +
+            '<select data-acc-supl="' + esc(a.email) + '" aria-label="Suplente de ' + esc(nombre(a)) + '">' +
+            '<option value=""' + (actual ? '' : ' selected') + '>Sin suplente</option>' + fuera +
+            otras.map(x => '<option value="' + esc(x.email) + '"' + (x.email === actual ? ' selected' : '') + '>' + esc(nombre(x)) + '</option>').join('') +
+            '</select></label>';
     }
 
     /** La casilla «Valida» de una cuenta: el admin siempre valida; un lector, nunca. */
@@ -7995,6 +8028,19 @@
             if (e.target.id === 'seg-acc-area') { state.acceso.areaTocada = true; sugerirAreaNueva(); return; }
             const ar = e.target.closest('[data-acc-area]');
             if (ar) { guardarArea(ar.dataset.accArea, leerArea(ar.value)).then(ok => ok && cargarAcceso()); return; }
+            const su = e.target.closest('[data-acc-supl]');
+            if (su) {
+                const email = su.dataset.accSupl;
+                const valor = su.value || null;
+                sb().then(c => c.from('seguimiento_acceso').update({ suplente_email: valor }).eq('email', email)).then(r => {
+                    if (r.error) { toast('No se cambió el suplente: ' + errTxt(r.error), 'error'); cargarAcceso(); return; }
+                    const op = su.options[su.selectedIndex];
+                    toast(valor ? 'Suplente de ' + email.split('@')[0] + ': ' + (op ? op.textContent : valor) + '. Desde la próxima vez que entre.'
+                        : email.split('@')[0] + ' ya no tiene suplente.', 'ok');
+                    cargarAcceso();
+                });
+                return;
+            }
             const v = e.target.closest('[data-acc-valida]');
             if (v) {
                 const email = v.dataset.accValida;
